@@ -74,6 +74,7 @@ enum class Dest(val label: String, val glyph: Glyph) {
     Discover("Discover", Glyph.Discover),
     Library("Library", Glyph.Library),
     Collections("Collections", Glyph.Collections),
+    Music("Music", Glyph.Music),
     // Channels, TV guide and Sports, as tabs.
     Live("Live TV", Glyph.Live),
     Settings("Settings", Glyph.Settings),
@@ -88,6 +89,9 @@ fun ZappRoot(vm: AppViewModel) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val playback = remember { Playback(context.applicationContext, coroutineScope, vm.settings) { vm.resolveUrl(it) } }
+    // Music has its own player, so it can carry on while you look around; films and live TV pause it.
+    val music = remember { MusicPlayer(context.applicationContext, coroutineScope, vm.musicAddons).also { it.onStart = { playback.stop() } } }
+    DisposableEffect(Unit) { onDispose { music.release() } }
     val playlists by vm.playlists.collectAsState()
     val installedAddons by mvm.addons.collectAsState()
 
@@ -157,7 +161,8 @@ fun ZappRoot(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.onStremioSignedIn = { mvm.stremioSignedInFromPhone() } }
     LaunchedEffect(Unit) { vm.onNuvioSignedIn = { mvm.nuvioSignedInFromPhone() } }
     // Trailers stop whenever something covers them.
-    TrailerGate.playing = playRequest != null || vodOpen || playerOpen
+    TrailerGate.playing = playRequest != null || vodOpen || playerOpen || music.playing || music.preparing != null
+    LaunchedEffect(vodOpen, playerOpen, playback.channel) { if (vodOpen || playerOpen || playback.channel != null) music.pause() }
     TrailerGate.detailOpen = detail != null || collectionOpen != null
     CollectionArtSource.load = { id -> mvm.collectionArt(id) }
     val marks = mvm.posterMarks.collectAsState().value
@@ -505,6 +510,7 @@ fun ZappRoot(vm: AppViewModel) {
                         }
                         Dest.Library -> LibraryScreen(mvm, pageTick, onOpenCollection = { collectionOpen = it }, onRateAFew = { rateAFew = true }) { openTitle(it) }
                         Dest.Collections -> CollectionsHome(mvm, pageTick) { collectionOpen = it }
+                        Dest.Music -> MusicScreen(vm, music, pageTick)
                         Dest.Live -> {
                             // Always opens on Channels.
                             var liveTab by remember { mutableStateOf("channels") }
@@ -550,7 +556,7 @@ fun ZappRoot(vm: AppViewModel) {
                 Sidebar(
                     locked = (railTick >= 0 && System.currentTimeMillis() < railLockUntil) || detail != null || playRequest != null || collectionOpen != null || rateAFew || WhatsNewState.notes != null,
                     onRight = { requestContentFocus(0) },
-                    dests = Dest.entries.filter { (!kids || it != Dest.Live) && (it != Dest.Collections || (mvm.tmdb.enabled && mvm.settings.libraryCollections)) },
+                    dests = Dest.entries.filter { (!kids || (it != Dest.Live && it != Dest.Music)) && (it != Dest.Collections || (mvm.tmdb.enabled && mvm.settings.libraryCollections)) },
                     profile = mvm.currentProfile?.takeIf { profiles.size > 1 || it.kids },
                     onProfiles = { choosingProfile = true },
                     current = dest,

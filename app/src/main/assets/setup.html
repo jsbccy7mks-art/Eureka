@@ -107,6 +107,10 @@
     <button type="button" data-type="xtream" aria-pressed="true">Xtream login</button>
     <button type="button" data-type="m3u" aria-pressed="false">M3U link</button>
   </div>
+  <div class="subs" data-subs="addon" hidden>
+    <button type="button" data-type="addon" aria-pressed="true">Stremio add-on</button>
+    <button type="button" data-type="music" aria-pressed="false">Music add-on</button>
+  </div>
   <div class="subs" data-subs="accounts" hidden>
     <button type="button" data-type="stremio" aria-pressed="true">Stremio</button>
     <button type="button" data-type="nuvio" aria-pressed="false">Nuvio</button>
@@ -178,6 +182,16 @@
       <div class="field">
         <label for="addonUrl">Install link</label>
         <input id="addonUrl" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://example.com/manifest.json">
+      </div>
+    </div>
+
+    <!-- Music add-on (Eclipse Music format) -->
+    <div data-for="music" hidden>
+      <h2>Music add-on</h2>
+      <p>Paste a music add-on's link (the Eclipse Music add-on format). It ends in manifest.json. Some links hold a personal token: they're stored encrypted on the TV.</p>
+      <div class="field">
+        <label for="musicUrl">Add-on link</label>
+        <input id="musicUrl" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://example.com/manifest.json">
       </div>
     </div>
 
@@ -327,8 +341,8 @@
   let type = 'xtream';
   let format = 'ts';
   let debridService = 'pm';
-  const remembered = { playlist: 'xtream', accounts: 'stremio' };
-  const buttonText = { xtream: 'Add playlist', m3u: 'Add playlist', addon: 'Install add-on', stremio: 'Sign in', nuvio: 'Connect', simkl: 'Save', debrid: 'Connect', tmdb: 'Connect', mdblist: 'Connect', seekr: 'Connect', football: 'Connect', trakt: 'Connect', sportsdb: 'Save' };
+  const remembered = { playlist: 'xtream', accounts: 'stremio', addon: 'addon' };
+  const buttonText = { xtream: 'Add playlist', m3u: 'Add playlist', addon: 'Install add-on', music: 'Install add-on', stremio: 'Sign in', nuvio: 'Connect', simkl: 'Save', debrid: 'Connect', tmdb: 'Connect', mdblist: 'Connect', seekr: 'Connect', football: 'Connect', trakt: 'Connect', sportsdb: 'Save' };
 
   if (!token) $('codeBox').hidden = false;
   function currentToken() { return token || $('code').value.trim().toUpperCase(); }
@@ -371,7 +385,7 @@
 
   function choose(t) {
     tab = t;
-    type = t === 'addon' ? 'addon' : t === 'help' ? 'help' : remembered[t];
+    type = t === 'help' ? 'help' : remembered[t];
     show();
   }
 
@@ -394,6 +408,7 @@
   const want = params.get('tab');
   if (want === 'xtream' || want === 'm3u') { remembered.playlist = want; choose('playlist'); }
   else if (want === 'stremio' || want === 'nuvio' || want === 'simkl' || want === 'debrid' || want === 'tmdb' || want === 'mdblist' || want === 'seekr' || want === 'football' || want === 'trakt' || want === 'sportsdb') { remembered.accounts = want; choose('accounts'); }
+  else if (want === 'music') { remembered.addon = 'music'; choose('addon'); }
   else if (want === 'addon' || want === 'help') { choose(want); }
   else { show(); }
 
@@ -430,6 +445,7 @@
     xtream: (b) => (!b.server.trim() || !b.username.trim() || !b.password.trim()) && 'Fill in the server address, username and password.',
     m3u: (b) => !b.url.trim() && 'Paste the playlist link first.',
     addon: (b) => !b.addonUrl.trim() && 'Paste the add-on install link first.',
+    music: (b) => !b.musicUrl.trim() && 'Paste the music add-on link first.',
     stremio: (b) => (!b.stremioEmail.trim() || !b.stremioPassword) && 'Enter your Stremio email and password.',
     nuvio: (b) => (!b.nuvioEmail.trim() || !b.nuvioPassword) && 'Enter your Nuvio email and password.',
     simkl: (b) => !b.simklClientId.trim() && 'Paste the Client ID first.',
@@ -445,6 +461,7 @@
     xtream: 'Adding the playlist. Big playlists can take a minute…',
     m3u: 'Adding the playlist. Big playlists can take a minute…',
     addon: 'Installing the add-on…',
+    music: 'Installing the music add-on…',
     stremio: 'Signing in to Stremio…',
     nuvio: 'Connecting to Nuvio…',
     simkl: 'Saving…',
@@ -470,6 +487,7 @@
       format,
       url: $('url').value,
       addonUrl: $('addonUrl').value,
+      musicUrl: $('musicUrl').value,
       simklClientId: $('simklClientId').value,
       debridService,
       debridKey: $('debridKey').value,

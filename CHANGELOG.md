@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.70.0
+
+**New**
+- Music (first version): a new page in the sidebar. Add a music add-on from your phone (Phone
+  setup, Add-on, Music add-on; the Eclipse Music add-on format), then search songs, albums,
+  artists and playlists, open album, artist and playlist pages, and play. A bar along the bottom
+  shows what's playing with previous, play/pause, next and stop. Songs an add-on is still getting
+  ready show its message and start when ready. Add-on links are stored encrypted.
+- Music keeps playing while you move around the app; films, episodes and live TV pause it, and
+  trailers don't start over it. Not shown on kids profiles.
+
 ## 0.69.0
 
 **New**

@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 
 /** Line icons drawn in code, so they stay crisp at any size and match each other. */
-enum class Glyph { Home, Live, Guide, Movies, Series, Library, Search, Settings, Clock, Sports, Collections, Discover, Bell }
+enum class Glyph { Home, Live, Guide, Movies, Series, Library, Search, Settings, Clock, Sports, Collections, Discover, Bell, Music }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -111,6 +111,14 @@ fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifie
                 drawCircle(color, w * 0.4f, Offset(w * 0.5f, w * 0.5f), style = stroke)
                 line(color, w, 0.5f, 0.5f, 0.5f, 0.27f, stroke)
                 line(color, w, 0.5f, 0.5f, 0.67f, 0.6f, stroke)
+            }
+            Glyph.Music -> {
+                // Two notes joined by a beam.
+                drawCircle(color, w * 0.11f, Offset(w * 0.3f, w * 0.74f), style = stroke)
+                drawCircle(color, w * 0.11f, Offset(w * 0.7f, w * 0.66f), style = stroke)
+                line(color, w, 0.41f, 0.74f, 0.41f, 0.22f, stroke)
+                line(color, w, 0.81f, 0.66f, 0.81f, 0.14f, stroke)
+                line(color, w, 0.41f, 0.22f, 0.81f, 0.14f, stroke)
             }
             Glyph.Bell -> {
                 // A bell: rounded dome, flared rim and the clapper below.

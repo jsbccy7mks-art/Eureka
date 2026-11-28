@@ -166,6 +166,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
 
     val sports get() = zapp.sports
     val football get() = zapp.football
+
+    val musicAddons get() = zapp.music
+
+    /** Bumped when music add-ons change, so the Music page re-reads them. */
+    var musicTick by mutableStateOf(0)
     var followedTeams by mutableStateOf<List<com.zapp.tv.data.SportTeam>>(emptyList())
         private set
     var followedLeagues by mutableStateOf<List<String>>(emptyList())
@@ -795,6 +800,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 !settings.seekrOn -> st(false, "Key saved, switched off on the TV")
                 else -> st(true, "Connected")
             })
+            .put("music", zapp.music.installed().let { l -> if (l.isNotEmpty()) st(true, "Installed: " + l.joinToString(", ") { it.name }) else st(false, "None installed") })
             .put("trakt", if (zapp.publicLists.hasTrakt) st(true, "Connected") else st(false, "Not connected"))
             .put("football", if (zapp.football.hasKey) st(true, "Connected") else st(false, "Not connected"))
             .put("sportsdb", if (settings.secret("sportsDbKey").isNotBlank()) st(true, "Using your own key") else st(false, "Using the free shared key"))
@@ -946,6 +952,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                     settings.simklClientId = id
                     showToast("Simkl app ID saved. Connect Simkl in Settings, Accounts.")
                     return@withContext "Saved. On your TV, go to Settings, Accounts, then Connect Simkl."
+                }
+                "music" -> {
+                    val link = body.optString("musicUrl").trim()
+                    if (link.isBlank()) fail("Paste the music add-on link first.")
+                    val addon = try {
+                        zapp.music.install(link)
+                    } catch (e: com.zapp.tv.data.MusicException) {
+                        fail(e.message ?: "Couldn't install that music add-on.")
+                    }
+                    musicTick++
+                    showToast("Installed ${addon.name} from your phone")
+                    return@withContext "Installed ${addon.name}. Open Music on your TV to search and play."
                 }
                 "addon" -> {
                     val link = body.optString("addonUrl")
