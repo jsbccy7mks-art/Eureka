@@ -413,6 +413,24 @@ class Settings(context: Context) {
             prefs.edit().putBoolean("prepareLinks", value).apply()
         }
 
+    private val warmStreamState = mutableStateOf(prefs.getBoolean("warmStream", true))
+    /** With a link prepared, load the first few seconds of the video too, so Play shows the picture at once. */
+    var warmStream: Boolean
+        get() = warmStreamState.value
+        set(value) {
+            warmStreamState.value = value
+            prefs.edit().putBoolean("warmStream", value).apply()
+        }
+
+    private val debridFirstState = mutableStateOf(prefs.getString("debridFirst", "") ?: "")
+    /** The debrid service tried first ("rd", "ad", "pm", "tb"); blank: the usual order. */
+    var debridFirst: String
+        get() = debridFirstState.value
+        set(value) {
+            debridFirstState.value = value
+            prefs.edit().putString("debridFirst", value).apply()
+        }
+
     private val libraryCollectionsState = mutableStateOf(prefs.getBoolean("libraryCollections", true))
     /** Library shows a Collections tab (franchises of films you've saved or watched). */
     var libraryCollections: Boolean

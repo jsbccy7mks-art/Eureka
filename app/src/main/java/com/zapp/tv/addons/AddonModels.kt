@@ -93,6 +93,12 @@ data class StreamItem(
     val headers: Map<String, String>,
     val filename: String?,
     val bingeGroup: String?,
+    /** Trackers for a torrent source. */
+    val trackers: List<String> = emptyList(),
+    /** For sources an add-on leaves to the app to resolve: the debrid service it suggests. */
+    val resolveService: String? = null,
+    /** The add-on says the service already has it (client-resolve sources). */
+    val cachedHint: Boolean? = null,
 ) {
     val playable: Boolean get() = !url.isNullOrBlank()
 
@@ -133,6 +139,7 @@ data class StreamItem(
      * name: "[RD+]" or a lightning bolt for ready, "download" or an hourglass for not yet.
      */
     val markedReady: Boolean? by lazy { run {
+            cachedHint?.let { return@lazy it }
             val t = "$name $description"
             val lower = t.lowercase()
             return@lazy when {

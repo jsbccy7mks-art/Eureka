@@ -765,9 +765,11 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 ?: return@launch
             val k = linkKey(choice)
             if (readyLinks[k]?.let { System.currentTimeMillis() - it.second < 10 * 60_000L } == true) return@launch
-            runCatching { debrid.resolve(com.zapp.tv.data.TorrentRef(choice.infoHash!!.lowercase(), choice.fileIdx, choice.filename, title)) }
+            runCatching { debrid.resolve(com.zapp.tv.data.TorrentRef(choice.infoHash!!.lowercase(), choice.fileIdx, choice.filename, title, choice.trackers, choice.resolveService)) }
                 .getOrNull()?.let { (_, url) ->
                     readyLinks[k] = url to System.currentTimeMillis()
+                    // The first few seconds of the video too, so Play shows the picture at once.
+                    if (settings.warmStream) com.zapp.tv.data.StreamWarmer.warm(getApplication(), viewModelScope, url)
                     // While you read the page: the film's frame rate, so the TV can switch before it starts.
                     if (settings.frameRateMode != 0) com.zapp.tv.data.FrameRateProbe.probe(url, emptyMap(), timeoutMs = 25_000)
                 }
@@ -780,10 +782,10 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         // Got ready earlier (from the details page): straight to the player.
         readyLinks[linkKey(stream)]?.takeIf { System.currentTimeMillis() - it.second < 10 * 60_000L }?.let { return onReady(it.first) }
         if (resolving != null) return
-        resolving = "Getting it from ${debrid.connected.firstOrNull()?.name ?: "your debrid service"}…"
+        resolving = "Getting it from ${debrid.order(stream.resolveService).firstOrNull()?.name ?: "your debrid service"}…"
         viewModelScope.launch {
             try {
-                val (_, url) = debrid.resolve(com.zapp.tv.data.TorrentRef(hash.lowercase(), stream.fileIdx, stream.filename, title))
+                val (_, url) = debrid.resolve(com.zapp.tv.data.TorrentRef(hash.lowercase(), stream.fileIdx, stream.filename, title, stream.trackers, stream.resolveService))
                 readyLinks[linkKey(stream)] = url to System.currentTimeMillis()
                 onReady(url)
             } catch (e: CancellationException) {

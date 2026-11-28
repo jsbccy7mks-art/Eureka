@@ -183,18 +183,31 @@ class AddonClient(private val http: OkHttpClient) {
             hints?.optJSONObject("proxyHeaders")?.optJSONObject("request")?.let { h ->
                 h.keys().forEach { k -> headers[k] = h.optString(k) }
             }
+            // Some add-ons (AIOStreams, Comet…) leave a torrent for the app to resolve with your own
+            // debrid account, so your key never goes to them: the torrent is in "clientResolve".
+            val cr = s.optJSONObject("clientResolve")
+            val crTorrent = cr?.takeIf { it.optString("type").let { t -> t.isBlank() || t.equals("torrent", true) } }
+            val crHash = crTorrent?.let { c ->
+                c.optString("infoHash").takeIf { it.isNotBlank() }
+                    ?: Regex("btih:([a-fA-F0-9]{40})").find(c.optString("magnetUri"))?.groupValues?.get(1)
+            }
+            fun trackers(a: org.json.JSONArray?): List<String> = (0 until (a?.length() ?: 0)).mapNotNull { a?.optString(it) }
+                .map { it.removePrefix("tracker:") }.filter { it.startsWith("udp://") || it.startsWith("http") }
             StreamItem(
                 addonName = addonName,
                 url = s.optString("url").takeIf { it.startsWith("http") },
-                infoHash = s.optString("infoHash").takeIf { it.isNotBlank() },
-                fileIdx = s.optIntOrNull("fileIdx"),
+                infoHash = s.optString("infoHash").takeIf { it.isNotBlank() } ?: crHash,
+                fileIdx = s.optIntOrNull("fileIdx") ?: crTorrent?.optIntOrNull("fileIdx"),
                 externalUrl = s.optString("externalUrl").takeIf { it.isNotBlank() },
                 ytId = s.optString("ytId").takeIf { it.isNotBlank() },
                 name = s.optString("name").ifBlank { addonName },
                 description = s.optString("description").ifBlank { s.optString("title") },
                 headers = headers,
-                filename = hints?.optString("filename")?.takeIf { it.isNotBlank() },
+                filename = hints?.optString("filename")?.takeIf { it.isNotBlank() } ?: crTorrent?.optString("filename")?.takeIf { it.isNotBlank() },
                 bingeGroup = hints?.optString("bingeGroup")?.takeIf { it.isNotBlank() },
+                trackers = (trackers(s.optJSONArray("sources")) + trackers(crTorrent?.optJSONArray("sources"))).distinct(),
+                resolveService = crTorrent?.optString("service")?.takeIf { it.isNotBlank() },
+                cachedHint = crTorrent?.takeIf { it.has("isCached") }?.optBoolean("isCached"),
             )
         }
     }

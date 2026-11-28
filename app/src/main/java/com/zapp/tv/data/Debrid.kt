@@ -12,8 +12,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** What Zapp needs to fetch one file of a torrent through a debrid service. */
-data class TorrentRef(val infoHash: String, val fileIdx: Int?, val filename: String?, val title: String) {
-    val magnet: String get() = "magnet:?xt=urn:btih:$infoHash&dn=" + java.net.URLEncoder.encode(title.take(80), "UTF-8")
+data class TorrentRef(
+    val infoHash: String,
+    val fileIdx: Int?,
+    val filename: String?,
+    val title: String,
+    /** Trackers the add-on listed, so the service can find the torrent quicker. */
+    val trackers: List<String> = emptyList(),
+    /** The service the add-on asked to resolve it with ("torbox", "realdebrid"…), tried first. */
+    val preferService: String? = null,
+) {
+    val magnet: String get() = "magnet:?xt=urn:btih:$infoHash&dn=" + java.net.URLEncoder.encode(title.take(80), "UTF-8") +
+        trackers.take(20).joinToString("") { "&tr=" + java.net.URLEncoder.encode(it, "UTF-8") }
 }
 
 class DebridException(message: String) : Exception(message)
@@ -142,7 +152,7 @@ class RealDebrid(private val http: OkHttpClient, private val settings: Settings)
                 ?: throw DebridException("Real-Debrid found no video in this source.")
             call("/torrents/selectFiles/$torrentId", FormBody.Builder().add("files", chosen.optInt("id").toString()).build())
         }
-        for (i in 0 until 8) {
+        for (i in 0 until 4) {
             info = JSONObject(call("/torrents/info/$torrentId").second)
             if (info.optString("status") == "downloaded") break
             delay(1_500)
@@ -341,10 +351,22 @@ class TorBox(private val http: OkHttpClient, private val settings: Settings) : D
 
     override suspend fun resolve(t: TorrentRef): String = withContext(Dispatchers.IO) {
         val key = settings.secret("tbKey").ifBlank { throw DebridException("TorBox isn't connected.") }
-        val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("magnet", t.magnet).build()
+        // Only if TorBox already has it: then the answer is instant, and nothing half-downloaded is
+        // left in your account when it hasn't.
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("magnet", t.magnet)
+            .addFormDataPart("add_only_if_cached", "true")
+            .addFormDataPart("allow_zip", "false")
+            .build()
         val (c1, b1) = http.text(Request.Builder().url("$base/torrents/createtorrent").header("Authorization", "Bearer $key").post(form).build())
-        val torrentId = parse(c1, b1).optJSONObject("data")?.optLong("torrent_id")?.takeIf { it > 0 }
-            ?: throw DebridException("TorBox didn't take this source.")
+        val created = try {
+            parse(c1, b1)
+        } catch (e: DebridException) {
+            if (c1 == 409 || b1.contains("cached", ignoreCase = true)) throw DebridException(NOT_READY)
+            throw e
+        }
+        val torrentId = created.optJSONObject("data")?.optLong("torrent_id")?.takeIf { it > 0 }
+            ?: throw DebridException(NOT_READY)
 
         var files: List<JSONObject> = emptyList()
         var ready = false
@@ -355,9 +377,9 @@ class TorBox(private val http: OkHttpClient, private val settings: Settings) : D
             files = if (arr != null) (0 until arr.length()).mapNotNull { arr.optJSONObject(it) } else emptyList()
             ready = data?.optBoolean("download_finished") == true || data?.optBoolean("cached") == true
             if (ready && files.isNotEmpty()) break
-            delay(1_500)
+            delay(700)
         }
-        if (!ready) throw DebridException("TorBox doesn't have this one ready. It's downloading it now; try again later or pick another source.")
+        if (!ready) throw DebridException(NOT_READY)
         val chosen = pickFile(files, t, { it.optString("name") }, { it.optLong("size") }, { files.indexOf(it) })
             ?: throw DebridException("TorBox found no video in this source.")
         val url = "$base/torrents/requestdl".toHttpUrl().newBuilder()
@@ -370,6 +392,10 @@ class TorBox(private val http: OkHttpClient, private val settings: Settings) : D
     }
 
     override fun signOut() = settings.setSecret("tbKey", "")
+
+    private companion object {
+        const val NOT_READY = "TorBox doesn't have this one ready. Pick another source (the ones marked ready play straight away)."
+    }
 
     override suspend fun ready(hashes: List<String>): Set<String>? = withContext(Dispatchers.IO) {
         val key = settings.secret("tbKey").ifBlank { return@withContext null }
@@ -388,7 +414,7 @@ class TorBox(private val http: OkHttpClient, private val settings: Settings) : D
 }
 
 /** All debrid services, tried in this order when a torrent source is chosen. */
-class Debrid(http: OkHttpClient, settings: Settings) {
+class Debrid(http: OkHttpClient, private val settings: Settings) {
     val realDebrid = RealDebrid(http, settings)
     val allDebrid = AllDebrid(http, settings)
     val premiumize = Premiumize(http, settings)
@@ -413,9 +439,45 @@ class Debrid(http: OkHttpClient, settings: Settings) {
         return if (any) out else null
     }
 
+    /** The service you chose to try first (Settings, Accounts, Debrid), by id; blank: the usual order. */
+    private fun preferred(): String = settings.debridFirst
+
+    /** Connected services in the order they're tried: the add-on's choice, then yours, then the usual order. */
+    fun order(prefer: String? = null): List<DebridService> {
+        val byName = mapOf("realdebrid" to "rd", "real-debrid" to "rd", "rd" to "rd", "alldebrid" to "ad", "ad" to "ad", "premiumize" to "pm", "pm" to "pm", "torbox" to "tb", "tb" to "tb")
+        val first = listOfNotNull(prefer?.lowercase()?.let { byName[it] }, preferred().takeIf { it.isNotBlank() })
+        return connected.sortedBy { s -> first.indexOf(s.id).let { if (it < 0) Int.MAX_VALUE else it } }
+    }
+
+    // The same source asked for twice at once (prepared on the details page, then Play pressed):
+    // one request to the service, both get its answer.
+    private val inFlight = HashMap<String, kotlinx.coroutines.CompletableDeferred<Pair<DebridService, String>>>()
+
     /** Tries each connected service in turn; the first that returns a link wins. */
     suspend fun resolve(t: TorrentRef): Pair<DebridService, String> {
-        val services = connected
+        val key = "${t.infoHash}|${t.fileIdx}|${t.filename}"
+        var owner = false
+        val d = synchronized(inFlight) {
+            inFlight[key] ?: kotlinx.coroutines.CompletableDeferred<Pair<DebridService, String>>().also {
+                inFlight[key] = it
+                owner = true
+            }
+        }
+        if (!owner) return d.await()
+        try {
+            val r = resolveNow(t)
+            d.complete(r)
+            return r
+        } catch (e: Throwable) {
+            d.completeExceptionally(e)
+            throw e
+        } finally {
+            synchronized(inFlight) { if (inFlight[key] === d) inFlight.remove(key) }
+        }
+    }
+
+    private suspend fun resolveNow(t: TorrentRef): Pair<DebridService, String> {
+        val services = order(t.preferService)
         if (services.isEmpty()) throw DebridException("Connect a debrid service in Settings, Accounts to play torrent sources.")
         var last: Exception? = null
         for (s in services) {

@@ -487,6 +487,14 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 value = SettingValue.Toggle(s.prepareLinks),
                 onClick = { s.prepareLinks = !s.prepareLinks },
             )
+            if (s.prepareLinks) {
+                SettingRow(
+                    title = "Warm up the video",
+                    body = "With a link ready, also loads the first few seconds of the video (about 24 MB), so Play shows the picture straight away. Uses that bit of data even if you don't play.",
+                    value = SettingValue.Toggle(s.warmStream),
+                    onClick = { s.warmStream = !s.warmStream },
+                )
+            }
             SettingRow(
                 title = "Instant sources only",
                 body = "Only lists sources that play straight away: direct links and torrents your debrid service already has.",
@@ -1289,11 +1297,25 @@ private fun DebridSection(vm: AppViewModel, mvm: MediaViewModel, onPhone: () -> 
     val version = mvm.settings.debridVersion
     Text(
         "Lets torrent sources from your add-ons play: Axon asks your own debrid account for a normal link. " +
-            "If you connect more than one, they're tried in this order.",
+            "If you connect more than one, they're tried in this order, or with the one you choose first.",
         color = ZappColors.Dim,
         fontSize = TextSize.Small,
         lineHeight = 17.sp,
     )
+    val connectedNow = mvm.debrid.connected
+    if (connectedNow.size > 1) {
+        val first = mvm.settings.debridFirst
+        val options = listOf("") + connectedNow.map { it.id }
+        SettingRow(
+            title = "Try first",
+            body = "Which service a torrent source goes to first. If it doesn't have it, the others are tried. A source from an add-on that names a service goes there first.",
+            value = SettingValue.Choice(connectedNow.firstOrNull { it.id == first }?.name ?: "In the order above"),
+            onClick = {
+                val i = options.indexOf(first).coerceAtLeast(0)
+                mvm.settings.debridFirst = options[(i + 1) % options.size]
+            },
+        )
+    }
     mvm.message?.let { Text(it, color = ZappColors.Signal, fontSize = TextSize.Small) }
 
     when (val s = mvm.debridSignIn) {

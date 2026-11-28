@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.69.0
+
+**New**
+- Warm up the video: when a film or the next episode has its link ready on the details page, the
+  first few seconds of the video are loaded too, so Play shows the picture straight away. On with
+  "Prepare in the background" (Settings, Playback); it uses about 24 MB each time it runs.
+- Sources that an add-on leaves for the app to resolve with your own debrid account (AIOStreams,
+  Comet and others in that mode) now play. Your debrid key never goes to the add-on.
+- Debrid, Try first: with more than one service connected, choose which one a torrent source goes
+  to first (Settings, Accounts, Debrid).
+
+**Changed**
+- TorBox only adds sources it already has. A source that isn't ready says so at once, instead of
+  after a wait, and nothing half-downloaded is left in your TorBox account.
+- Trackers from the add-on are passed on with each torrent, so services find it quicker.
+- The same source asked for twice at once (prepared on the details page, then Play pressed) makes
+  one request to your debrid service, not two.
+
 ## 0.68.2
 
 **Fixed**

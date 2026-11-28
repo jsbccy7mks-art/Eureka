@@ -696,6 +696,8 @@ class Playback(
 
         @OptIn(UnstableApi::class)
         private fun createPlayer(context: Context, largeBuffer: Boolean, dataSourceFactory: DefaultHttpDataSource.Factory): ExoPlayer {
+            // Films and episodes warmed up on their details page start from the box's own copy.
+            val sources = com.zapp.tv.data.StreamWarmer.playerSource(context, dataSourceFactory)
             // Small start-up buffer so channels open quickly when zapping; a larger one for unsteady providers.
             val loadControl = if (largeBuffer) FilmStartBuffer(30_000, 90_000, 2_500, 6_000) else FilmStartBuffer(10_000, 30_000, 1_000, 2_500)
             // The FFmpeg audio decoder steps in only for sound the TV can't play or pass on itself
@@ -704,7 +706,7 @@ class Playback(
                 .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             return ExoPlayer.Builder(context, renderers)
                 .setLoadControl(loadControl)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(sources))
                 .build()
         }
     }
