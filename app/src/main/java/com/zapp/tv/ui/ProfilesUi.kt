@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -100,17 +101,25 @@ fun WhoIsWatching(
     canClose: Boolean,
     onPick: (Profile) -> Unit,
     onClose: () -> Unit,
+    /** False while the opening animation is still on top; focus is taken once it's gone. */
+    ready: Boolean = true,
 ) {
     BackHandler(enabled = canClose, onBack = onClose)
     val first = remember { FocusRequester() }
-    LaunchedEffect(profiles.size) {
-        delay(80)
-        first.tryRequest()
+    var anyFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(profiles.size, ready) {
+        if (!ready) return@LaunchedEffect
+        // Keep asking for a moment: the page behind can still be settling as the picker appears.
+        repeat(8) {
+            delay(if (it == 0) 80 else 250)
+            if (!anyFocused) first.tryRequest()
+        }
     }
     Box(
         Modifier
             .fillMaxSize()
             .background(ZappColors.Bg)
+            .onFocusChanged { anyFocused = it.hasFocus }
             .trapFocus(),
         contentAlignment = Alignment.Center,
     ) {

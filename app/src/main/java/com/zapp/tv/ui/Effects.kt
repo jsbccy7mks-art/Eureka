@@ -365,6 +365,11 @@ private const val DESKTOP_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
 /** What's covering the page, so trailers underneath stop (and never play over a film). */
+/** Who's watching or a PIN pad is showing: nothing behind it should take focus. */
+object ProfileGate {
+    var open by mutableStateOf(false)
+}
+
 object TrailerGate {
     var appVisible by mutableStateOf(true)
     /** The player or the sources screen is open. */

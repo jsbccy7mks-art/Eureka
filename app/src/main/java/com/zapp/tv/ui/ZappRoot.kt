@@ -145,6 +145,8 @@ fun ZappRoot(vm: AppViewModel) {
             when {
                 // These look after their own focus.
                 rateAFew || WhatsNewState.notes != null -> {}
+                // Who's watching (or a PIN pad) is up: it keeps focus; the page waits.
+                ProfileGate.open -> {}
                 detail != null -> detailTick++
                 collectionOpen != null -> collectionTick++
                 else -> focusTick++
@@ -157,7 +159,6 @@ fun ZappRoot(vm: AppViewModel) {
     // Trailers stop whenever something covers them.
     TrailerGate.playing = playRequest != null || vodOpen || playerOpen
     TrailerGate.detailOpen = detail != null || collectionOpen != null
-    OverlayFocus.open = rateAFew || WhatsNewState.notes != null || WrappedState.open != null
     CollectionArtSource.load = { id -> mvm.collectionArt(id) }
     val marks = mvm.posterMarks.collectAsState().value
     WatchedMarks.ids = mvm.watchedTitles.collectAsState().value + marks.first
@@ -170,6 +171,9 @@ fun ZappRoot(vm: AppViewModel) {
     var askedAtStart by rememberSaveable { mutableStateOf(false) }
     var pinFor by remember { mutableStateOf<com.zapp.tv.data.Profile?>(null) }
     var settingsPin by remember { mutableStateOf(false) }
+    // Profile picker and PIN pads count as overlays: the page behind doesn't take focus or play trailers.
+    OverlayFocus.open = rateAFew || WhatsNewState.notes != null || WrappedState.open != null || choosingProfile || pinFor != null || settingsPin
+    ProfileGate.open = choosingProfile || pinFor != null || settingsPin
     val kids = mvm.isKids
     LaunchedEffect(profiles.isNotEmpty()) {
         if (profiles.isEmpty() || askedAtStart) return@LaunchedEffect
@@ -563,6 +567,7 @@ fun ZappRoot(vm: AppViewModel) {
 
         if (choosingProfile && profiles.isNotEmpty()) {
             WhoIsWatching(
+                ready = !launching,
                 profiles = profiles,
                 currentId = mvm.settings.profileId,
                 canClose = true,

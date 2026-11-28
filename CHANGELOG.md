@@ -18,6 +18,8 @@
   of lingering while the page loads.
 - Settings: Left from an option lower down a long list goes back to the section list, not out to
   the sidebar.
+- Who's watching: when it's shown at start-up, the profiles take focus again (Home behind it was
+  taking it), and trailers no longer start playing behind it.
 
 ## 0.66.0
 
