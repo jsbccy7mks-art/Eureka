@@ -186,7 +186,7 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                 f.tryRequest()
             }
             Column(
-                Modifier
+                Modifier.wrapFocus()
                     .width(440.dp)
                     .clip(Shapes.Panel)
                     .background(ZappColors.Panel)

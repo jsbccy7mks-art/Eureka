@@ -539,6 +539,7 @@ fun HomeScreen(
                     if (!change(row).on) focusNeighbourRow(row.id)
                 },
                 onMove = { by -> mvm.moveRow(layout, row.id, by) },
+                onMoveEnd = { top -> mvm.moveShownRowTo(layout, row.id, top) },
                 onRemoveTitle = { p ->
                     mvm.hideFromContinue(p.metaId)
                     vm.showToast("Removed ${p.name} from Continue watching")

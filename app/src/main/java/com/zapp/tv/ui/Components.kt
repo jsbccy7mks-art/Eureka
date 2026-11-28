@@ -472,11 +472,13 @@ fun ZButton(
     style: ButtonStyle = ButtonStyle.Secondary,
     focusRequester: FocusRequester? = null,
     onFocusChange: (Boolean) -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
 ) {
     // Minimal: primary is a soft filled pill, others a hairline outline; focus turns any of them white.
     var isFocused by remember { mutableStateOf(false) }
     FocusSurface(
         onClick = onClick,
+        onLongClick = onLongClick,
         // Always the same modifiers (only the colour changes), so focus is never lost by rebuilding them.
         modifier = modifier.border(
             1.dp,

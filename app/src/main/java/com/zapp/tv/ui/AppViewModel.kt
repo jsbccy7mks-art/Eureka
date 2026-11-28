@@ -461,6 +461,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     // Moves are done one at a time, so quick presses all count.
     private val moveLock = Mutex()
 
+    fun moveCategoryToEnd(playlistId: Long, ref: String, top: Boolean) {
+        viewModelScope.launch { moveLock.withLock { repo.moveCategoryToEnd(playlistId, ref, top) } }
+    }
+
+    /** Moves a channel to the top or the bottom of your own order (switching to it if needed). */
+    fun moveChannelToEnd(channel: Channel, top: Boolean) {
+        val s = scopeFlow.value ?: return
+        viewModelScope.launch { moveLock.withLock { repo.moveChannelToEnd(s, channel, top) } }
+    }
+
     fun moveCategory(playlistId: Long, ref: String, by: Int) {
         viewModelScope.launch { moveLock.withLock { repo.moveCategory(playlistId, ref, by) } }
     }

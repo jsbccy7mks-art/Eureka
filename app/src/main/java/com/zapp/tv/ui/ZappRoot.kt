@@ -987,6 +987,7 @@ private fun Sidebar(
                     }
                 }
                 .focusGroup()
+                .wrapFocus()
                 .padding(start = 16.dp, end = 12.dp, top = 26.dp, bottom = 26.dp),
         ) {
             Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {

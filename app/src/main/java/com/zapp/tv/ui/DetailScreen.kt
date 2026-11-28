@@ -756,7 +756,7 @@ private fun EpisodeMenu(
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         DialogBlurBehind()
         Column(
-            Modifier
+            Modifier.wrapFocus()
                 .width(440.dp)
                 .clip(Shapes.Panel)
                 .background(ZappColors.Panel)

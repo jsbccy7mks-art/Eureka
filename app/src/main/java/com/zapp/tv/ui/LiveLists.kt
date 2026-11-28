@@ -163,6 +163,7 @@ fun CategoryList(
                 menuFor = null
             }) else null,
             onClose = { menuFor = null },
+            onMoveEnd = if (!item.hidden && item.ref != null) ({ top -> vm.moveCategoryToEnd(playlistId, item.ref, top) }) else null,
         )
     }
 }
@@ -256,7 +257,7 @@ private fun CategoryItemRow(
 
 /** Hold OK on a category: hide it (or show it again), or move it. */
 @Composable
-private fun CategoryMenu(item: CategoryItem, onHide: () -> Unit, onMove: (() -> Unit)?, onClose: () -> Unit) {
+private fun CategoryMenu(item: CategoryItem, onHide: () -> Unit, onMove: (() -> Unit)?, onClose: () -> Unit, onMoveEnd: ((Boolean) -> Unit)? = null) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(60)
@@ -265,7 +266,7 @@ private fun CategoryMenu(item: CategoryItem, onHide: () -> Unit, onMove: (() -> 
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         DialogBlurBehind()
         Column(
-            Modifier
+            Modifier.wrapFocus()
                 .width(420.dp)
                 .clip(Shapes.Panel)
                 .background(ZappColors.Panel)
@@ -280,6 +281,10 @@ private fun CategoryMenu(item: CategoryItem, onHide: () -> Unit, onMove: (() -> 
             Spacer(Modifier.height(8.dp))
             MenuItem(if (item.hidden) "+" else "✕", if (item.hidden) "Show category" else "Hide category", first, onClick = onHide)
             onMove?.let { MenuItem("↕", "Move up or down", null, onClick = it) }
+            onMoveEnd?.let { end ->
+                MenuItem("⤒", "Move to top", null) { end(true); onClose() }
+                MenuItem("⤓", "Move to bottom", null) { end(false); onClose() }
+            }
             Spacer(Modifier.height(6.dp))
             Text(
                 if (item.hidden) "Showing it puts it back in the list, All channels, the guide, search and zapping."
@@ -297,7 +302,7 @@ private fun CategoryMenu(item: CategoryItem, onHide: () -> Unit, onMove: (() -> 
  * isn't possible here; [moveHint] says why when it's worth saying.
  */
 @Composable
-fun ChannelMenu(vm: AppViewModel, row: ChannelRow, onMove: (() -> Unit)?, moveHint: String?, onHidden: () -> Unit = {}, onClose: () -> Unit) {
+fun ChannelMenu(vm: AppViewModel, row: ChannelRow, onMove: (() -> Unit)?, moveHint: String?, onHidden: () -> Unit = {}, onMoveEnd: ((Boolean) -> Unit)? = null, onClose: () -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(60)
@@ -306,7 +311,7 @@ fun ChannelMenu(vm: AppViewModel, row: ChannelRow, onMove: (() -> Unit)?, moveHi
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         DialogBlurBehind()
         Column(
-            Modifier
+            Modifier.wrapFocus()
                 .width(420.dp)
                 .clip(Shapes.Panel)
                 .background(ZappColors.Panel)
@@ -340,6 +345,10 @@ fun ChannelMenu(vm: AppViewModel, row: ChannelRow, onMove: (() -> Unit)?, moveHi
                     onClose()
                 }
             }
+            onMoveEnd?.let { end ->
+                MenuItem("⤒", "Move to top", null) { end(true); onClose() }
+                MenuItem("⤓", "Move to bottom", null) { end(false); onClose() }
+            }
             moveHint?.let {
                 Spacer(Modifier.height(6.dp))
                 Text(it, color = ZappColors.Faint, fontSize = TextSize.Small, modifier = Modifier.padding(horizontal = 10.dp))
@@ -364,7 +373,7 @@ fun ReminderPopup(reminder: Reminder, onWatch: () -> Unit, onDismiss: () -> Unit
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier
+            Modifier.wrapFocus()
                 .width(440.dp)
                 .clip(Shapes.Panel)
                 .background(ZappColors.Panel)

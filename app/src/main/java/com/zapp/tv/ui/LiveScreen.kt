@@ -469,6 +469,10 @@ fun LiveScreen(
                 vm.useOwnOrder()
                 moving = row.channel.streamUrl
             }) else null,
+            onMoveEnd = if (canMove && sort != ChannelSort.NAME) ({ top ->
+                vm.useOwnOrder()
+                vm.moveChannelToEnd(row.channel, top)
+            }) else null,
             moveHint = when {
                 !canMove -> null
                 sort == ChannelSort.NAME -> "Channels are sorted by name. To move them, choose Your own order in Settings, Live TV, Sort channels."

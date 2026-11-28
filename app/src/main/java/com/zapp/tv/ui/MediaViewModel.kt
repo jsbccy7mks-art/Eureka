@@ -822,6 +822,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     fun setEnabled(id: Long, enabled: Boolean) = viewModelScope.launch { repo.setEnabled(id, enabled) }
 
     fun move(id: Long, up: Boolean) = viewModelScope.launch { repo.move(id, up) }
+    fun moveToEnd(id: Long, top: Boolean) = viewModelScope.launch { repo.moveToEnd(id, top) }
 
     fun refreshAddons() {
         if (busy != null) return
@@ -2338,6 +2339,18 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         val a = m.indexOfFirst { it.id == id }
         val b = m.indexOfFirst { it.id == other }
         val x = m[a]; m[a] = m[b]; m[b] = x
+        saveLayout(m)
+    }
+
+    /** Moves a row on Home straight to the top (just under Continue watching) or to the bottom of the rows shown. */
+    fun moveShownRowTo(all: List<HomeRowSetting>, id: String, top: Boolean) {
+        if (id == CONTINUE_ROW) return
+        val m = all.toMutableList()
+        val i = m.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val r = m.removeAt(i)
+        val at = if (top) (m.indexOfFirst { it.id == CONTINUE_ROW } + 1).coerceAtLeast(0) else m.indexOfLast { it.on } + 1
+        m.add(at.coerceIn(0, m.size), r)
         saveLayout(m)
     }
 

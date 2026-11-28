@@ -126,6 +126,9 @@ fun SettingsScreen(
     }
 
     val paneTop = remember { FocusRequester() }
+    // The pane's landing spot only takes focus when sent there (Right or OK on a section), so Up
+    // from the top of a list doesn't stop on it and can go round to the bottom.
+    val paneArmed = remember { booleanArrayOf(false) }
     val paneFocus = androidx.compose.ui.platform.LocalFocusManager.current
     val paneScope = rememberCoroutineScope()
     Row(
@@ -140,6 +143,7 @@ fun SettingsScreen(
             LazyColumn(
                 modifier = Modifier
                     .onFocusChanged { sectionsHaveFocus = it.hasFocus }
+                    .wrapFocus()
                     .restoreFocus(sectionMemory),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -151,12 +155,17 @@ fun SettingsScreen(
                             section = s
                             paneScope.launch {
                                 if (changed) delay(250)
+                                paneArmed[0] = true
                                 paneTop.tryRequest()
                             }
                         },
                         modifier = Modifier
                             .rememberFocus(sectionMemory, s.name)
                             // Right always goes to the top of the section's list.
+                            .onPreviewKeyEvent { e ->
+                                if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionRight) paneArmed[0] = true
+                                false
+                            }
                             .focusProperties { right = paneTop }
                             .fillMaxWidth(),
                         selected = s == section || (section == SettingsSection.Phone && s == SettingsSection.About),
@@ -209,10 +218,16 @@ fun SettingsScreen(
                 // section list to the sidebar (which happened on rows lower than the list's end).
                 .focusProperties {
                     exit = { d ->
-                        if (d == androidx.compose.ui.focus.FocusDirection.Left && section.listed) firstFocus else FocusRequester.Default
+                        when {
+                            d == androidx.compose.ui.focus.FocusDirection.Left && section.listed -> firstFocus
+                            // Up and Down stay in the pane (and go round at the ends, see wrapFocus).
+                            d == androidx.compose.ui.focus.FocusDirection.Up || d == androidx.compose.ui.focus.FocusDirection.Down -> FocusRequester.Cancel
+                            else -> FocusRequester.Default
+                        }
                     }
                 }
-                .focusGroup(),
+                .focusGroup()
+                .wrapFocus(),
         ) {
             // Right from the sections lands here (top left of the list) and moves straight down onto
             // its first item, so it's always the top of the list rather than whatever is level with
@@ -221,8 +236,10 @@ fun SettingsScreen(
                 Modifier
                     .size(1.dp)
                     .focusRequester(paneTop)
+                    .focusProperties { canFocus = paneArmed[0] }
                     .onFocusChanged {
                         if (it.isFocused) {
+                            paneArmed[0] = false
                             paneScope.launch {
                                 // On to the list's first item, in order (looking "down" from here could
                                 // miss it and bounce back to the sections, so Right seemed to do nothing).
@@ -299,7 +316,7 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
         SettingsGroup("Channel lists", "") {
             SettingRow(
                 title = "Sort channels",
-                body = "How channels are listed in Live TV and the guide, and the order you zap through. For your own order, hold OK on a channel and choose Move up or down.",
+                body = "How channels are listed in Live TV and the guide, and the order you zap through. For your own order, hold OK on a channel and choose Move up or down (or Move to top or bottom).",
                 value = SettingValue.Choice(
                     when (sort) {
                         com.zapp.tv.data.ChannelSort.NAME -> "By name"
@@ -352,8 +369,10 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                                 }
                                 // Always there (doing nothing at the ends), so focus never drops off a vanished button.
                                 if (!v.hidden) {
-                                    ZButton("Up", { vm.moveCategory(playlistId, v.category.remoteId, -1) })
-                                    ZButton("Down", { vm.moveCategory(playlistId, v.category.remoteId, 1) })
+                                    var ends by remember { mutableStateOf(false) }
+                                    ZButton("Up", { vm.moveCategory(playlistId, v.category.remoteId, -1) }, onLongClick = { ends = true })
+                                    ZButton("Down", { vm.moveCategory(playlistId, v.category.remoteId, 1) }, onLongClick = { ends = true })
+                                    if (ends) MoveEndsDialog(v.category.name, { vm.moveCategoryToEnd(playlistId, v.category.remoteId, true) }, { vm.moveCategoryToEnd(playlistId, v.category.remoteId, false) }) { ends = false }
                                 }
                             }
                         }
@@ -887,8 +906,10 @@ private fun AddonsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: () -> Uni
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ZButton(if (a.addon.enabled) "Turn off" else "Turn on", { mvm.setEnabled(a.addon.id, !a.addon.enabled) })
-                        if (i > 0) ZButton("Move up", { mvm.move(a.addon.id, up = true) })
-                        if (i < addons.size - 1) ZButton("Move down", { mvm.move(a.addon.id, up = false) })
+                        var ends by remember { mutableStateOf(false) }
+                        if (i > 0) ZButton("Move up", { mvm.move(a.addon.id, up = true) }, onLongClick = { ends = true })
+                        if (i < addons.size - 1) ZButton("Move down", { mvm.move(a.addon.id, up = false) }, onLongClick = { ends = true })
+                        if (ends) MoveEndsDialog(a.manifest.name, { mvm.moveToEnd(a.addon.id, true) }, { mvm.moveToEnd(a.addon.id, false) }) { ends = false }
                         ZButton(
                             if (confirmRemove == a.addon.id) "Press again to remove" else "Remove",
                             {
@@ -1329,7 +1350,7 @@ private fun AddAddonDialog(mvm: MediaViewModel, onClose: () -> Unit) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         DialogBlurBehind()
         Column(
-            Modifier
+            Modifier.wrapFocus()
                 .width(500.dp)
                 .clip(Shapes.Panel)
                 .background(ZappColors.Panel)
@@ -1578,6 +1599,8 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
     fun update(newRows: List<HomeRowSetting>) = mvm.saveLayout(newRows)
     var moving by remember { mutableStateOf<String?>(null) }
     var menuFor by remember { mutableStateOf<HomeRowSetting?>(null) }
+    var endsFor by remember { mutableStateOf<HomeRowSetting?>(null) }
+    var refocus by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -1612,8 +1635,10 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
                             Box(Modifier.weight(1f)) {
                                 SettingRow(title = title, body = if (on) "Shown" else "Hidden", value = SettingValue.Toggle(on), onClick = { mvm.setCollectionShelfShown(id, !on) })
                             }
-                            if (i > 0) ZButton("Up", { mvm.moveCollectionShelf(id, -1) })
-                            if (i < shelves.size - 1) ZButton("Down", { mvm.moveCollectionShelf(id, 1) })
+                            var ends by remember { mutableStateOf(false) }
+                            if (i > 0) ZButton("Up", { mvm.moveCollectionShelf(id, -1) }, onLongClick = { ends = true })
+                            if (i < shelves.size - 1) ZButton("Down", { mvm.moveCollectionShelf(id, 1) }, onLongClick = { ends = true })
+                            if (ends) MoveEndsDialog(title, { mvm.moveCollectionShelf(id, -1000) }, { mvm.moveCollectionShelf(id, 1000) }) { ends = false }
                         }
                     }
                 }
@@ -1621,7 +1646,7 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
         }
         // ---- On Home, in order
         val shown = rows.filter { it.on }
-        item(key = "onHead") { LayoutHeading("On Home", "${shown.size} rows  ·  OK for options") }
+        item(key = "onHead") { LayoutHeading("On Home", "${shown.size} rows  ·  OK for options  ·  hold to move to the top or bottom") }
         items(shown.size, key = { "on:" + shown[it].id }) { i ->
             val r = shown[i]
             // While a row is being moved, the list follows it (with a row or two of room around it).
@@ -1632,17 +1657,50 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
                     follow.bringIntoView(androidx.compose.ui.geometry.Rect(0f, -rowHeight * 1.6f, 1f, rowHeight * 2.6f))
                 }
             }
-            LayoutRow(
-                r,
-                moving = moving == r.id,
-                pinned = r.id == CONTINUE_ROW,
-                onClick = { if (moving == r.id) moving = null else menuFor = r },
-                onMove = { by -> mvm.moveShownRow(rows, r.id, by) },
-                onDrop = { moving = null },
+            val reqs = remember { Array(3) { FocusRequester() } }
+            // After ↑, ↓ or Hide, focus stays on the same button (of this row, or the next one after Hide).
+            LaunchedEffect(refocus) {
+                val f = refocus ?: return@LaunchedEffect
+                if (f.first != r.id) return@LaunchedEffect
+                delay(40)
+                reqs[f.second].tryRequest()
+                refocus = null
+            }
+            Row(
                 modifier = Modifier
                     .bringIntoViewRequester(follow)
                     .onGloballyPositioned { rowHeight = it.size.height.toFloat() },
-            )
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                LayoutRow(
+                    r,
+                    moving = moving == r.id,
+                    pinned = r.id == CONTINUE_ROW,
+                    onClick = { if (moving == r.id) moving = null else menuFor = r },
+                    onLongClick = if (r.id == CONTINUE_ROW) null else ({ endsFor = r }),
+                    onMove = { by -> mvm.moveShownRow(rows, r.id, by) },
+                    onDrop = { moving = null },
+                    modifier = Modifier.weight(1f),
+                )
+                if (r.id != CONTINUE_ROW) {
+                    MiniButton("↑", reqs[0], onLongClick = { endsFor = r }) {
+                        mvm.moveShownRow(rows, r.id, -1)
+                        refocus = r.id to 0
+                    }
+                    MiniButton("↓", reqs[1], onLongClick = { endsFor = r }) {
+                        mvm.moveShownRow(rows, r.id, 1)
+                        refocus = r.id to 1
+                    }
+                    MiniButton("Hide", reqs[2], wide = true) {
+                        val next = shown.getOrNull(i + 1) ?: shown.getOrNull(i - 1)?.takeIf { it.id != CONTINUE_ROW }
+                        mvm.updateRow(rows, r.id) { it.copy(on = false) }
+                        refocus = next?.let { it.id to 2 }
+                    }
+                } else {
+                    Spacer(Modifier.width(40.dp * 2 + 64.dp + 12.dp))
+                }
+            }
         }
         // ---- Not on Home, grouped by where they come from
         val hidden = rows.filter { !it.on }
@@ -1666,9 +1724,16 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
     }
 
     menuFor?.let { r -> LayoutMenu(mvm, rows, r, onMove = { moving = r.id }) { menuFor = null } }
+    endsFor?.let { r ->
+        MoveEndsDialog(
+            r.label,
+            onTop = { mvm.moveShownRowTo(rows, r.id, top = true); refocus = r.id to 0 },
+            onBottom = { mvm.moveShownRowTo(rows, r.id, top = false); refocus = r.id to 1 },
+        ) { endsFor = null }
+    }
     if (confirmReset) {
         androidx.compose.ui.window.Dialog(onDismissRequest = { confirmReset = false }) {
-            Column(Modifier.width(420.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.wrapFocus().width(420.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Reset Home?", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
                 Text("Every row goes back to its usual place, size and name.", color = ZappColors.Dim, fontSize = TextSize.Body)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1691,7 +1756,7 @@ private fun LayoutHeading(title: String, hint: String) {
 
 /** One slim line per row: its name, where it's from, and its size and shape. Moving: Up/Down move it, OK drops it. */
 @Composable
-private fun LayoutRow(r: HomeRowSetting, moving: Boolean, pinned: Boolean, onClick: () -> Unit, onMove: (Int) -> Unit, onDrop: () -> Unit, modifier: Modifier = Modifier) {
+private fun LayoutRow(r: HomeRowSetting, moving: Boolean, pinned: Boolean, onClick: () -> Unit, onMove: (Int) -> Unit, onDrop: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
     val tags = if (!r.on) emptyList() else listOfNotNull(
         listOf("S", "M", "L")[r.size.coerceIn(0, 2)],
         if (r.landscape) "Wide" else "Poster",
@@ -1699,6 +1764,7 @@ private fun LayoutRow(r: HomeRowSetting, moving: Boolean, pinned: Boolean, onCli
     )
     FocusSurface(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier
             .fillMaxWidth()
             .onPreviewKeyEvent { e ->
@@ -1749,6 +1815,24 @@ private fun LayoutRow(r: HomeRowSetting, moving: Boolean, pinned: Boolean, onCli
     }
 }
 
+/** A small square button beside a row (↑, ↓, Hide). */
+@Composable
+fun MiniButton(label: String, requester: FocusRequester?, wide: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    FocusSurface(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = Modifier.height(36.dp).width(if (wide) 64.dp else 40.dp),
+        focusRequester = requester,
+        shape = RoundedCornerShape(8.dp),
+        focusScale = 1f,
+        restColor = ZappColors.Glass,
+    ) { focused ->
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(label, color = if (focused) ZappColors.OnFocus else ZappColors.Text, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
 /** OK on a row in Home layout. */
 @Composable
 private fun LayoutMenu(mvm: MediaViewModel, rows: List<HomeRowSetting>, r: HomeRowSetting, onMove: () -> Unit, onClose: () -> Unit) {
@@ -1769,7 +1853,7 @@ private fun LayoutMenu(mvm: MediaViewModel, rows: List<HomeRowSetting>, r: HomeR
     val fixedShape = r.id == CONTINUE_ROW || r.id == NEW_EPISODES_ROW
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         Column(
-            Modifier.width(420.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(horizontal = 14.dp, vertical = 18.dp),
+            Modifier.wrapFocus().width(420.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(horizontal = 14.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(r.label, fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp))

@@ -388,6 +388,8 @@ fun RowOptionsDialog(
     canHide: Boolean = true,
     /** A Continue watching card was marked watched (it leaves the row). */
     onMarkedWatched: (WatchProgress?) -> Unit = {},
+    /** Hold Move up or Move down: straight to the top (true) or the bottom. */
+    onMoveEnd: ((Boolean) -> Unit)? = null,
 ) {
     val first = remember { FocusRequester() }
     var rowOpen by remember { mutableStateOf(meta == null) }
@@ -400,7 +402,7 @@ fun RowOptionsDialog(
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         DialogBlurBehind()
         Column(
-            Modifier
+            Modifier.wrapFocus()
                 .width(440.dp)
                 .clip(Shapes.Panel)
                 .background(ZappColors.Panel)
@@ -489,8 +491,10 @@ fun RowOptionsDialog(
                         if (renaming) RenameRowDialog(row, onRename = { n -> onChange { it.copy(name = n) } }) { renaming = false }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ZButton("Rename", { renaming = true })
-                            if (canMoveUp) ZButton("Move up", { onMove(-1) })
-                            if (canMoveDown) ZButton("Move down", { onMove(1) })
+                            var ends by remember { mutableStateOf(false) }
+                            if (canMoveUp) ZButton("Move up", { onMove(-1) }, onLongClick = onMoveEnd?.let { { ends = true } })
+                            if (canMoveDown) ZButton("Move down", { onMove(1) }, onLongClick = onMoveEnd?.let { { ends = true } })
+                            if (ends && onMoveEnd != null) MoveEndsDialog(row?.label.orEmpty(), { onMoveEnd(true) }, { onMoveEnd(false) }) { ends = false }
                             if (canHide) ZButton("Hide row", {
                                 onChange { it.copy(on = false) }
                                 onClose()
@@ -525,6 +529,28 @@ fun MenuItem(symbol: String, label: String, requester: FocusRequester?, trailing
             Text(symbol, fontSize = TextSize.Body, color = if (focused) ZappColors.OnFocus else ZappColors.Dim, modifier = Modifier.width(28.dp))
             Text(label, fontSize = TextSize.Body, fontWeight = FontWeight.Medium, color = if (focused) ZappColors.OnFocus else ZappColors.Text, modifier = Modifier.weight(1f))
             trailing?.let { Text(it, fontSize = TextSize.Small, color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint) }
+        }
+    }
+}
+
+/** Long press on something you can reorder: straight to the top or the bottom of its list. */
+@Composable
+fun MoveEndsDialog(title: String, onTop: (() -> Unit)?, onBottom: (() -> Unit)?, onClose: () -> Unit) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(60)
+        first.tryRequest()
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        DialogBlurBehind()
+        Column(
+            Modifier.wrapFocus().width(380.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(horizontal = 14.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(title, fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+            Spacer(Modifier.height(6.dp))
+            MenuItem("⤒", "Move to top", first) { onTop?.invoke(); onClose() }
+            MenuItem("⤓", "Move to bottom", null) { onBottom?.invoke(); onClose() }
         }
     }
 }
@@ -590,7 +616,7 @@ fun RenameRowDialog(row: HomeRowSetting, onRename: (String?) -> Unit, onClose: (
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         Column(
-            Modifier
+            Modifier.wrapFocus()
                 .width(440.dp)
                 .clip(Shapes.Panel)
                 .background(ZappColors.Panel)

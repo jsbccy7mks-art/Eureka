@@ -109,6 +109,16 @@ class MediaRepository(private val db: AppDatabase, http: OkHttpClient, private v
         dao.updateAddons(list.mapIndexed { index, a -> a.copy(sortOrder = index) })
     }
 
+    /** Moves an add-on to the top or the bottom of the order. */
+    suspend fun moveToEnd(id: Long, top: Boolean) {
+        val list = dao.addons().toMutableList()
+        val i = list.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val a = list.removeAt(i)
+        if (top) list.add(0, a) else list.add(a)
+        dao.updateAddons(list.mapIndexed { index, x -> x.copy(sortOrder = index) })
+    }
+
     /** Re-reads every manifest, so new catalogues and settings from add-on authors show up. */
     suspend fun refreshManifests() {
         for (a in dao.addons()) {

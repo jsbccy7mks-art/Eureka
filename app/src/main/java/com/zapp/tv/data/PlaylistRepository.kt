@@ -176,6 +176,21 @@ class PlaylistRepository(
         return true
     }
 
+    /** Moves a category to the top or the bottom of the shown ones. */
+    suspend fun moveCategoryToEnd(playlistId: Long, remoteId: String, top: Boolean): Boolean {
+        val dao = db.livePrefDao()
+        val prefs = dao.all(playlistId, KIND_CATEGORY).associateBy { it.ref }
+        val cats = db.categoryDao().forPlaylist(playlistId)
+        fun place(c: Category) = prefs[c.remoteId]?.position ?: c.sortOrder.toDouble()
+        val shown = cats.filter { prefs[it.remoteId]?.hidden != true }
+        if (shown.none { it.remoteId == remoteId }) return false
+        val others = shown.filter { it.remoteId != remoteId }.map { place(it) }
+        if (others.isEmpty()) return false
+        val at = if (top) others.min() - 1.0 else others.max() + 1.0
+        dao.put(listOf((prefs[remoteId] ?: LivePref(playlistId, KIND_CATEGORY, remoteId)).copy(position = at)))
+        return true
+    }
+
     /** Puts every category back in the provider's order (hidden ones stay hidden). */
     suspend fun resetCategoryOrder(playlistId: Long) {
         val dao = db.livePrefDao()
@@ -218,6 +233,19 @@ class PlaylistRepository(
                 (dao.get(scope.playlistId, KIND_CHANNEL, b.streamUrl) ?: LivePref(scope.playlistId, KIND_CHANNEL, b.streamUrl)).copy(position = pb),
             ),
         )
+        return true
+    }
+
+    /** Moves a channel to the top or the bottom of your own order, within the list it's in. */
+    suspend fun moveChannelToEnd(scope: Scope, channel: Channel, top: Boolean): Boolean {
+        if (scope.favorites || scope.recent) return false
+        orderCache = null
+        val order = db.channelDao().order(scope.playlistId, scope.categoryId, ChannelSort.OWN)
+        val others = order.filter { it.streamUrl != channel.streamUrl }.map { it.position ?: it.number.toDouble() }
+        if (others.isEmpty() || order.none { it.streamUrl == channel.streamUrl }) return false
+        val at = if (top) others.min() - 1.0 else others.max() + 1.0
+        val dao = db.livePrefDao()
+        dao.put(listOf((dao.get(scope.playlistId, KIND_CHANNEL, channel.streamUrl) ?: LivePref(scope.playlistId, KIND_CHANNEL, channel.streamUrl)).copy(position = at)))
         return true
     }
 

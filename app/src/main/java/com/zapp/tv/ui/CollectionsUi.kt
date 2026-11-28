@@ -841,7 +841,7 @@ private fun TunePicker(
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         Column(
-            Modifier
+            Modifier.wrapFocus()
                 .width(480.dp)
                 .clip(Shapes.Panel)
                 .background(ZappColors.Panel)
@@ -875,7 +875,7 @@ private fun CollectionMenu(mvm: MediaViewModel, c: MediaViewModel.CollectionSumm
     val pos = shownShelves.indexOf(shelfId)
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         Column(
-            Modifier
+            Modifier.wrapFocus()
                 .width(440.dp)
                 .clip(Shapes.Panel)
                 .background(ZappColors.Panel)
@@ -898,6 +898,8 @@ private fun CollectionMenu(mvm: MediaViewModel, c: MediaViewModel.CollectionSumm
             Text(title.uppercase(), color = ZappColors.Faint, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 2.dp))
             if (pos > 0) MenuItem("↑", "Move this shelf up", null) { mvm.moveCollectionShelf(shelfId, -1); onClose() }
             if (pos in 0 until shownShelves.size - 1) MenuItem("↓", "Move this shelf down", null) { mvm.moveCollectionShelf(shelfId, 1); onClose() }
+            if (pos > 0) MenuItem("⤒", "Move this shelf to the top", null) { mvm.moveCollectionShelf(shelfId, -1000); onClose() }
+            if (pos in 0 until shownShelves.size - 1) MenuItem("⤓", "Move this shelf to the bottom", null) { mvm.moveCollectionShelf(shelfId, 1000); onClose() }
             MenuItem("⌂", "Add this shelf to Home", null) {
                 mvm.addShelfToHome(shelfId)
                 onClose()
