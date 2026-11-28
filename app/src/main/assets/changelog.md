@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.68.0
+
+**New**
+- Home, Add a list: search public lists on MDBList and Trakt, and your add-ons' catalogues, and add
+  them to Home as rows. Filter by All, or pick MDBList, Trakt or Add-ons. Trakt needs a free
+  Trakt Client ID, added from your phone (Accounts, Trakt). Delete a list from its menu in Home
+  settings.
+- Home settings: each row has ↑, ↓ and Hide buttons. Focus stays on the button, so pressing ↑
+  three times moves the row up three places. Hold a row (or ↑/↓) to move it straight to the top
+  or bottom.
+- Move to top and Move to bottom wherever things can be reordered: Home rows, live categories,
+  channels (your own order), add-ons and collection shelves. Hold the Up/Down buttons, or find it
+  in the item's menu.
+- Lists go round: Up at the top goes to the bottom, and Down at the bottom back to the top. In
+  Settings (sections and options), the sidebar, Add a list and long-press menus. Holding the key
+  stops at the end. Where something sits above a list (like the Live TV tabs), Up still goes to it.
+
 ## 0.67.0
 
 **New**

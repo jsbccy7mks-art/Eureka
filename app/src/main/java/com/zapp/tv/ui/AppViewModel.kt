@@ -785,6 +785,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 !settings.seekrOn -> st(false, "Key saved, switched off on the TV")
                 else -> st(true, "Connected")
             })
+            .put("trakt", if (zapp.publicLists.hasTrakt) st(true, "Connected") else st(false, "Not connected"))
             .put("football", if (zapp.football.hasKey) st(true, "Connected") else st(false, "Not connected"))
             .put("sportsdb", if (settings.secret("sportsDbKey").isNotBlank()) st(true, "Using your own key") else st(false, "Using the free shared key"))
     }
@@ -868,6 +869,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                     zapp.seekr.keyChanged()
                     showToast("Seekr connected from your phone")
                     return@withContext "Seekr is connected. The seek bar now shows pictures while you skip through films and episodes."
+                }
+                "trakt" -> {
+                    val key = body.optString("traktClientId").trim()
+                    if (key.length < 20) fail("Paste your Trakt app's Client ID.")
+                    if (!zapp.publicLists.checkTrakt(key)) fail("Trakt didn't accept that Client ID. Copy it again from your Trakt app's page.")
+                    settings.setSecret(com.zapp.tv.data.PublicLists.TRAKT_KEY, key)
+                    showToast("Trakt connected from your phone")
+                    return@withContext "Connected. Settings, Home, Add a list can now search Trakt's public lists."
                 }
                 "football" -> {
                     val key = body.optString("footballKey").trim()

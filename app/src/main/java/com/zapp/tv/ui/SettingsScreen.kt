@@ -1600,6 +1600,11 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
     var moving by remember { mutableStateOf<String?>(null) }
     var menuFor by remember { mutableStateOf<HomeRowSetting?>(null) }
     var endsFor by remember { mutableStateOf<HomeRowSetting?>(null) }
+    var addingList by remember { mutableStateOf(false) }
+    if (addingList) {
+        AddListPane(mvm, catalogs, rows) { addingList = false }
+        return
+    }
     var refocus by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
 
@@ -1646,6 +1651,14 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
         }
         // ---- On Home, in order
         val shown = rows.filter { it.on }
+        item(key = "addList") {
+            SettingRow(
+                title = "Add a list",
+                body = "Search public lists on MDBList and Trakt (and your add-ons' catalogues) and add them to Home as rows.",
+                value = SettingValue.Choice("Search"),
+                onClick = { addingList = true },
+            )
+        }
         item(key = "onHead") { LayoutHeading("On Home", "${shown.size} rows  ·  OK for options  ·  hold to move to the top or bottom") }
         items(shown.size, key = { "on:" + shown[it].id }) { i ->
             val r = shown[i]
@@ -1815,6 +1828,98 @@ private fun LayoutRow(r: HomeRowSetting, moving: Boolean, pinned: Boolean, onCli
     }
 }
 
+/** Search public lists (MDBList, Trakt) and your add-ons' catalogues, and add them to Home. */
+@Composable
+private fun AddListPane(mvm: MediaViewModel, catalogs: List<com.zapp.tv.addons.CatalogRef>, rows: List<HomeRowSetting>, onDone: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onDone)
+    val lists = mvm.publicLists
+    var query by remember { mutableStateOf("") }
+    // Which sources to search. All of them to start with.
+    var picked by remember { mutableStateOf(setOf(com.zapp.tv.data.PublicList.MDBLIST, com.zapp.tv.data.PublicList.TRAKT, "addons")) }
+    val all = setOf(com.zapp.tv.data.PublicList.MDBLIST, com.zapp.tv.data.PublicList.TRAKT, "addons")
+    var searching by remember { mutableStateOf(false) }
+    val found by androidx.compose.runtime.produceState(emptyList<com.zapp.tv.data.PublicList>(), query, picked) {
+        if (query.trim().length < 2) {
+            value = emptyList()
+            return@produceState
+        }
+        delay(500)
+        searching = true
+        value = try { lists.search(query, picked) } finally { searching = false }
+    }
+    val catalogHits = if ("addons" in picked && query.trim().length >= 2) {
+        rows.filter { it.id.startsWith("catalog:") && (it.title.contains(query.trim(), ignoreCase = true) || it.source.contains(query.trim(), ignoreCase = true)) }
+    } else emptyList()
+    val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(150)
+        field.tryRequest()
+    }
+    val added = rows.filter { it.on }.map { it.id }.toSet()
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Add a list", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (searching) {
+                ZappLoader(14.dp)
+                Spacer(Modifier.width(12.dp))
+            }
+            ZButton("Done", onDone, style = ButtonStyle.Primary)
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.widthIn(max = 560.dp)) {
+            TvTextField(label = "Search lists", value = query, onValueChange = { query = it }, placeholder = "A24, Christmas, best horror…", last = true, focusRequester = field)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ZButton("All", { picked = all }, style = if (picked == all) ButtonStyle.Primary else ButtonStyle.Secondary)
+            listOf(com.zapp.tv.data.PublicList.MDBLIST to "MDBList", com.zapp.tv.data.PublicList.TRAKT to "Trakt", "addons" to "Add-ons").forEach { (k, label) ->
+                val on = k in picked && picked != all
+                ZButton(label, {
+                    // From All, picking one source shows just that; otherwise it adds or removes it.
+                    picked = when {
+                        picked == all -> setOf(k)
+                        k in picked && picked.size > 1 -> picked - k
+                        k in picked -> all
+                        else -> picked + k
+                    }
+                }, style = if (on) ButtonStyle.Primary else ButtonStyle.Secondary)
+            }
+        }
+        val notes = buildList {
+            if (com.zapp.tv.data.PublicList.MDBLIST in picked && !lists.hasMdbList) add("MDBList needs your MDBList key (Settings, Accounts, MDBList).")
+            if (com.zapp.tv.data.PublicList.TRAKT in picked && !lists.hasTrakt) add("Trakt needs a free Trakt Client ID, added from your phone (Accounts, Trakt).")
+        }
+        notes.forEach { Text(it, color = ZappColors.Faint, fontSize = TextSize.Small, modifier = Modifier.padding(start = 6.dp, top = 8.dp)) }
+        Spacer(Modifier.height(10.dp))
+        LazyColumn(Modifier.weight(1f).wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+            if (query.trim().length >= 2 && found.isEmpty() && catalogHits.isEmpty() && !searching) {
+                item { Text("No lists found.", color = ZappColors.Dim, fontSize = TextSize.Body, modifier = Modifier.padding(start = 6.dp)) }
+            }
+            items(catalogHits, key = { "c:" + it.id }) { r ->
+                val on = r.id in added
+                SettingRow(
+                    title = r.title,
+                    body = "Add-on  ·  ${r.source}",
+                    value = SettingValue.Choice(if (on) "On Home" else "Add"),
+                    onClick = { if (!on) mvm.showRow(rows, r.id, atTop = false) },
+                )
+            }
+            items(found, key = { "l:" + it.rowId }) { l ->
+                val on = l.rowId in added
+                val likes = if (l.likes >= 1000) "%.1fk".format(l.likes / 1000f) else "${l.likes}"
+                SettingRow(
+                    title = l.name,
+                    body = listOfNotNull(l.sourceName, l.owner?.let { "by $it" }, "${l.count} titles", if (l.likes > 0) "$likes likes" else null).joinToString("  ·  "),
+                    value = SettingValue.Choice(if (on) "On Home" else "Add"),
+                    onClick = {
+                        if (!on) mvm.addPublicList(l, catalogs)
+                    },
+                )
+            }
+        }
+    }
+}
+
 /** A small square button beside a row (↑, ↓, Hide). */
 @Composable
 fun MiniButton(label: String, requester: FocusRequester?, wide: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
@@ -1872,6 +1977,7 @@ private fun LayoutMenu(mvm: MediaViewModel, rows: List<HomeRowSetting>, r: HomeR
                 }
                 if (r.id != CONTINUE_ROW) MenuItem("✕", "Remove from Home", null) { change { it.copy(on = false) }; onClose() }
             }
+            if (r.id.startsWith("list:")) MenuItem("⌫", "Delete this list", null) { mvm.removePublicList(r.id, rows); onClose() }
         }
     }
 }

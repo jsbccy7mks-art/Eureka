@@ -2018,6 +2018,35 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         }.awaitAll().filterNotNull()
     }
 
+    // ---- public lists on Home (MDBList, Trakt)
+    val publicLists get() = zapp.publicLists
+
+    /** What's in each list row on Home, filled as they load. */
+    val listRowItems = androidx.compose.runtime.mutableStateMapOf<String, List<MetaPreview>>()
+
+    fun loadListRows(ids: List<String>) {
+        ids.filter { it !in listRowItems }.forEach { id ->
+            viewModelScope.launch {
+                val l = runCatching { publicLists.items(id) }.getOrDefault(emptyList())
+                if (l.isNotEmpty()) listRowItems[id] = l
+            }
+        }
+    }
+
+    /** Adds a public list as a row at the bottom of Home. */
+    fun addPublicList(l: com.zapp.tv.data.PublicList, catalogs: List<CatalogRef>) {
+        publicLists.add(l)
+        val rows = homeLayout(catalogs)
+        // homeLayout puts a new list at the end, switched on; make sure it's after the last row shown.
+        moveShownRowTo(rows, l.rowId, top = false)
+    }
+
+    fun removePublicList(rowId: String, rows: List<HomeRowSetting>) {
+        publicLists.remove(rowId)
+        listRowItems.remove(rowId)
+        saveLayout(rows.filter { it.id != rowId })
+    }
+
     // ---- MDBList ratings (optional, with your own key)
     val mdblist get() = zapp.mdblist
     suspend fun ratings(id: String, type: String): List<com.zapp.tv.data.RatingBadge> = runCatching { mdblist.ratings(id, type) }.getOrDefault(emptyList())
@@ -2273,6 +2302,8 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         available[COLLECTIONS_ROW] = "Your collections"
         COLLECTION_SHELVES.drop(1).forEach { (id, title) -> available["collections:$id"] = "Collections: $title" }
         available[SPORTS_ROW] = "Your teams"
+        val lists = publicLists.saved()
+        lists.forEach { available[it.rowId] = it.name }
 
         val sources = HashMap<String, String>()
         listOf(CONTINUE_ROW, BECAUSE_ROW, NEW_EPISODES_ROW, FOR_YOU_ROW, LOVED_ROW, GEMS_ROW, SEASON_ROW).forEach { sources[it] = "Smart rows" }
@@ -2280,6 +2311,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         sources[LIBRARY_ROW] = "Library"
         available.keys.filter { it == COLLECTIONS_ROW || it.startsWith("collections:") }.forEach { sources[it] = "Collections" }
         sources[SPORTS_ROW] = "Sports"
+        lists.forEach { sources[it.rowId] = it.sourceName + " list" }
 
         val saved = parseLayout(settings.homeRowsJson)
         val result = ArrayList<HomeRowSetting>()

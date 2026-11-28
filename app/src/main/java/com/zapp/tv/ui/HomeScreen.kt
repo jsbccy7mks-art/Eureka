@@ -171,6 +171,8 @@ fun HomeScreen(
     LaunchedEffect(Unit) { vm.refreshSports() }
     val sportsSoon = vm.fixtures.filter { val n = System.currentTimeMillis(); it.liveAt(n) || (it.start > n && it.start < n + 24 * 3_600_000L) }.take(10)
     val sportsScope = rememberCoroutineScope()
+    // Public lists you've added (MDBList, Trakt): fetched once, then kept.
+    LaunchedEffect(layout) { mvm.loadListRows(layout.filter { it.on && it.id.startsWith("list:") }.map { it.id }) }
     val rows = layout.filter { r ->
         r.on && when (r.id) {
             CONTINUE_ROW -> continueItems.isNotEmpty()
@@ -186,6 +188,7 @@ fun HomeScreen(
             else -> when {
                 r.id.startsWith("kids:") -> (kidsRows[r.id]?.items?.size ?: 0) >= 3
                 r.id.startsWith("collections:") -> mvm.collectionShelf(r.id.removePrefix("collections:")) != null
+                r.id.startsWith("list:") -> mvm.listRowItems[r.id].orEmpty().isNotEmpty()
                 else -> catalogs.any { it.key == r.id }
             }
         }
@@ -461,6 +464,23 @@ fun HomeScreen(
                     onPendingDone = { pending = null },
                     onFocusItem = { meta ->
                         focused = HeroItem(meta, title)
+                        lastFocus = HomeFocus(row.id, meta.id)
+                        moves++
+                    },
+                    onOpen = onOpenTitle,
+                    onLongPress = { m -> options = RowOptions(row.id, meta = m) },
+                )
+            } else if (row.id.startsWith("list:")) {
+                MetaRow(
+                    title = row.label,
+                    items = mvm.listRowItems[row.id].orEmpty(),
+                    badges = emptyMap(),
+                    size = row.size,
+                    landscape = row.landscape,
+                    pendingId = pending?.takeIf { it.rowKey == row.id }?.itemKey,
+                    onPendingDone = { pending = null },
+                    onFocusItem = { meta ->
+                        focused = HeroItem(meta, row.label)
                         lastFocus = HomeFocus(row.id, meta.id)
                         moves++
                     },

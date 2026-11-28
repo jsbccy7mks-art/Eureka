@@ -115,6 +115,7 @@
     <button type="button" data-type="tmdb" aria-pressed="false">TMDB</button>
     <button type="button" data-type="mdblist" aria-pressed="false">MDBList</button>
     <button type="button" data-type="seekr" aria-pressed="false">Seekr</button>
+    <button type="button" data-type="trakt" aria-pressed="false">Trakt</button>
     <button type="button" data-type="football" aria-pressed="false">Football</button>
     <button type="button" data-type="sportsdb" aria-pressed="false">Sports</button>
   </div>
@@ -225,6 +226,16 @@
       </div>
     </div>
 
+    <!-- Trakt -->
+    <div data-for="trakt" hidden>
+      <h2>Trakt</h2>
+      <p>Lets Home search Trakt's public lists. At trakt.tv, open Settings, Your API Apps, New Application (any name; for the redirect URI use urn:ietf:wg:oauth:2.0:oob), save, then copy its Client ID here. Free.</p>
+      <div class="field">
+        <label for="traktClientId">Client ID</label>
+        <input id="traktClientId" autocapitalize="off" spellcheck="false">
+      </div>
+    </div>
+
     <!-- football-data.org -->
     <div data-for="football" hidden>
       <h2>Football</h2>
@@ -317,7 +328,7 @@
   let format = 'ts';
   let debridService = 'pm';
   const remembered = { playlist: 'xtream', accounts: 'stremio' };
-  const buttonText = { xtream: 'Add playlist', m3u: 'Add playlist', addon: 'Install add-on', stremio: 'Sign in', nuvio: 'Connect', simkl: 'Save', debrid: 'Connect', tmdb: 'Connect', mdblist: 'Connect', seekr: 'Connect', football: 'Connect', sportsdb: 'Save' };
+  const buttonText = { xtream: 'Add playlist', m3u: 'Add playlist', addon: 'Install add-on', stremio: 'Sign in', nuvio: 'Connect', simkl: 'Save', debrid: 'Connect', tmdb: 'Connect', mdblist: 'Connect', seekr: 'Connect', football: 'Connect', trakt: 'Connect', sportsdb: 'Save' };
 
   if (!token) $('codeBox').hidden = false;
   function currentToken() { return token || $('code').value.trim().toUpperCase(); }
@@ -382,7 +393,7 @@
   // The TV can open a particular part of this page (?tab=stremio and so on).
   const want = params.get('tab');
   if (want === 'xtream' || want === 'm3u') { remembered.playlist = want; choose('playlist'); }
-  else if (want === 'stremio' || want === 'nuvio' || want === 'simkl' || want === 'debrid' || want === 'tmdb' || want === 'mdblist' || want === 'seekr' || want === 'football' || want === 'sportsdb') { remembered.accounts = want; choose('accounts'); }
+  else if (want === 'stremio' || want === 'nuvio' || want === 'simkl' || want === 'debrid' || want === 'tmdb' || want === 'mdblist' || want === 'seekr' || want === 'football' || want === 'trakt' || want === 'sportsdb') { remembered.accounts = want; choose('accounts'); }
   else if (want === 'addon' || want === 'help') { choose(want); }
   else { show(); }
 
@@ -426,6 +437,7 @@
     tmdb: (b) => !b.tmdbKey.trim() && 'Paste your TMDB key first.',
     mdblist: (b) => !b.mdblistKey.trim() && 'Paste your MDBList key first.',
     seekr: (b) => !b.seekrKey.trim() && 'Paste your Seekr key first.',
+    trakt: (b) => !b.traktClientId.trim() && 'Paste your Trakt Client ID first.',
     football: (b) => !b.footballKey.trim() && 'Paste your football-data.org token first.',
     sportsdb: (b) => !b.sportsDbKey.trim() && 'Paste your TheSportsDB key first.',
   };
@@ -441,6 +453,7 @@
     mdblist: 'Checking the key with MDBList…',
     seekr: 'Checking the key with Seekr…',
     football: 'Checking the token with football-data.org…',
+    trakt: 'Checking the Client ID with Trakt…',
   };
 
   $('form').addEventListener('submit', async (e) => {
@@ -470,6 +483,7 @@
       seekrKey: $('seekrKey').value,
       sportsDbKey: $('sportsDbKey').value,
       footballKey: $('footballKey').value,
+      traktClientId: $('traktClientId').value,
     };
     const problem = missing[type] && missing[type](body);
     if (problem) { setStatus('err', problem); return; }

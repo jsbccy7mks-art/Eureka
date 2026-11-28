@@ -475,6 +475,11 @@ class Settings(context: Context) {
         set(value) { prefs.edit().putString(acct("ratings"), value).apply() }
 
     /** Teams this profile follows (JSON). */
+    /** Public lists (MDBList, Trakt) added to Home, this profile. */
+    var homeListsJson: String
+        get() = prefs.getString(acct("homeLists"), "") ?: ""
+        set(value) { prefs.edit().putString(acct("homeLists"), value).apply(); accountTick.intValue++ }
+
     var sportsLeagues: String
         get() = prefs.getString(acct("sportsLeagues"), "") ?: ""
         set(value) { prefs.edit().putString(acct("sportsLeagues"), value).apply(); accountTick.intValue++ }
