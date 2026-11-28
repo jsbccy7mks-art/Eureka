@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.67.0
+
+**New**
+- Sports has a new look. A big panel at the top shows the match that matters most right now: one
+  of your teams live, or their next game, with large crests, the score or kick-off time, and the
+  channel it's on.
+- Match cards show both crests either side of the score (or kick-off time), tinted with the two
+  clubs' colours, with the channel from your TV guide along the bottom. After full time the
+  losing side is dimmed.
+- Live matches have a pulsing red dot, and HT at half-time.
+- League tables for the leagues your teams play in, with your team highlighted. OK opens the
+  whole table.
+
+**Fixed**
+- Picking a page from the sidebar (Live TV especially) closes the sidebar straight away instead
+  of lingering while the page loads.
+
 ## 0.66.0
 
 **New**

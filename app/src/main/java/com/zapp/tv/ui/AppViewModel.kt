@@ -208,10 +208,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                     teamFixtures = sports.fixtures(followedTeams)
                     fixturesAt = System.currentTimeMillis()
                 }
+                refreshTables()
             } finally {
                 fixturesLoading = false
             }
         }
+    }
+
+    var leagueTables by mutableStateOf<List<com.zapp.tv.data.LeagueTable>>(emptyList())
+        private set
+
+    /** Tables for the leagues your teams play in. */
+    fun refreshTables() {
+        if (followedTeams.isEmpty() || !football.hasKey) {
+            leagueTables = emptyList()
+            return
+        }
+        viewModelScope.launch { leagueTables = football.tablesFor(followedTeams, followedLeagues) }
     }
 
     /** Live scores: refetches the leagues (the client keeps calls inside the free plan's limit). */
@@ -251,8 +264,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     }
 
     /** Channels in your guide showing this match. */
-    suspend fun channelsFor(e: com.zapp.tv.data.SportEvent): List<com.zapp.tv.data.ProgrammeHit> =
-        runCatching { repo.channelsFor(e.home, e.away, e.start) }.getOrDefault(emptyList())
+    private val guideHits = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<com.zapp.tv.data.ProgrammeHit>>>()
+
+    /** Where a match is on in your TV guide (kept for 10 minutes, so cards can show the channel cheaply). */
+    suspend fun channelsFor(e: com.zapp.tv.data.SportEvent): List<com.zapp.tv.data.ProgrammeHit> {
+        val now = System.currentTimeMillis()
+        guideHits[e.id]?.let { (at, hits) -> if (now - at < 10 * 60_000L) return hits }
+        val hits = runCatching { repo.channelsFor(e.home, e.away, e.start) }.getOrDefault(emptyList())
+        guideHits[e.id] = now to hits
+        return hits
+    }
 
     val categories: StateFlow<List<CategoryItem>> = scopeFlow
         .map { it?.playlistId }

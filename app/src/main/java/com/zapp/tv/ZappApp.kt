@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 
 class ZappApp : Application(), coil.ImageLoaderFactory {
     /** Artwork fades in softly instead of popping in. */
-    override fun newImageLoader(): coil.ImageLoader = coil.ImageLoader.Builder(this).crossfade(260).build()
+    override fun newImageLoader(): coil.ImageLoader = coil.ImageLoader.Builder(this).crossfade(260).components { add(coil.decode.SvgDecoder.Factory()) }.build()
 
     override fun onCreate() {
         super.onCreate()

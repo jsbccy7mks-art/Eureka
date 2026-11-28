@@ -12,6 +12,12 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
+/** One club's line in a league table. */
+data class TableRow(val position: Int, val team: String, val fullName: String, val crest: String?, val played: Int, val won: Int, val draw: Int, val lost: Int, val goalDiff: Int, val points: Int)
+
+/** A league's current table. [mine] holds the positions of the clubs you follow. */
+data class LeagueTable(val code: String, val name: String, val emblem: String?, val rows: List<TableRow>, val mine: Set<Int>)
+
 /** A league or cup football-data.org covers on its free plan. */
 data class Competition(val code: String, val name: String, val country: String)
 
@@ -39,6 +45,27 @@ class FootballData(private val http: OkHttpClient, private val settings: Setting
             Competition("WC", "World Cup", "World"),
         )
         private val LIVE = setOf("IN_PLAY", "PAUSED", "LIVE")
+
+        /** Leagues with a single table (cups are left out), and TheSportsDB's names for them. */
+        val LEAGUES = mapOf(
+            "PL" to "English Premier League",
+            "ELC" to "English League Championship",
+            "PD" to "Spanish La Liga",
+            "BL1" to "German Bundesliga",
+            "SA" to "Italian Serie A",
+            "FL1" to "French Ligue 1",
+            "DED" to "Dutch Eredivisie",
+            "PPL" to "Portuguese Primeira Liga",
+            "BSA" to "Brazilian Serie A",
+        )
+
+        /** Club names compared loosely: "Manchester United" matches "Manchester United FC". */
+        fun sameClub(a: String, b: String): Boolean {
+            fun n(x: String) = x.lowercase().replace(Regex("\\b(a?fc|cf|sc)\\b"), "").filter { it.isLetter() }
+            val x = n(a)
+            val y = n(b)
+            return x.length >= 3 && y.length >= 3 && (x == y || x.contains(y) || y.contains(x))
+        }
         private const val DAY = 86_400_000L
     }
 
@@ -96,6 +123,59 @@ class FootballData(private val http: OkHttpClient, private val settings: Setting
             cacheAt = now
             list
         }
+    }
+
+    private val tables = HashMap<String, Pair<Long, LeagueTable?>>()
+
+    /**
+     * Tables for the leagues your teams play in (worked out from TheSportsDB's league name, or by
+     * finding the club in a league you follow). Each is kept for half an hour.
+     */
+    suspend fun tablesFor(teams: List<SportTeam>, followedLeagues: List<String>): List<LeagueTable> = withContext(Dispatchers.IO) {
+        val key = settings.secret(KEY)
+        if (key.isBlank() || teams.isEmpty()) return@withContext emptyList()
+        val byName = teams.mapNotNull { t -> LEAGUES.entries.firstOrNull { it.value.equals(t.league, true) }?.key }
+        val codes = (byName + followedLeagues.filter { it in LEAGUES }).distinct()
+        codes.mapNotNull { code ->
+            val t = table(code, key) ?: return@mapNotNull null
+            val mine = t.rows.filter { r -> teams.any { sameClub(it.name, r.fullName) || sameClub(it.name, r.team) } }.map { it.position }.toSet()
+            if (mine.isEmpty()) null else t.copy(mine = mine)
+        }
+    }
+
+    private suspend fun table(code: String, key: String): LeagueTable? = lock.withLock {
+        val now = System.currentTimeMillis()
+        tables[code]?.let { (at, t) -> if (now - at < 30 * 60_000L) return@withLock t }
+        val body = runCatching {
+            http.newCall(Request.Builder().url("https://api.football-data.org/v4/competitions/$code/standings").header("X-Auth-Token", key).build())
+                .execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
+        }.getOrNull() ?: return@withLock tables[code]?.second
+        val t = runCatching {
+            val o = JSONObject(body)
+            val comp = o.optJSONObject("competition")
+            val st = o.optJSONArray("standings")
+            val total = (0 until (st?.length() ?: 0)).mapNotNull { st?.optJSONObject(it) }.firstOrNull { it.optString("type") == "TOTAL" }
+                ?: return@runCatching null
+            val a = total.optJSONArray("table")
+            val rows = (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it) }.map { r ->
+                val team = r.optJSONObject("team")
+                TableRow(
+                    position = r.optInt("position"),
+                    team = team?.s("shortName") ?: team?.s("name") ?: "?",
+                    fullName = team?.s("name") ?: team?.s("shortName") ?: "?",
+                    crest = team?.s("crest"),
+                    played = r.optInt("playedGames"),
+                    won = r.optInt("won"),
+                    draw = r.optInt("draw"),
+                    lost = r.optInt("lost"),
+                    goalDiff = r.optInt("goalDifference"),
+                    points = r.optInt("points"),
+                )
+            }
+            LeagueTable(code, comp?.s("name") ?: COMPETITIONS.firstOrNull { it.code == code }?.name ?: code, comp?.s("emblem"), rows, emptySet())
+        }.getOrNull()
+        tables[code] = now to t
+        t
     }
 
     private fun JSONObject.s(n: String): String? = if (isNull(n)) null else optString(n).takeIf { it.isNotBlank() && it != "null" }

@@ -919,14 +919,18 @@ private fun Sidebar(
     var hasFocus by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    val width by animateDpAsState(if (open) RailOpenWidth else RailWidth, tween(200), label = "rail")
+    // Picking a page shuts the sidebar at once (the new page can be busy for its first frames,
+    // which made the slide look slow); moving off it still slides.
+    var snapShut by remember { mutableStateOf(false) }
+    LaunchedEffect(open) { if (open) snapShut = false }
+    val width by animateDpAsState(if (open) RailOpenWidth else RailWidth, if (snapShut) androidx.compose.animation.core.snap() else tween(200), label = "rail")
     // The selection bar follows the title's colour too, so the sidebar matches the page.
     val sideTint by androidx.compose.animation.animateColorAsState(
         (if (FocusStyle.artGlow) ArtTint.color else null) ?: ZappColors.Brand1,
         tween(900),
         label = "sideTint",
     )
-    val scrim by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f, tween(200), label = "scrim")
+    val scrim by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f, if (snapShut) androidx.compose.animation.core.snap() else tween(200), label = "scrim")
 
     // Closed: a slim column of icons floating over the page. Open: labels slide out over a soft fade.
     Box(
@@ -1013,7 +1017,11 @@ private fun Sidebar(
             fun Item(d: Dest) {
                     val selected = d == current
                     FocusSurface(
-                        onClick = { onSelect(d) },
+                        onClick = {
+                            snapShut = true
+                            onOpenChange(false)
+                            onSelect(d)
+                        },
                         modifier = Modifier
                             .focusProperties { canFocus = !locked }
                             .width(if (open) RailOpenWidth - 28.dp else 44.dp),
