@@ -544,15 +544,28 @@ fun DetailScreen(
                                 // Season tabs.
                                 if (seasons.size > 1) {
                                     // Seasons as tiles: a still from the season, its name, and how much you've watched.
+                                    // Coming into the row lands on the season you're on (scrolled into view), not the first.
+                                    val seasonMemory = rememberFocusMemory()
+                                    val seasonState = androidx.compose.foundation.lazy.rememberLazyListState()
+                                    LaunchedEffect(season, seasons.size) {
+                                        seasonMemory.last = season
+                                        val i = seasons.indexOf(season)
+                                        if (i > 0 && seasonState.layoutInfo.visibleItemsInfo.none { it.index == i }) seasonState.scrollToItem((i - 1).coerceAtLeast(0))
+                                    }
                                     MinimalScrolling {
-                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 56.dp)) {
+                                        LazyRow(
+                                            state = seasonState,
+                                            modifier = Modifier.restoreFocus(seasonMemory),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 56.dp),
+                                        ) {
                                             items(seasons) { sn ->
                                                 val eps = videos.filter { it.season == sn }
                                                 val seen = eps.count { v -> progress.any { it.videoId == v.id && it.watched } }
                                                 val still = eps.firstOrNull { it.thumbnail != null }?.thumbnail ?: meta.background
                                                 FocusSurface(
                                                     onClick = { season = sn },
-                                                    modifier = Modifier.width(132.dp).height(62.dp),
+                                                    modifier = Modifier.rememberFocus(seasonMemory, sn).width(132.dp).height(62.dp),
                                                     shape = RoundedCornerShape(10.dp),
                                                     focusScale = 1f,
                                                     restColor = ZappColors.Glass,
@@ -598,11 +611,27 @@ fun DetailScreen(
                                 )
                                 Spacer(Modifier.height(10.dp))
                                 val memory = rememberFocusMemory()
+                                // Coming into the episodes lands on the one you're on (next up), with the row
+                                // already moved along to it, until you've moved around the row yourself.
+                                val episodeState = androidx.compose.foundation.lazy.rememberLazyListState()
+                                val nextId = nextUp.first?.id
+                                LaunchedEffect(nextId, season, episodes.size) {
+                                    if (focusedEpisode != null && focusedEpisode?.season == season) return@LaunchedEffect
+                                    val i = episodes.indexOfFirst { it.id == nextId }
+                                    if (i >= 0) {
+                                        memory.last = nextId
+                                        episodeState.scrollToItem(i)
+                                    } else {
+                                        memory.last = null
+                                        episodeState.scrollToItem(0)
+                                    }
+                                }
                                 // Like a row on Home: same-sized cards, the one you're on held at the
                                 // left edge as the row glides along under it.
                                 val extra = EpisodeCardWidth + 24.dp
                                 RowScrolling(56.dp + extra) {
                                     LazyRow(
+                                        state = episodeState,
                                         modifier = Modifier
                                             .extendLeft(extra)
                                             .fadeLeftOf(extra + 56.dp)

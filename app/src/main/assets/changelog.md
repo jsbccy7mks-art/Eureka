@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.68.2
+
+**Fixed**
+- Series details: moving down to the seasons lands on the season you're on, and into the
+  episodes on the episode you're up to (the row already moved along to it), instead of the first
+  season and episode 1.
+
 ## 0.68.1
 
 **Fixed**
