@@ -16,6 +16,8 @@
 **Fixed**
 - Picking a page from the sidebar (Live TV especially) closes the sidebar straight away instead
   of lingering while the page loads.
+- Settings: Left from an option lower down a long list goes back to the section list, not out to
+  the sidebar.
 
 ## 0.66.0
 

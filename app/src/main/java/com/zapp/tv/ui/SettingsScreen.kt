@@ -204,7 +204,15 @@ fun SettingsScreen(
         Box(
             Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                // Left off the edge of a section's list goes back to that section, never past the
+                // section list to the sidebar (which happened on rows lower than the list's end).
+                .focusProperties {
+                    exit = { d ->
+                        if (d == androidx.compose.ui.focus.FocusDirection.Left && section.listed) firstFocus else FocusRequester.Default
+                    }
+                }
+                .focusGroup(),
         ) {
             // Right from the sections lands here (top left of the list) and moves straight down onto
             // its first item, so it's always the top of the list rather than whatever is level with

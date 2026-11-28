@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -325,7 +326,7 @@ fun rememberGuideHit(vm: AppViewModel, e: SportEvent): ProgrammeHit? {
 
 /** A softly pulsing red dot for matches in play. */
 @Composable
-private fun LiveDot(size: androidx.compose.ui.unit.Dp = 8.dp) {
+private fun PulseDot(size: androidx.compose.ui.unit.Dp = 8.dp) {
     val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "live")
     val a by t.animateFloat(
         1f, 0.25f,
@@ -339,7 +340,7 @@ private fun LiveDot(size: androidx.compose.ui.unit.Dp = 8.dp) {
 @Composable
 private fun LiveChip(e: SportEvent) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        LiveDot()
+        PulseDot()
         Spacer(Modifier.width(6.dp))
         Text(if (e.status == "PAUSED") "HT" else "LIVE", color = ZappColors.Live, fontSize = TextSize.Label, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
     }
