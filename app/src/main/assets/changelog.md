@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.68.1
+
+**Fixed**
+- Sports: when leagues you follow show no matches, the page now says why (no football-data.org
+  token yet, the token turned down, too many requests, no connection, or simply no matches this
+  week) instead of staying blank. A failed fetch is retried within a minute.
+
 ## 0.68.0
 
 **New**

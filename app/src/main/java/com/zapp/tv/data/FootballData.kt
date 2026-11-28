@@ -71,6 +71,10 @@ class FootballData(private val http: OkHttpClient, private val settings: Setting
 
     val hasKey: Boolean get() = settings.secret(KEY).isNotBlank()
 
+    /** Why the last fetch of matches came back empty-handed (null when it worked). Shown on the Sports page. */
+    @Volatile var problem: String? = null
+        private set
+
     // ---- leagues this profile follows
     fun followed(): List<String> = settings.sportsLeagues.split(',').map { it.trim() }.filter { c -> COMPETITIONS.any { it.code == c } }
 
@@ -108,16 +112,30 @@ class FootballData(private val http: OkHttpClient, private val settings: Setting
                 .addQueryParameter("dateFrom", day.format(now - 3 * DAY))
                 .addQueryParameter("dateTo", day.format(now + 6 * DAY)) // the free plan allows ten days per call
                 .build()
+            var code = 0
             val body = runCatching {
                 http.newCall(Request.Builder().url(url).header("X-Auth-Token", key).build()).execute().use { r ->
+                    code = r.code
                     if (r.isSuccessful) r.body?.string() else null
                 }
-            }.getOrNull() ?: return@withLock cache.takeIf { id == cacheKey }.orEmpty()
+            }.getOrNull()
+            if (body == null) {
+                problem = when (code) {
+                    0 -> "Couldn't reach football-data.org. Check the internet connection."
+                    400, 401, 403 -> "football-data.org turned the request down (code $code). Check your token on the phone page (Accounts, Football), or that the leagues are in the free plan."
+                    429 -> "Too many requests to football-data.org just now. It will try again in a minute."
+                    else -> "football-data.org had a problem (code $code). It will try again shortly."
+                }
+                // Try again soon rather than keeping an empty answer for ten minutes.
+                cacheAt = 0
+                return@withLock cache.takeIf { id == cacheKey }.orEmpty()
+            }
 
             val list = runCatching {
                 val a = JSONObject(body).optJSONArray("matches")
                 (0 until (a?.length() ?: 0)).mapNotNull { a?.optJSONObject(it)?.let(::event) }.sortedBy { it.start }
             }.getOrDefault(emptyList())
+            problem = if (list.isEmpty()) "football-data.org has no matches in your leagues from 3 days ago to a week ahead." else null
             cache = list
             cacheKey = id
             cacheAt = now

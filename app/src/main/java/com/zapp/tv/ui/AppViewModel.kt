@@ -188,6 +188,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         private set
     private var fixturesAt = 0L
 
+    /** Why league matches couldn't be shown, if they couldn't. */
+    var leagueProblem by mutableStateOf<String?>(null)
+        private set
+
     /**
      * Reloads what this profile follows and its matches. Teams are fetched at most every 10 minutes
      * unless asked; leagues are cached by [com.zapp.tv.data.FootballData] (a minute while anything is live).
@@ -203,7 +207,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         fixturesLoading = true
         viewModelScope.launch {
             try {
-                if (leaguesDue) leagueFixtures = football.matches(followedLeagues, force)
+                if (leaguesDue) {
+                    leagueFixtures = football.matches(followedLeagues, force)
+                    leagueProblem = football.problem
+                }
                 if (teamsDue) {
                     teamFixtures = sports.fixtures(followedTeams)
                     fixturesAt = System.currentTimeMillis()
@@ -230,7 +237,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     /** Live scores: refetches the leagues (the client keeps calls inside the free plan's limit). */
     fun refreshLiveScores() {
         if (followedLeagues.isEmpty() || !football.hasKey) return
-        viewModelScope.launch { leagueFixtures = football.matches(followedLeagues, force = true) }
+        viewModelScope.launch {
+            leagueFixtures = football.matches(followedLeagues, force = true)
+            leagueProblem = football.problem
+        }
     }
 
     fun followLeague(code: String, on: Boolean) {

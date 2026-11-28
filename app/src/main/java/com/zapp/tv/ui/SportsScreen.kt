@@ -141,6 +141,23 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                 ZButton(if (teams.isEmpty()) "Follow a team" else "Your teams", { managing = true }, style = ButtonStyle.Secondary)
             }
         }
+        val problem = when {
+            followedLeagues.isNotEmpty() && !vm.football.hasKey -> "To see the leagues you follow, add your free football-data.org token: Settings, System, Phone setup, then on your phone Accounts, Football."
+            followedLeagues.isNotEmpty() -> vm.leagueProblem
+            else -> null
+        }
+        if (problem != null && !vm.fixturesLoading) {
+            item(key = "problem") {
+                Row(
+                    Modifier.clip(RoundedCornerShape(10.dp)).background(ZappColors.Glass).padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("⚠", color = ZappColors.Star, fontSize = TextSize.Body)
+                    Spacer(Modifier.width(10.dp))
+                    Text(problem, color = ZappColors.Dim, fontSize = TextSize.Small)
+                }
+            }
+        }
         hero?.let { e ->
             item(key = "hero") { MatchHero(vm, e, now, timeFormat, first) { watch(e) } }
         }
@@ -168,8 +185,7 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
         if (!nothingFollowed && groups.isEmpty() && !vm.fixturesLoading) {
             item(key = "none") {
                 Text(
-                    if (followedLeagues.isNotEmpty() && !vm.football.hasKey) "Add your free football-data.org token from your phone (Accounts, Football) to see league matches."
-                    else "No matches found for what you follow right now.",
+                    "No matches found for what you follow right now.",
                     color = ZappColors.Dim,
                     fontSize = TextSize.Body,
                 )
