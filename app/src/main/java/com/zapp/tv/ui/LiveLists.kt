@@ -126,7 +126,7 @@ fun CategoryList(
             CategoryItemRow(
                 modifier = Modifier
                     .rememberFocus(memory, item.key())
-                    .focusRequester(requester),
+                    .trackedFocusRequester(requester),
                 item = item,
                 selected = item.id == selectedId,
                 moving = moving == item.key(),

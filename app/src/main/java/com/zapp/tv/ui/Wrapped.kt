@@ -297,7 +297,7 @@ fun WrappedScreen(period: WrappedPeriod, onClose: () -> Unit) {
                     else -> false
                 }
             }
-            .focusRequester(focus)
+            .trackedFocusRequester(focus)
             .focusable(),
     ) {
         WrappedBackdrop(page)

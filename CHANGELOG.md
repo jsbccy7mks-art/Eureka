@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.70.2
+
+**Fixed**
+- A crash when pressing a direction button just as you came back from a film or episode (or as
+  a row scrolled away): focus could be sent to something no longer on screen. Every place that
+  sends focus somewhere now checks it's there first.
+
 ## 0.70.1
 
 **New**

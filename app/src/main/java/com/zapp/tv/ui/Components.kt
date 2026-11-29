@@ -150,7 +150,7 @@ class FocusMemory {
     }
 
     /** The remembered item if it is on screen; otherwise Compose's normal choice. */
-    fun target(): FocusRequester = last?.let { requesters[it] } ?: FocusRequester.Default
+    fun target(): FocusRequester = last?.let { requesters[it] }?.orDefault() ?: FocusRequester.Default
 
     /** The item under [key], if it's on screen. */
     fun requester(key: Any): FocusRequester? = requesters[key]
@@ -159,11 +159,52 @@ class FocusMemory {
 @Composable
 fun rememberFocusMemory(): FocusMemory = remember { FocusMemory() }
 
+/**
+ * Which focus requesters are on screen right now. A requester handed to focusProperties (up =,
+ * enter = …) that isn't on screen crashes the app on the next key press, which can happen while a
+ * row is being scrolled away or the player's controls are closing; [orDefault] guards against it.
+ */
+object AttachedRequesters {
+    private val counts = java.util.WeakHashMap<FocusRequester, Int>()
+    fun add(r: FocusRequester) { counts[r] = (counts[r] ?: 0) + 1 }
+    fun remove(r: FocusRequester) {
+        val c = (counts[r] ?: 0) - 1
+        if (c <= 0) counts.remove(r) else counts[r] = c
+    }
+    fun isAttached(r: FocusRequester): Boolean = (counts[r] ?: 0) > 0
+}
+
+/** This requester if it's on screen, otherwise Compose's normal choice. */
+fun FocusRequester.orDefault(): FocusRequester = if (AttachedRequesters.isAttached(this)) this else FocusRequester.Default
+
+private class TrackRequesterNode(var requester: FocusRequester) : Modifier.Node() {
+    override fun onAttach() = AttachedRequesters.add(requester)
+    override fun onDetach() = AttachedRequesters.remove(requester)
+}
+
+private data class TrackRequesterElement(val requester: FocusRequester) : androidx.compose.ui.node.ModifierNodeElement<TrackRequesterNode>() {
+    override fun create() = TrackRequesterNode(requester)
+    override fun update(node: TrackRequesterNode) {
+        if (node.requester !== requester) {
+            if (node.isAttached) {
+                AttachedRequesters.remove(node.requester)
+                AttachedRequesters.add(requester)
+            }
+            node.requester = requester
+        }
+    }
+}
+
+/** Modifier.focusRequester that also notes when it's on screen (see [orDefault]). */
+fun Modifier.trackedFocusRequester(requester: FocusRequester): Modifier =
+    this.focusRequester(requester).then(TrackRequesterElement(requester))
+
 /** Put on a list: entering it goes to the remembered item. */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun Modifier.restoreFocus(memory: FocusMemory): Modifier = focusProperties { enter = { memory.target() } }
 
-fun Modifier.focusRequesterSafe(requester: FocusRequester): Modifier = this.focusRequester(requester)
+fun Modifier.focusRequesterSafe(requester: FocusRequester): Modifier = this.trackedFocusRequester(requester)
+
 
 /** Put on an item inside a list using [restoreFocus]. */
 @Composable
@@ -174,7 +215,7 @@ fun Modifier.rememberFocus(memory: FocusMemory, key: Any): Modifier {
         onDispose { memory.detach(key, requester) }
     }
     return this
-        .focusRequester(requester)
+        .trackedFocusRequester(requester)
         .onFocusChanged { if (it.hasFocus) memory.last = key }
 }
 
@@ -255,7 +296,7 @@ fun FocusSurface(
             }
             // Always one focusRequester node (ours if none given): adding or removing it would rebuild
             // the focus node below and drop focus.
-            .focusRequester(focusRequester ?: ownRequester)
+            .trackedFocusRequester(focusRequester ?: ownRequester)
             .onFocusChanged {
                 if (it.isFocused != focused) {
                     focused = it.isFocused
@@ -864,7 +905,7 @@ fun TvTextField(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(editFocus)
+                        .trackedFocusRequester(editFocus)
                         .onPreviewKeyEvent { e ->
                             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (e.key) {
@@ -943,7 +984,7 @@ fun BusyOverlay(message: String) {
             .fillMaxSize()
             .background(ZappColors.Scrim)
             .onKeyEvent { it.key != Key.Back }
-            .focusRequester(focusRequester)
+            .trackedFocusRequester(focusRequester)
             .focusable(),
         contentAlignment = Alignment.Center,
     ) {

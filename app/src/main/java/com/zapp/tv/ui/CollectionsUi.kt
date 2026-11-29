@@ -428,7 +428,7 @@ fun CollectionScreen(
                             FocusSurface(
                                 onClick = { series = isSeries },
                                 // Up goes back to the poster you were on (it sits too low for Up to find it alone).
-                                modifier = Modifier.focusProperties { up = posterFocus[index] ?: first },
+                                modifier = Modifier.focusProperties { up = (posterFocus[index] ?: first).orDefault() },
                                 shape = RoundedCornerShape(50),
                                 focusScale = 1.05f,
                             ) { f ->
@@ -489,7 +489,7 @@ fun CollectionScreen(
                                         val imdbId = id ?: return@FocusSurface
                                         onOpen(MetaPreview(imdbId, p.item.type, p.item.name, p.item.poster, "poster", p.item.backdrop, null, p.overview, p.item.year, null, emptyList()))
                                     },
-                                    modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).focusRequester(posterFocus.getOrPut(i) { FocusRequester() }),
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).trackedFocusRequester(posterFocus.getOrPut(i) { FocusRequester() }),
                                     focusRequester = if (i == (if (nextIndex >= 0) nextIndex else 0)) first else null,
                                     onFocusChange = { if (it) index = i },
                                     shape = RoundedCornerShape(10.dp),

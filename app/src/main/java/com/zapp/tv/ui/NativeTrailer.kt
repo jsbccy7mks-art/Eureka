@@ -326,7 +326,7 @@ fun FullTrailer(youtubeId: String, onClose: () -> Unit) {
                     else -> true
                 }
             }
-            .focusRequester(focus)
+            .trackedFocusRequester(focus)
             .focusable(),
     ) {
         val s = source

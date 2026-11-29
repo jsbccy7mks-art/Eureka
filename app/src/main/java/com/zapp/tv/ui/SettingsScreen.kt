@@ -166,7 +166,7 @@ fun SettingsScreen(
                                 if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionRight) paneArmed[0] = true
                                 false
                             }
-                            .focusProperties { right = paneTop }
+                            .focusProperties { right = paneTop.orDefault() }
                             .fillMaxWidth(),
                         selected = s == section || (section == SettingsSection.Phone && s == SettingsSection.About),
                         focusRequester = if (s == section) firstFocus else if (s == SettingsSection.entries.first()) firstItem else null,
@@ -219,7 +219,7 @@ fun SettingsScreen(
                 .focusProperties {
                     exit = { d ->
                         when {
-                            d == androidx.compose.ui.focus.FocusDirection.Left && section.listed -> firstFocus
+                            d == androidx.compose.ui.focus.FocusDirection.Left && section.listed -> firstFocus.orDefault()
                             // Up and Down stay in the pane (and go round at the ends, see wrapFocus).
                             d == androidx.compose.ui.focus.FocusDirection.Up || d == androidx.compose.ui.focus.FocusDirection.Down -> FocusRequester.Cancel
                             else -> FocusRequester.Default
@@ -235,7 +235,7 @@ fun SettingsScreen(
             Box(
                 Modifier
                     .size(1.dp)
-                    .focusRequester(paneTop)
+                    .trackedFocusRequester(paneTop)
                     .focusProperties { canFocus = paneArmed[0] }
                     .onFocusChanged {
                         if (it.isFocused) {

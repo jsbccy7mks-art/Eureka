@@ -149,7 +149,7 @@ fun LibraryScreen(
                     PosterCard(
                         meta = meta,
                         modifier = Modifier
-                            .focusRequester(cardFocus.getOrPut(item.metaId) { FocusRequester() })
+                            .trackedFocusRequester(cardFocus.getOrPut(item.metaId) { FocusRequester() })
                             .then(if (item == shown.firstOrNull()) Modifier.focusRequesterSafe(first) else Modifier),
                         onFocus = { lastId = item.metaId },
                         onClick = { onOpen(meta) },

@@ -127,7 +127,7 @@ fun WhatsNewScreen(notes: List<ReleaseNotes>, onDone: () -> Unit) {
                     else -> false
                 }
             }
-            .focusRequester(focus)
+            .trackedFocusRequester(focus)
             .focusable(),
     ) {
         AmbientGlow(0.8f)

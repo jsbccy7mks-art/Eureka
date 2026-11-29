@@ -306,7 +306,7 @@ fun PlayerOverlay(
                     else -> false
                 }
             }
-            .focusRequester(focus)
+            .trackedFocusRequester(focus)
             .onFocusChanged { rootFocused = it.isFocused }
             .focusable(),
         contentAlignment = Alignment.Center,
@@ -530,7 +530,7 @@ private fun ControlsPanel(
                 .upCloses(onUpFromTop) { !playback.timeshiftOn && !playback.hasSeekBar() }
                 .focusGroup()
                 // Up from any button goes to the bar above.
-                .focusProperties { if (playback.timeshiftOn || playback.hasSeekBar()) up = barFocus },
+                .focusProperties { if (playback.timeshiftOn || playback.hasSeekBar()) up = barFocus.orDefault() },
         ) {
             @Composable
             fun opt(icon: PlayerIcon, label: String, value: String? = null, accent: Boolean = false, requester: FocusRequester? = null, onClick: () -> Unit) {
@@ -817,7 +817,7 @@ internal fun DetailsPanel(playback: Playback) {
         // A focusable holder so Back and the remote keep working while this panel is open.
         Box(
             Modifier
-                .focusRequester(focus)
+                .trackedFocusRequester(focus)
                 .focusable(),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

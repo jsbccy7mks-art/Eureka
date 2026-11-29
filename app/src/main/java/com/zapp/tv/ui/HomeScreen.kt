@@ -923,8 +923,8 @@ private fun KidsGrid(mvm: MediaViewModel, id: String, title: String, focusTick: 
                     PosterCard(
                         meta = m,
                         modifier = Modifier
-                            .focusRequester(cardFocus.getOrPut(m.id) { FocusRequester() })
-                            .then(if (i == 0) Modifier.focusRequester(first) else Modifier),
+                            .trackedFocusRequester(cardFocus.getOrPut(m.id) { FocusRequester() })
+                            .then(if (i == 0) Modifier.trackedFocusRequester(first) else Modifier),
                         onFocus = { lastId = m.id },
                         onClick = { onOpen(m) },
                     )

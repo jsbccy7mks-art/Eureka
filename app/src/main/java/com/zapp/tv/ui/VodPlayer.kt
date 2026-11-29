@@ -456,7 +456,7 @@ fun VodPlayer(
                     else -> false
                 }
             }
-            .focusRequester(focus)
+            .trackedFocusRequester(focus)
             .onFocusChanged { rootFocused = it.isFocused }
             .focusable(),
         contentAlignment = Alignment.Center,
@@ -1061,7 +1061,7 @@ internal fun PlayerIconButton(
     Box(
         Modifier
             .size(size)
-            .focusRequester(requester ?: own)
+            .trackedFocusRequester(requester ?: own)
             .onFocusChanged {
                 focused = it.isFocused
                 if (!it.isFocused) down[0] = false
@@ -1225,7 +1225,7 @@ private fun VodControls(
                 .upCloses(onUpFromTop) { playback.error != null || !playback.hasSeekBar() }
                 .focusGroup()
                 // Up from any button goes to the seek bar.
-                .focusProperties { if (playback.error == null && playback.hasSeekBar()) up = seekFocus },
+                .focusProperties { if (playback.error == null && playback.hasSeekBar()) up = seekFocus.orDefault() },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (playback.error != null) {

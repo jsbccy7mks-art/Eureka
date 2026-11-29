@@ -442,7 +442,7 @@ private fun DiscoverGrid(
                         }
                         PosterCard(
                             meta = m,
-                            modifier = Modifier.focusRequester(req),
+                            modifier = Modifier.trackedFocusRequester(req),
                             onFocus = {
                                 onFocus(HeroItem(m, title))
                                 // Nearly at the end: the next page.
