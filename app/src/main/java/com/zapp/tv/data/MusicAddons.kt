@@ -106,7 +106,9 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
         val body = text(url) ?: throw MusicException("Couldn't open that add-on. Check the link and try again.")
         val o = runCatching { JSONObject(body) }.getOrNull() ?: throw MusicException("That link didn't give an add-on description.")
         val resources = o.optJSONArray("resources").strings()
-        if ("stream" !in resources || "search" !in resources) throw MusicException("That doesn't look like a music add-on (it can't search and play).")
+        // Either it finds and plays music (search), or it plays songs found by your other music
+        // add-ons (resolve, like Eclipse's Cloud).
+        if ("stream" !in resources || ("search" !in resources && "resolve" !in resources)) throw MusicException("That doesn't look like a music add-on (it can't play songs).")
         val sets = o.optJSONArray("settings")
         val defaults = (0 until (sets?.length() ?: 0)).mapNotNull { sets?.optJSONObject(it) }
             .mapNotNull { s -> s.optString("key").takeIf { it.isNotBlank() }?.let { k -> k to s.opt("default")?.toString().orEmpty() } }
@@ -224,34 +226,131 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
         MusicPlaylistPage(pl, o.s("description"), o.optJSONArray("tracks").objects().mapNotNull { track(it, p.addonId, pl.artwork) })
     }
 
+    // ---- playing
+
+    private val streams = HashMap<String, Pair<Long, MusicStream>>()
+    private fun cacheKey(t: MusicTrack) = t.addonId + "|" + t.id
+
+    /** A stream got earlier (played, or got ready ahead) that hasn't expired. */
+    fun cached(t: MusicTrack): MusicStream? = synchronized(streams) {
+        streams[cacheKey(t)]?.takeIf { it.first > System.currentTimeMillis() }?.second
+    }
+
     /**
-     * The audio link for a track. When the add-on is still getting it ready (it answers 503 with a
-     * Retry-After), [onNotice] gets its message and it's asked again, for up to about 30 seconds.
+     * The audio for a track. Add-ons that play songs found elsewhere ("resolve", like Eclipse's
+     * Cloud) are asked first; the track's own add-on is the backup (or the only one with [ownOnly]).
+     * When an add-on is still getting a song ready (503 with Retry-After), [onNotice] gets its
+     * message and it's asked again, for up to about 30 seconds.
      */
-    suspend fun stream(t: MusicTrack, onNotice: (String) -> Unit = {}): String = withContext(Dispatchers.IO) {
-        val a = addon(t.addonId)
-        val u = url(a, listOf("stream", t.id)) ?: throw MusicException("Couldn't ask the add-on for this song.")
+    suspend fun stream(t: MusicTrack, ownOnly: Boolean = false, onNotice: (String) -> Unit = {}): MusicStream = withContext(Dispatchers.IO) {
+        if (!ownOnly) cached(t)?.let { return@withContext it }
+        var problem: Exception? = null
+        if (!ownOnly) {
+            for (p in installed().filter { it.id != t.addonId && "resolve" in it.resources && "stream" in it.resources }) {
+                try {
+                    val id = resolve(p, t) ?: continue
+                    val st = streamFrom(p, id, null, onNotice)
+                    // Encrypted audio we can't unlock: leave it to the backup.
+                    if (st.encrypted && st.licenseUrl == null) continue
+                    remember(t, st)
+                    return@withContext st
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    problem = e
+                }
+            }
+        }
+        val own = installed().firstOrNull { it.id == t.addonId }
+        if (own == null || "stream" !in own.resources) throw (problem ?: MusicException("No music add-on could play this song."))
+        val st = streamFrom(own, t.id, t.streamUrl, onNotice)
+        remember(t, st)
+        st
+    }
+
+    private fun remember(t: MusicTrack, st: MusicStream) {
+        val until = st.expiresAt?.let { it * 1000 - 60_000 } ?: (System.currentTimeMillis() + 10 * 60_000)
+        synchronized(streams) {
+            streams[cacheKey(t)] = until to st
+            if (streams.size > 60) streams.keys.take(20).toList().forEach { streams.remove(it) }
+        }
+    }
+
+    /** Asks a playing add-on for its own id of this song (by ISRC, title and artist). */
+    private fun resolve(p: MusicAddon, t: MusicTrack): String? {
+        val q = buildMap {
+            t.isrc?.let { put("isrc", it) }
+            put("title", t.title)
+            if (t.artist.isNotBlank()) put("artist", t.artist)
+        }
+        val o = getJson(p, listOf("resolve"), q) ?: return null
+        val item = if (o.has("item")) (if (o.isNull("item")) null else o.optJSONObject("item")) else o
+        return item?.s("id")
+    }
+
+    private suspend fun streamFrom(a: MusicAddon, id: String, fallbackUrl: String?, onNotice: (String) -> Unit): MusicStream {
+        val u = url(a, listOf("stream", id)) ?: throw MusicException("Couldn't ask the add-on for this song.")
         val started = System.currentTimeMillis()
         while (true) {
             val (code, body, retry) = runCatching {
                 http.newCall(Request.Builder().url(u).header("Accept", "application/json").build()).execute().use { r ->
                     Triple(r.code, r.body?.string().orEmpty(), r.header("Retry-After")?.toLongOrNull())
                 }
-            }.getOrElse { throw MusicException("Couldn't reach the music add-on.") }
+            }.getOrElse { throw MusicException("Couldn't reach ${a.name}.") }
             val o = runCatching { JSONObject(body) }.getOrNull()
-            o?.optJSONObject("notice")?.s("message")?.let(onNotice)
+            o?.optJSONObject("notice")?.s("message")?.let { onNotice("${a.name}: $it") }
             if (code in 200..299) {
-                return@withContext o?.s("url")?.takeIf { it.startsWith("http") }
-                    ?: t.streamUrl
-                    ?: throw MusicException("The add-on had no audio for this song.")
+                val link = o?.s("url")?.takeIf { it.startsWith("http") } ?: fallbackUrl ?: throw MusicException("${a.name} had no audio for this song.")
+                return stream(o, link, a.name)
             }
             if (code == 503 && System.currentTimeMillis() - started < 30_000) {
-                delay(((retry ?: 3).coerceIn(1, 10)) * 1000)
+                // Asked again a little sooner than it suggests: songs are often ready before that.
+                delay(((retry ?: 2).coerceIn(1, 4)) * 1000)
                 continue
             }
-            if (code == 401 || code == 403) throw MusicException("The add-on turned this down (code $code). It may only work in its own app, or its link may need making again.")
-            throw MusicException(o?.optJSONObject("notice")?.s("message") ?: o?.s("error") ?: "The add-on couldn't play this song (code $code).")
+            if (code == 401 || code == 403) throw MusicException("${a.name} turned this down (code $code). It may only work in its own app, or its link may need making again.")
+            throw MusicException(o?.optJSONObject("notice")?.s("message") ?: o?.s("error") ?: "${a.name} couldn't play this song (code $code).")
         }
-        throw MusicException("Couldn't play this song.")
+    }
+
+    private fun stream(o: JSONObject?, link: String, via: String): MusicStream {
+        // Licence details for encrypted audio, under whichever name the add-on uses.
+        fun lic(x: JSONObject?): String? = x?.let { it.s("licenseURL") ?: it.s("licenseUrl") ?: it.s("license_url") ?: it.s("widevineLicenseURL") ?: it.s("license") }
+        val drm = o?.optJSONObject("drm")
+        val wv = drm?.optJSONObject("widevine") ?: drm
+        val license = lic(o) ?: lic(wv)
+        val headersObj = wv?.optJSONObject("headers") ?: wv?.optJSONObject("licenseHeaders") ?: o?.optJSONObject("licenseHeaders")
+        val headers = headersObj?.keys()?.asSequence()?.associateWith { headersObj.optString(it) }.orEmpty()
+        val bits = o?.optInt("bitDepth")?.takeIf { it > 0 }
+        val rate = o?.optInt("sampleRate")?.takeIf { it > 0 }
+        val quality = o?.s("quality") ?: listOfNotNull(
+            (o?.s("codec") ?: o?.s("format"))?.uppercase(),
+            if (bits != null && rate != null) "$bits-bit / ${"%.1f".format(rate / 1000f).removeSuffix(".0")} kHz" else null,
+        ).joinToString(" ").ifBlank { null }
+        return MusicStream(
+            url = link,
+            manifest = o?.s("manifest")?.lowercase()?.takeIf { it != "none" },
+            encrypted = o?.optBoolean("encrypted") == true,
+            licenseUrl = license?.takeIf { it.startsWith("http") },
+            licenseHeaders = headers,
+            quality = quality,
+            via = via,
+            expiresAt = o?.optLong("expiresAt")?.takeIf { it > 0 },
+        )
     }
 }
+
+/** A song's audio, ready to play. */
+data class MusicStream(
+    val url: String,
+    /** "hls" or "dash" for streamed formats; null for a plain file. */
+    val manifest: String?,
+    val encrypted: Boolean,
+    val licenseUrl: String?,
+    val licenseHeaders: Map<String, String>,
+    /** "Lossless", "FLAC 24-bit / 96 kHz"… */
+    val quality: String?,
+    /** The add-on it comes from. */
+    val via: String,
+    /** When the link stops working (seconds), if the add-on says. */
+    val expiresAt: Long?,
+)

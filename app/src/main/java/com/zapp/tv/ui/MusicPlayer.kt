@@ -47,6 +47,11 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    /** Where the song is playing from and in what quality ("Cloud", "FLAC 24-bit / 96 kHz"). */
+    var stream by mutableStateOf<com.zapp.tv.data.MusicStream?>(null)
+        private set
+    /** This song has already been retried from its own add-on after the first source failed. */
+    private var ownTried = false
 
     val current: MusicTrack? get() = queue.getOrNull(index)
 
@@ -66,6 +71,13 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
             }
 
             override fun onPlayerError(e: PlaybackException) {
+                val t = current
+                // A song from another add-on (like Cloud) that won't play: try its own add-on once.
+                if (t != null && !ownTried && stream?.via != null && addons.installed().firstOrNull { it.id == t.addonId }?.name != stream?.via) {
+                    ownTried = true
+                    load(ownOnly = true)
+                    return
+                }
                 error = "Couldn't play ${current?.title ?: "this song"}."
                 // On to the next one rather than stopping the music.
                 if (index < queue.size - 1) next()
@@ -81,19 +93,23 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
         load()
     }
 
-    private fun load() {
+    private fun load(ownOnly: Boolean = false) {
         val t = current ?: return
         job?.cancel()
         error = null
-        preparing = "Getting ${t.title} ready…"
+        if (!ownOnly) ownTried = false
+        stream = null
+        preparing = "Finding ${t.title}…"
         player.stop()
         onStart()
         job = scope.launch {
             try {
-                val url = addons.stream(t) { msg -> preparing = msg }
-                player.setMediaItem(MediaItem.fromUri(url))
+                val s = addons.stream(t, ownOnly) { msg -> preparing = msg }
+                stream = s
+                player.setMediaItem(item(s))
                 player.prepare()
                 player.play()
+                prepareNext()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -101,6 +117,32 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
             } finally {
                 preparing = null
             }
+        }
+    }
+
+    private fun item(s: com.zapp.tv.data.MusicStream): MediaItem {
+        val b = MediaItem.Builder().setUri(s.url)
+        when (s.manifest) {
+            "hls" -> b.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            "dash" -> b.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+        }
+        s.licenseUrl?.let { lic ->
+            b.setDrmConfiguration(
+                MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).setLicenseUri(lic).setLicenseRequestHeaders(s.licenseHeaders).build(),
+            )
+        }
+        return b.build()
+    }
+
+    private var nextJob: Job? = null
+
+    /** The next song (and the one after) got ready while this one plays, so it starts at once. */
+    private fun prepareNext() {
+        nextJob?.cancel()
+        val upcoming = queue.drop(index + 1).take(2)
+        if (upcoming.isEmpty()) return
+        nextJob = scope.launch {
+            for (n in upcoming) runCatching { if (addons.cached(n) == null) addons.stream(n) }
         }
     }
 

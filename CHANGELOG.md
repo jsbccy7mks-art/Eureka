@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.71.0
+
+**New**
+- Music: add-ons that play songs found by your other music add-ons (like Eclipse's Cloud, which
+  can't search) can now be added. Songs you find (with Nebula, say) play through them first, in
+  their quality, with the song's own add-on as the backup if they don't have it or it won't play.
+- The bar shows where a song is playing from and its quality ("Cloud · FLAC 24-bit / 96 kHz").
+- The next two songs are got ready while one plays, so the next starts straight away; links are
+  remembered while they last, and a song an add-on is still preparing is checked on sooner.
+
 ## 0.70.2
 
 **Fixed**

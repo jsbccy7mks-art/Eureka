@@ -389,7 +389,11 @@ private fun NowPlayingBar(music: MusicPlayer) {
             Column(Modifier.weight(1f)) {
                 Text(t.title, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    music.preparing ?: music.error ?: listOfNotNull(t.artist.takeIf { it.isNotBlank() }, timeText.takeIf { it.isNotBlank() }).joinToString("  ·  "),
+                    music.preparing ?: music.error ?: listOfNotNull(
+                        t.artist.takeIf { it.isNotBlank() },
+                        timeText.takeIf { it.isNotBlank() },
+                        music.stream?.let { st -> listOfNotNull(st.via, st.quality).joinToString(" · ") },
+                    ).joinToString("  ·  "),
                     color = if (music.error != null && music.preparing == null) ZappColors.Error else ZappColors.Dim,
                     fontSize = TextSize.Small,
                     maxLines = 1,
