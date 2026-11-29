@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.79.0
+
+**New**
+- Sports: live and finished football matches show who scored and when ("Saka 23′, 67′"),
+  with penalties and own goals marked. Shown on the match cards (Sports and Home) and in full on
+  the big match at the top. The goals come from ESPN (no account needed), and update with the live
+  scores. A match ESPN doesn't have just shows the score as before.
+
 ## 0.78.0
 
 **New**

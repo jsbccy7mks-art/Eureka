@@ -55,6 +55,7 @@ class ZappApp : Application(), coil.ImageLoaderFactory {
     val music: com.zapp.tv.data.MusicAddons by lazy { com.zapp.tv.data.MusicAddons(httpClient, settings).also { it.ytm = ytMusic } }
     val publicLists: com.zapp.tv.data.PublicLists by lazy { com.zapp.tv.data.PublicLists(httpClient, settings) }
     val football: com.zapp.tv.data.FootballData by lazy { com.zapp.tv.data.FootballData(httpClient, settings) }
+    val espnScores: com.zapp.tv.data.EspnScores by lazy { com.zapp.tv.data.EspnScores(httpClient) }
     val themes: com.zapp.tv.data.Themes by lazy { com.zapp.tv.data.Themes(httpClient) }
     val themePreviews: com.zapp.tv.data.ThemePreviews by lazy { com.zapp.tv.data.ThemePreviews(httpClient) }
     val sourceStats: com.zapp.tv.data.SourceStats by lazy { com.zapp.tv.data.SourceStats(this) }

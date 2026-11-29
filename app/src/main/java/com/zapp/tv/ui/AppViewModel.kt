@@ -197,6 +197,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         private set
     private var fixturesAt = 0L
 
+    /** Goalscorers and minutes for live and recent football matches (from ESPN), by match id. */
+    var matchGoals by mutableStateOf<Map<String, List<com.zapp.tv.data.MatchGoal>>>(emptyMap())
+        private set
+    private var goalsJob: kotlinx.coroutines.Job? = null
+
+    private fun refreshGoals() {
+        if (goalsJob?.isActive == true) return
+        val list = fixtures
+        goalsJob = viewModelScope.launch {
+            val found = runCatching { zapp.espnScores.goals(list) }.getOrDefault(emptyMap())
+            // Keep what's known for matches ESPN didn't answer for this time.
+            if (found.isNotEmpty()) matchGoals = matchGoals + found
+        }
+    }
+
     /** Why league matches couldn't be shown, if they couldn't. */
     var leagueProblem by mutableStateOf<String?>(null)
         private set
@@ -225,6 +240,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                     fixturesAt = System.currentTimeMillis()
                 }
                 refreshTables()
+                refreshGoals()
             } finally {
                 fixturesLoading = false
             }
@@ -245,10 +261,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
 
     /** Live scores: refetches the leagues (the client keeps calls inside the free plan's limit). */
     fun refreshLiveScores() {
-        if (followedLeagues.isEmpty() || !football.hasKey) return
+        if (followedLeagues.isEmpty() || !football.hasKey) {
+            refreshGoals()
+            return
+        }
         viewModelScope.launch {
             leagueFixtures = football.matches(followedLeagues, force = true)
             leagueProblem = football.problem
+            refreshGoals()
         }
     }
 

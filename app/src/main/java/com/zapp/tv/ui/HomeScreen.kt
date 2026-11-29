@@ -320,7 +320,7 @@ fun HomeScreen(
                     ) {
                         items(sportsSoon, key = { it.id }) { e ->
                             Box(Modifier.onFocusChanged { if (it.hasFocus) { lastFocus = HomeFocus(row.id, e.id); moves++ } }) {
-                                MatchCard(e, now, tf, live = e.liveAt(now), hit = rememberGuideHit(vm, e)) {
+                                MatchCard(e, now, tf, live = e.liveAt(now), hit = rememberGuideHit(vm, e), goals = vm.matchGoals[e.id].orEmpty()) {
                                     sportsScope.launch {
                                         val hits = vm.channelsFor(e)
                                         val h = hits.firstOrNull()

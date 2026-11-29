@@ -159,7 +159,7 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
             }
         }
         hero?.let { e ->
-            item(key = "hero") { MatchHero(vm, e, now, timeFormat, first) { watch(e) } }
+            item(key = "hero") { MatchHero(vm, e, now, timeFormat, first, vm.matchGoals[e.id].orEmpty()) { watch(e) } }
         }
         groups.forEach { (label, events) ->
             item(key = "g:$label") {
@@ -168,7 +168,7 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         items(events, key = { it.id }) { e ->
                             val live = e.liveAt(now)
-                            MatchCard(e, now, timeFormat, if (e.id == firstId) first else null, live = live, hit = rememberGuideHit(vm, e)) { watch(e) }
+                            MatchCard(e, now, timeFormat, if (e.id == firstId) first else null, live = live, hit = rememberGuideHit(vm, e), goals = vm.matchGoals[e.id].orEmpty()) { watch(e) }
                         }
                     }
                 }
@@ -396,15 +396,16 @@ private fun heroMatch(events: List<SportEvent>, teams: List<SportTeam>, now: Lon
 
 /** The big panel at the top of Sports: crests, score or kick-off, and where it's on. */
 @Composable
-private fun MatchHero(vm: AppViewModel, e: SportEvent, now: Long, timeFormat: java.text.DateFormat, requester: FocusRequester, onClick: () -> Unit) {
+private fun MatchHero(vm: AppViewModel, e: SportEvent, now: Long, timeFormat: java.text.DateFormat, requester: FocusRequester, goals: List<com.zapp.tv.data.MatchGoal> = emptyList(), onClick: () -> Unit) {
     val hc = rememberCrestColor(e.homeBadge) ?: ZappColors.Brand2
     val ac = rememberCrestColor(e.awayBadge) ?: ZappColors.Brand2
     val hit = rememberGuideHit(vm, e)
     val live = e.liveAt(now)
     val sc = scores(e)
+    val scorers = if ((live || e.finished) && sc != null) goals else emptyList()
     FocusSurface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().height(236.dp),
+        modifier = Modifier.fillMaxWidth().height(if (scorers.isNotEmpty()) 286.dp else 236.dp),
         focusRequester = requester,
         shape = RoundedCornerShape(18.dp),
         focusScale = 1f,
@@ -441,6 +442,14 @@ private fun MatchHero(vm: AppViewModel, e: SportEvent, now: Long, timeFormat: ja
                 }
                 HeroSide(e.awayBadge, e.away.orEmpty(), Modifier.weight(1f))
             }
+            if (scorers.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    ScorerLines(scorers.filter { it.home }, 3, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Center, big = true)
+                    Spacer(Modifier.width(220.dp))
+                    ScorerLines(scorers.filter { !it.home }, 3, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Center, big = true)
+                }
+            }
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (hit != null) {
@@ -461,6 +470,30 @@ private fun MatchHero(vm: AppViewModel, e: SportEvent, now: Long, timeFormat: ja
             }
         }
         ColourStrip(hc, ac, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+/** One side's goals: "Saka 23′, 67′", "Rice 45+2′ (pen)", "Gabriel 80′ (og)". Several goals by one player share a line. */
+private fun scorerText(goals: List<com.zapp.tv.data.MatchGoal>): List<String> =
+    goals.groupBy { it.player to it.ownGoal }.map { (k, gs) ->
+        k.first + " " + gs.joinToString(", ") { g -> g.minute + when { g.ownGoal -> " (og)"; g.penalty -> " (pen)"; else -> "" } }
+    }
+
+@Composable
+private fun ScorerLines(goals: List<com.zapp.tv.data.MatchGoal>, max: Int, modifier: Modifier, align: androidx.compose.ui.text.style.TextAlign, big: Boolean = false) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        val lines = scorerText(goals)
+        val shown = if (lines.size > max) lines.take(max - 1) + "+${lines.size - max + 1} more" else lines
+        shown.forEach { l ->
+            Text(
+                "⚽ $l",
+                color = ZappColors.Dim,
+                fontSize = if (big) TextSize.Small else TextSize.Tag,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = align,
+            )
+        }
     }
 }
 
@@ -493,15 +526,18 @@ fun MatchCard(
     requester: FocusRequester? = null,
     live: Boolean = false,
     hit: ProgrammeHit? = null,
+    /** Who scored and when (live and finished matches). */
+    goals: List<com.zapp.tv.data.MatchGoal> = emptyList(),
     onClick: () -> Unit,
 ) {
     val hc = rememberCrestColor(e.homeBadge)
     val ac = rememberCrestColor(e.awayBadge)
     val sc = scores(e)
     val showScore = (live || e.finished) && sc != null
+    val scorers = if (showScore) goals else emptyList()
     FocusSurface(
         onClick = onClick,
-        modifier = Modifier.width(300.dp).height(170.dp),
+        modifier = Modifier.width(300.dp).height(if (scorers.isNotEmpty()) 196.dp else 170.dp),
         focusRequester = requester,
         shape = RoundedCornerShape(14.dp),
         focusScale = 1f,
@@ -544,6 +580,14 @@ fun MatchCard(
                         }
                     }
                     CardSide(e.awayBadge, e.away, awayLost, Modifier.weight(1f))
+                }
+                if (scorers.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        ScorerLines(scorers.filter { it.home }, 2, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Center)
+                        Spacer(Modifier.width(84.dp))
+                        ScorerLines(scorers.filter { !it.home }, 2, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Center)
+                    }
                 }
             } else {
                 Text(e.title, fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
