@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -331,7 +332,17 @@ private fun LyricsView(lyrics: com.zapp.tv.data.Lyrics?, position: Long, modifie
     LaunchedEffect(current) {
         if (current >= 0) state.animateScrollToItem((current - 1).coerceAtLeast(0))
     }
-    Box(modifier) {
+    // The lines fade out at the top and bottom edges instead of being cut off.
+    val faded = Modifier
+        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            drawRect(
+                Brush.verticalGradient(0f to Color.Transparent, 0.14f to Color.Black, 0.82f to Color.Black, 1f to Color.Transparent),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            )
+        }
+    Box(modifier.then(faded)) {
         when {
             lyrics == null -> Text("No lyrics for this song.", fontSize = 20.sp, color = Color.White.copy(alpha = 0.45f))
             lines.isEmpty() -> androidx.compose.foundation.lazy.LazyColumn(state = state) {
@@ -339,7 +350,12 @@ private fun LyricsView(lyrics: com.zapp.tv.data.Lyrics?, position: Long, modifie
                     Text(lyrics.plain.orEmpty().lines()[i], fontSize = 20.sp, lineHeight = 28.sp, color = Color.White.copy(alpha = 0.8f))
                 }
             }
-            else -> androidx.compose.foundation.lazy.LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(14.dp), userScrollEnabled = false) {
+            else -> androidx.compose.foundation.lazy.LazyColumn(
+                state = state,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                userScrollEnabled = false,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 24.dp, bottom = 80.dp),
+            ) {
                 items(lines.size) { i ->
                     val alpha by animateFloatAsState(
                         when {
@@ -360,8 +376,6 @@ private fun LyricsView(lyrics: com.zapp.tv.data.Lyrics?, position: Long, modifie
                 }
             }
         }
-        // Soft fade at the top and bottom edges.
-        Box(Modifier.fillMaxWidth().height(28.dp).background(Brush.verticalGradient(listOf(Color(0x33000000), Color.Transparent))))
     }
 }
 
