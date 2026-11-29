@@ -1,0 +1,206 @@
+package com.zapp.tv.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A Music Home row: songs, or albums, or artists. */
+data class MusicRow(
+    val id: String,
+    val title: String,
+    val tracks: List<MusicTrack> = emptyList(),
+    val albums: List<MusicAlbum> = emptyList(),
+    val artists: List<MusicArtist> = emptyList(),
+)
+
+/** Lyrics: timed lines (ms) when there are any, otherwise plain text. */
+data class Lyrics(val lines: List<Pair<Long, String>>, val plain: String?)
+
+/** Artist photo, banner and story (TheAudioDB). */
+data class ArtistInfo(val photo: String?, val banner: String?, val bio: String?)
+
+/**
+ * What to listen to, and what goes with it, from free public services: charts (the UK's most
+ * played, and Deezer's worldwide chart), new releases and similar artists (Deezer), artist photos
+ * and stories (TheAudioDB) and synced lyrics (LRCLIB). None of these play music: songs found here
+ * are matched to your music add-ons when you play them (see [MusicAddons]).
+ */
+class MusicDiscovery(private val http: OkHttpClient) {
+    /** Songs and albums found here aren't from an add-on yet; they're matched when played or opened. */
+    companion object {
+        const val UNMATCHED = ""
+    }
+
+    private val cache = HashMap<String, Pair<Long, Any>>()
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> cached(key: String, maxAgeMs: Long, load: () -> T): T {
+        synchronized(cache) { cache[key] }?.let { (at, v) -> if (System.currentTimeMillis() - at < maxAgeMs) return v as T }
+        val v = load()
+        if (v != null && !(v is List<*> && v.isEmpty())) synchronized(cache) { cache[key] = System.currentTimeMillis() to (v as Any) }
+        return v
+    }
+
+    private fun json(url: String): String? = runCatching {
+        http.newCall(Request.Builder().url(url).header("User-Agent", "Axon (Android TV)").build()).execute().use { r ->
+            if (r.isSuccessful) r.body?.string() else null
+        }
+    }.getOrNull()
+
+    private fun JSONArray?.objects(): List<JSONObject> = (0 until (this?.length() ?: 0)).mapNotNull { this?.optJSONObject(it) }
+    private fun JSONObject.s(n: String): String? = if (isNull(n)) null else optString(n).takeIf { it.isNotBlank() && it != "null" }
+
+    private fun unmatched(title: String, artist: String, album: String?, art: String?, sec: Int?, isrc: String? = null) =
+        MusicTrack("q:$title|$artist", title, artist, album, sec, art, isrc, null, UNMATCHED)
+
+    // ---- UK charts (the most played songs and albums in the UK)
+
+    private fun ukFeed(kind: String): List<JSONObject> {
+        val body = json("https://rss.applemarketingtools.com/api/v2/gb/music/most-played/50/$kind.json") ?: return emptyList()
+        return runCatching { JSONObject(body).optJSONObject("feed")?.optJSONArray("results").objects() }.getOrDefault(emptyList())
+    }
+
+    private fun bigArt(u: String?) = u?.replace("100x100bb", "600x600bb")
+
+    suspend fun ukSongs(): List<MusicTrack> = withContext(Dispatchers.IO) {
+        cached("ukSongs", 3 * 3_600_000L) {
+            ukFeed("songs").mapNotNull { o ->
+                val t = o.s("name") ?: return@mapNotNull null
+                unmatched(t, o.s("artistName").orEmpty(), null, bigArt(o.s("artworkUrl100")), null)
+            }
+        }
+    }
+
+    suspend fun ukAlbums(): List<MusicAlbum> = withContext(Dispatchers.IO) {
+        cached("ukAlbums", 3 * 3_600_000L) {
+            ukFeed("albums").mapNotNull { o ->
+                val t = o.s("name") ?: return@mapNotNull null
+                MusicAlbum("q:$t|${o.s("artistName").orEmpty()}", t, o.s("artistName"), bigArt(o.s("artworkUrl100")), o.s("releaseDate")?.take(4), null, UNMATCHED)
+            }
+        }
+    }
+
+    // ---- Deezer: worldwide chart, new releases, similar artists
+
+    private fun deezerTrack(o: JSONObject): MusicTrack? {
+        val t = o.s("title") ?: return null
+        val al = o.optJSONObject("album")
+        return unmatched(t, o.optJSONObject("artist")?.s("name").orEmpty(), al?.s("title"), al?.s("cover_xl") ?: al?.s("cover_big"), o.optInt("duration").takeIf { it > 0 }, o.s("isrc"))
+    }
+
+    suspend fun worldChart(): List<MusicTrack> = withContext(Dispatchers.IO) {
+        cached("world", 3 * 3_600_000L) {
+            val body = json("https://api.deezer.com/chart/0/tracks?limit=50") ?: return@cached emptyList()
+            runCatching { JSONObject(body).optJSONArray("data").objects().mapNotNull { deezerTrack(it) } }.getOrDefault(emptyList())
+        }
+    }
+
+    suspend fun newReleases(): List<MusicAlbum> = withContext(Dispatchers.IO) {
+        cached("releases", 6 * 3_600_000L) {
+            val body = json("https://api.deezer.com/editorial/0/releases?limit=40") ?: return@cached emptyList()
+            runCatching {
+                JSONObject(body).optJSONArray("data").objects().mapNotNull { o ->
+                    val t = o.s("title") ?: return@mapNotNull null
+                    val artist = o.optJSONObject("artist")?.s("name")
+                    MusicAlbum("q:$t|${artist.orEmpty()}", t, artist, o.s("cover_xl") ?: o.s("cover_big"), o.s("release_date")?.take(4), null, UNMATCHED)
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    private fun deezerArtistId(name: String): Long? {
+        val u = "https://api.deezer.com/search/artist".toHttpUrl().newBuilder().addQueryParameter("q", name).addQueryParameter("limit", "1").build()
+        val body = json(u.toString()) ?: return null
+        return runCatching { JSONObject(body).optJSONArray("data").objects().firstOrNull()?.optLong("id")?.takeIf { it > 0 } }.getOrNull()
+    }
+
+    /** Artists like [name]. */
+    suspend fun similarArtists(name: String): List<MusicArtist> = withContext(Dispatchers.IO) {
+        cached("similar:$name", 24 * 3_600_000L) {
+            val id = deezerArtistId(name) ?: return@cached emptyList()
+            val body = json("https://api.deezer.com/artist/$id/related?limit=12") ?: return@cached emptyList()
+            runCatching {
+                JSONObject(body).optJSONArray("data").objects().mapNotNull { o ->
+                    val n = o.s("name") ?: return@mapNotNull null
+                    MusicArtist("q:$n", n, o.s("picture_xl") ?: o.s("picture_big"), emptyList(), UNMATCHED)
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    /** A mix of songs by artists like [name] (a few each), for "More like" and for carrying on when a queue ends. */
+    suspend fun similarSongs(name: String, perArtist: Int = 2, artists: Int = 8): List<MusicTrack> = withContext(Dispatchers.IO) {
+        cached("similarSongs:$name", 12 * 3_600_000L) {
+            similarArtistsBlocking(name).take(artists).flatMap { a ->
+                val id = deezerArtistId(a) ?: return@flatMap emptyList()
+                val body = json("https://api.deezer.com/artist/$id/top?limit=$perArtist") ?: return@flatMap emptyList()
+                runCatching { JSONObject(body).optJSONArray("data").objects().mapNotNull { deezerTrack(it) } }.getOrDefault(emptyList())
+            }.shuffled()
+        }
+    }
+
+    private fun similarArtistsBlocking(name: String): List<String> {
+        val id = deezerArtistId(name) ?: return emptyList()
+        val body = json("https://api.deezer.com/artist/$id/related?limit=12") ?: return emptyList()
+        return runCatching { JSONObject(body).optJSONArray("data").objects().mapNotNull { it.s("name") } }.getOrDefault(emptyList())
+    }
+
+    // ---- TheAudioDB: artist photo, banner and story
+
+    suspend fun artistInfo(name: String): ArtistInfo? = withContext(Dispatchers.IO) {
+        cached("adb:$name", 24 * 3_600_000L) {
+            val u = "https://www.theaudiodb.com/api/v1/json/123/search.php".toHttpUrl().newBuilder().addQueryParameter("s", name).build()
+            val body = json(u.toString()) ?: return@cached null
+            runCatching {
+                val a = JSONObject(body).optJSONArray("artists").objects().firstOrNull() ?: return@runCatching null
+                ArtistInfo(
+                    photo = a.s("strArtistThumb"),
+                    banner = a.s("strArtistFanart") ?: a.s("strArtistFanart2") ?: a.s("strArtistWideThumb"),
+                    bio = a.s("strBiographyEN"),
+                )
+            }.getOrNull()
+        }
+    }
+
+    // ---- LRCLIB: synced lyrics
+
+    suspend fun lyrics(t: MusicTrack, durationSec: Int?): Lyrics? = withContext(Dispatchers.IO) {
+        cached("lyrics:${t.title}|${t.artist}", 24 * 3_600_000L) {
+            val u = "https://lrclib.net/api/get".toHttpUrl().newBuilder()
+                .addQueryParameter("track_name", t.title)
+                .addQueryParameter("artist_name", t.artist)
+                .apply {
+                    t.album?.let { addQueryParameter("album_name", it) }
+                    durationSec?.let { addQueryParameter("duration", it.toString()) }
+                }.build()
+            val one = json(u.toString())?.let { runCatching { JSONObject(it) }.getOrNull() }
+                ?: run {
+                    // No exact match: the best search result.
+                    val s = "https://lrclib.net/api/search".toHttpUrl().newBuilder().addQueryParameter("track_name", t.title).addQueryParameter("artist_name", t.artist).build()
+                    json(s.toString())?.let { runCatching { JSONArray(it) }.getOrNull() }.objects().firstOrNull { it.s("syncedLyrics") != null }
+                }
+                ?: return@cached null
+            val synced = one.s("syncedLyrics")?.let(::parseLrc).orEmpty()
+            if (synced.isEmpty() && one.s("plainLyrics") == null) null else Lyrics(synced, one.s("plainLyrics"))
+        }
+    }
+
+    private fun parseLrc(text: String): List<Pair<Long, String>> {
+        val re = Regex("\\[(\\d+):(\\d+)(?:[.:](\\d+))?]")
+        return text.lines().flatMap { line ->
+            val stamps = re.findAll(line).toList()
+            if (stamps.isEmpty()) return@flatMap emptyList()
+            val words = line.substring(stamps.last().range.last + 1).trim()
+            stamps.map { m ->
+                val min = m.groupValues[1].toLong()
+                val sec = m.groupValues[2].toLong()
+                val frac = m.groupValues[3].let { f -> if (f.isEmpty()) 0L else f.padEnd(3, '0').take(3).toLong() }
+                (min * 60_000 + sec * 1000 + frac) to words
+            }
+        }.sortedBy { it.first }
+    }
+}

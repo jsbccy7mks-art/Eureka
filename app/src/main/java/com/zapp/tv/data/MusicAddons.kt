@@ -203,13 +203,15 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
 
     private fun addon(id: String) = installed().firstOrNull { it.id == id } ?: throw MusicException("That music add-on isn't installed any more.")
 
-    suspend fun album(a: MusicAlbum): MusicAlbumPage = withContext(Dispatchers.IO) {
+    suspend fun album(a0: MusicAlbum): MusicAlbumPage = withContext(Dispatchers.IO) {
+        val a = if (a0.addonId == MusicDiscovery.UNMATCHED) matchAlbum(a0)?.let { it.copy(artwork = it.artwork ?: a0.artwork) } ?: throw MusicException("Couldn't find ${a0.title} in your music add-ons.") else a0
         val o = getJson(addon(a.addonId), listOf("album", a.id)) ?: throw MusicException("Couldn't open this album.")
         val al = album(o, a.addonId)?.let { it.copy(artwork = it.artwork ?: a.artwork, artist = it.artist ?: a.artist) } ?: a
         MusicAlbumPage(al, o.s("description"), o.optJSONArray("tracks").objects().mapNotNull { track(it, a.addonId, al.artwork, al.title) })
     }
 
-    suspend fun artist(a: MusicArtist): MusicArtistPage = withContext(Dispatchers.IO) {
+    suspend fun artist(a0: MusicArtist): MusicArtistPage = withContext(Dispatchers.IO) {
+        val a = if (a0.addonId == MusicDiscovery.UNMATCHED) matchArtist(a0)?.let { it.copy(artwork = it.artwork ?: a0.artwork) } ?: throw MusicException("Couldn't find ${a0.name} in your music add-ons.") else a0
         val o = getJson(addon(a.addonId), listOf("artist", a.id)) ?: throw MusicException("Couldn't open this artist.")
         val ar = artist(o, a.addonId)?.let { it.copy(artwork = it.artwork ?: a.artwork) } ?: a
         MusicArtistPage(
@@ -242,8 +244,29 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
      * When an add-on is still getting a song ready (503 with Retry-After), [onNotice] gets its
      * message and it's asked again, for up to about 30 seconds.
      */
-    suspend fun stream(t: MusicTrack, ownOnly: Boolean = false, onNotice: (String) -> Unit = {}): MusicStream = withContext(Dispatchers.IO) {
-        if (!ownOnly) cached(t)?.let { return@withContext it }
+    suspend fun stream(t0: MusicTrack, ownOnly: Boolean = false, onNotice: (String) -> Unit = {}): MusicStream = withContext(Dispatchers.IO) {
+        if (!ownOnly) cached(t0)?.let { return@withContext it }
+        // A song from a chart or a list (not from an add-on yet): a playing add-on (like Cloud) may
+        // take it as it is; otherwise it's found by searching your add-ons.
+        val t = if (t0.addonId == MusicDiscovery.UNMATCHED) {
+            if (!ownOnly) {
+                for (p in installed().filter { "resolve" in it.resources && "stream" in it.resources }) {
+                    try {
+                        val id = resolve(p, t0) ?: continue
+                        val st = streamFrom(p, id, null, onNotice)
+                        if (st.encrypted && st.licenseUrl == null) continue
+                        remember(t0, st)
+                        return@withContext st
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                    }
+                }
+            }
+            onNotice("Finding ${t0.title} in your add-ons…")
+            matchTrack(t0) ?: throw MusicException("Couldn't find ${t0.title} in your music add-ons.")
+        } else {
+            t0
+        }
         var problem: Exception? = null
         if (!ownOnly) {
             for (p in installed().filter { it.id != t.addonId && "resolve" in it.resources && "stream" in it.resources }) {
@@ -264,7 +287,41 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
         if (own == null || "stream" !in own.resources) throw (problem ?: MusicException("No music add-on could play this song."))
         val st = streamFrom(own, t.id, t.streamUrl, onNotice)
         remember(t, st)
+        if (t !== t0) remember(t0, st)
         st
+    }
+
+    // ---- matching songs, albums and artists from elsewhere to your add-ons
+
+    private fun norm(x: String) = x.lowercase()
+        .replace(Regex("\\(.*?\\)|\\[.*?]"), " ")
+        .replace(Regex("\\b(feat|ft|featuring)\\b.*"), " ")
+        .filter { it.isLetterOrDigit() || it == ' ' }
+        .split(' ').filter { it.isNotBlank() }.joinToString(" ")
+
+    private fun similar(a: String, b: String): Boolean {
+        val x = norm(a)
+        val y = norm(b)
+        return x.isNotEmpty() && y.isNotEmpty() && (x == y || x.contains(y) || y.contains(x))
+    }
+
+    /** The add-on's own copy of a song: same title and artist, else the first result. */
+    suspend fun matchTrack(t: MusicTrack): MusicTrack? {
+        val found = search("${t.artist} ${t.title}".trim()).tracks
+        return found.firstOrNull { similar(it.title, t.title) && similar(it.artist, t.artist) }
+            ?: found.firstOrNull { similar(it.title, t.title) }
+            ?: found.firstOrNull()
+    }
+
+    suspend fun matchAlbum(a: MusicAlbum): MusicAlbum? {
+        val found = search("${a.artist.orEmpty()} ${a.title}".trim()).albums
+        return found.firstOrNull { similar(it.title, a.title) && (a.artist == null || it.artist == null || similar(it.artist, a.artist)) }
+            ?: found.firstOrNull { similar(it.title, a.title) }
+    }
+
+    suspend fun matchArtist(a: MusicArtist): MusicArtist? {
+        val found = search(a.name).artists
+        return found.firstOrNull { similar(it.name, a.name) } ?: found.firstOrNull()
     }
 
     private fun remember(t: MusicTrack, st: MusicStream) {

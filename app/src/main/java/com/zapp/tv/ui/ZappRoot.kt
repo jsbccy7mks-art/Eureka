@@ -90,7 +90,13 @@ fun ZappRoot(vm: AppViewModel) {
     val coroutineScope = rememberCoroutineScope()
     val playback = remember { Playback(context.applicationContext, coroutineScope, vm.settings) { vm.resolveUrl(it) } }
     // Music has its own player, so it can carry on while you look around; films and live TV pause it.
-    val music = remember { MusicPlayer(context.applicationContext, coroutineScope, vm.musicAddons).also { it.onStart = { playback.stop() } } }
+    val music = remember {
+        MusicPlayer(context.applicationContext, coroutineScope, vm.musicAddons).also { m ->
+            m.onStart = { playback.stop() }
+            m.onPlayed = { t -> vm.musicHistory.add(t) }
+            m.moreLike = { t -> if (t.artist.isBlank()) emptyList() else vm.musicDiscovery.similarSongs(t.artist) }
+        }
+    }
     DisposableEffect(Unit) { onDispose { music.release() } }
     val playlists by vm.playlists.collectAsState()
     val installedAddons by mvm.addons.collectAsState()
@@ -573,7 +579,7 @@ fun ZappRoot(vm: AppViewModel) {
 
         // Now Playing, over everything (opened from the music bar).
         if (music.fullScreen && music.current != null) {
-            NowPlayingScreen(music) {
+            NowPlayingScreen(music, lyricsOf = { t, d -> vm.musicDiscovery.lyrics(t, d) }) {
                 music.fullScreen = false
                 requestContentFocus()
             }

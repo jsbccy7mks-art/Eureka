@@ -145,7 +145,7 @@ private fun clock(ms: Long): String {
  * own colours.
  */
 @Composable
-fun NowPlayingScreen(music: MusicPlayer, onClose: () -> Unit) {
+fun NowPlayingScreen(music: MusicPlayer, lyricsOf: suspend (com.zapp.tv.data.MusicTrack, Int?) -> com.zapp.tv.data.Lyrics? = { _, _ -> null }, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val t = music.current
     if (t == null) {
@@ -201,14 +201,18 @@ fun NowPlayingScreen(music: MusicPlayer, onClose: () -> Unit) {
             }
             Spacer(Modifier.width(64.dp))
             // ---- the song, the bar and the buttons
-            Column(Modifier.weight(1f)) {
+            val lyrics by androidx.compose.runtime.produceState<com.zapp.tv.data.Lyrics?>(null, t.id) {
+                value = null
+                value = runCatching { lyricsOf(t, t.durationSec ?: (music.player.duration / 1000).toInt().takeIf { it > 0 }) }.getOrNull()
+            }
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                 Text(
                     t.title,
-                    fontSize = 30.sp,
+                    fontSize = if (music.showLyrics) 22.sp else 30.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.5).sp,
                     lineHeight = 35.sp,
-                    maxLines = 2,
+                    maxLines = if (music.showLyrics) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                     color = Color.White,
                 )
@@ -220,14 +224,18 @@ fun NowPlayingScreen(music: MusicPlayer, onClose: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                music.stream?.let { st ->
+                if (music.showLyrics) {
+                    Spacer(Modifier.height(14.dp))
+                    LyricsView(lyrics, position, Modifier.weight(1f).fillMaxWidth())
+                }
+                if (!music.showLyrics) music.stream?.let { st ->
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         st.quality?.let { QualityTag(it) }
                         Text(st.via, fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.5f))
                     }
                 }
-                Spacer(Modifier.height(26.dp))
+                Spacer(Modifier.height(if (music.showLyrics) 14.dp else 26.dp))
                 SeekBar(music, position, duration)
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.widthIn(max = 720.dp)) {
@@ -253,9 +261,11 @@ fun NowPlayingScreen(music: MusicPlayer, onClose: () -> Unit) {
                     PlayerIconButton(if (music.playing) PlayerIcon.Pause else PlayerIcon.Play, 76.dp, 36.dp, playFocus, tint = Color.White) { music.toggle() }
                     Spacer(Modifier.width(32.dp))
                     PlayerIconButton(PlayerIcon.Next, 56.dp, 26.dp, null, tint = Color.White) { music.next() }
+                    Spacer(Modifier.width(32.dp))
+                    LyricsButton(music.showLyrics) { music.showLyrics = !music.showLyrics }
                 }
                 // ---- what's next
-                val upcoming = music.queue.drop(music.index + 1).take(2)
+                val upcoming = if (music.showLyrics) emptyList() else music.queue.drop(music.index + 1).take(2)
                 if (upcoming.isNotEmpty()) {
                     Spacer(Modifier.height(24.dp))
                     Text("UP NEXT", fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = Color.White.copy(alpha = 0.5f))
@@ -275,6 +285,83 @@ fun NowPlayingScreen(music: MusicPlayer, onClose: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Lyrics on and off: a speech-bubble button, white when on. */
+@Composable
+private fun LyricsButton(on: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    FocusSurface(
+        onClick = onClick,
+        modifier = Modifier.size(56.dp),
+        shape = androidx.compose.foundation.shape.CircleShape,
+        focusScale = 1f,
+        restColor = if (on) Color(0x33FFFFFF) else Color.Transparent,
+        focusColor = Color.White,
+        onFocusChange = { focused = it },
+    ) {
+        Canvas(Modifier.fillMaxSize().padding(16.dp)) {
+            val c = if (focused) Color(0xFF101218) else Color.White
+            val w = size.width
+            val st = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.09f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+            val p = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.12f, w * 0.18f)
+                lineTo(w * 0.88f, w * 0.18f)
+                lineTo(w * 0.88f, w * 0.68f)
+                lineTo(w * 0.42f, w * 0.68f)
+                lineTo(w * 0.22f, w * 0.88f)
+                lineTo(w * 0.22f, w * 0.68f)
+                lineTo(w * 0.12f, w * 0.68f)
+                close()
+            }
+            drawPath(p, c, style = st)
+            drawLine(c, Offset(w * 0.3f, w * 0.36f), Offset(w * 0.7f, w * 0.36f), strokeWidth = w * 0.08f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(c, Offset(w * 0.3f, w * 0.5f), Offset(w * 0.58f, w * 0.5f), strokeWidth = w * 0.08f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+    }
+}
+
+/** Lyrics that keep time with the song: the line being sung bright, the rest soft, gliding up. */
+@Composable
+private fun LyricsView(lyrics: com.zapp.tv.data.Lyrics?, position: Long, modifier: Modifier) {
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    val lines = lyrics?.lines.orEmpty()
+    val current = if (lines.isEmpty()) -1 else lines.indexOfLast { it.first <= position + 250 }
+    LaunchedEffect(current) {
+        if (current >= 0) state.animateScrollToItem((current - 1).coerceAtLeast(0))
+    }
+    Box(modifier) {
+        when {
+            lyrics == null -> Text("No lyrics for this song.", fontSize = 20.sp, color = Color.White.copy(alpha = 0.45f))
+            lines.isEmpty() -> androidx.compose.foundation.lazy.LazyColumn(state = state) {
+                items(lyrics.plain.orEmpty().lines().size) { i ->
+                    Text(lyrics.plain.orEmpty().lines()[i], fontSize = 20.sp, lineHeight = 28.sp, color = Color.White.copy(alpha = 0.8f))
+                }
+            }
+            else -> androidx.compose.foundation.lazy.LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(14.dp), userScrollEnabled = false) {
+                items(lines.size) { i ->
+                    val alpha by animateFloatAsState(
+                        when {
+                            i == current -> 1f
+                            i < current -> 0.28f
+                            else -> 0.45f
+                        },
+                        tween(350),
+                        label = "line",
+                    )
+                    Text(
+                        lines[i].second.ifBlank { "♪" },
+                        fontSize = 26.sp,
+                        lineHeight = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = alpha),
+                    )
+                }
+            }
+        }
+        // Soft fade at the top and bottom edges.
+        Box(Modifier.fillMaxWidth().height(28.dp).background(Brush.verticalGradient(listOf(Color(0x33000000), Color.Transparent))))
     }
 }
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.73.0
+
+**New**
+- Music Home: Recently played, Top songs and Top albums in the UK, a Worldwide chart, New
+  releases, and "More like" and "Artists like" the artist you played last. Songs and albums from
+  the charts are found in your music add-ons when you play or open them.
+- Lyrics on Now Playing: the speech-bubble button shows lyrics that keep time with the song, the
+  line being sung bright (from LRCLIB). Songs without timed lyrics show the words as they are.
+- Hold OK on a song: Play next, Add to queue, Go to the artist, Go to the album.
+- When the queue runs out, Music carries on with songs like the last one.
+- Artist pages: photo, banner and story (TheAudioDB) when the add-on has none, and artists like
+  them.
+
 ## 0.72.0
 
 **New**

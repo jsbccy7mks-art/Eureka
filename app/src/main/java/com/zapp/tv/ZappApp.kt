@@ -48,6 +48,8 @@ class ZappApp : Application(), coil.ImageLoaderFactory {
     val mdblist: com.zapp.tv.data.MdbList by lazy { com.zapp.tv.data.MdbList(httpClient, settings, tmdb) }
     val ratings: com.zapp.tv.data.Ratings by lazy { com.zapp.tv.data.Ratings(settings) }
     val sports: com.zapp.tv.data.Sports by lazy { com.zapp.tv.data.Sports(httpClient, settings) }
+    val musicDiscovery: com.zapp.tv.data.MusicDiscovery by lazy { com.zapp.tv.data.MusicDiscovery(httpClient) }
+    val musicHistory: com.zapp.tv.data.MusicHistory by lazy { com.zapp.tv.data.MusicHistory(settings) }
     val music: com.zapp.tv.data.MusicAddons by lazy { com.zapp.tv.data.MusicAddons(httpClient, settings) }
     val publicLists: com.zapp.tv.data.PublicLists by lazy { com.zapp.tv.data.PublicLists(httpClient, settings) }
     val football: com.zapp.tv.data.FootballData by lazy { com.zapp.tv.data.FootballData(httpClient, settings) }

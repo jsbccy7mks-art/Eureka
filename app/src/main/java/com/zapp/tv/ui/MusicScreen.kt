@@ -52,6 +52,7 @@ import com.zapp.tv.data.MusicPlaylistPage
 import com.zapp.tv.data.MusicResults
 import com.zapp.tv.data.MusicTrack
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** A page opened from search: an album, an artist or a playlist. */
 private sealed interface MusicPage {
@@ -61,7 +62,8 @@ private sealed interface MusicPage {
 }
 
 /**
- * Music (first version): search your music add-ons, open albums, artists and playlists, and play.
+ * Music: charts, new releases and more like what you play, search across your music add-ons,
+ * album, artist and playlist pages, and play.
  * A bar along the bottom shows what's playing.
  */
 @Composable
@@ -79,6 +81,30 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
         value = try { vm.musicAddons.search(query) } finally { searching = false }
     }
     val pages = remember { mutableStateListOf<MusicPage>() }
+    var menuFor by remember { mutableStateOf<MusicTrack?>(null) }
+    val onMenu: (MusicTrack) -> Unit = { menuFor = it }
+    // Music Home: what you've played, the charts, new releases and more like what you play.
+    val historyVersion = vm.settings.musicHistoryJson.hashCode()
+    val homeRows by produceState(emptyList<com.zapp.tv.data.MusicRow>(), historyVersion) {
+        val d = vm.musicDiscovery
+        val recent = vm.musicHistory.recent()
+        val rows = java.util.concurrent.ConcurrentHashMap<String, com.zapp.tv.data.MusicRow>()
+        val order = listOf("recent", "ukSongs", "ukAlbums", "more", "world", "releases", "similar")
+        fun publish() { value = order.mapNotNull { rows[it] }.filter { it.tracks.isNotEmpty() || it.albums.isNotEmpty() || it.artists.isNotEmpty() } }
+        if (recent.isNotEmpty()) rows["recent"] = com.zapp.tv.data.MusicRow("recent", "Recently played", tracks = recent.take(20))
+        publish()
+        val lead = recent.firstOrNull { it.artist.isNotBlank() }?.artist
+        kotlinx.coroutines.coroutineScope {
+            launch { rows["ukSongs"] = com.zapp.tv.data.MusicRow("ukSongs", "Top songs in the UK", tracks = d.ukSongs()); publish() }
+            launch { rows["ukAlbums"] = com.zapp.tv.data.MusicRow("ukAlbums", "Top albums in the UK", albums = d.ukAlbums()); publish() }
+            launch { rows["world"] = com.zapp.tv.data.MusicRow("world", "Worldwide chart", tracks = d.worldChart()); publish() }
+            launch { rows["releases"] = com.zapp.tv.data.MusicRow("releases", "New releases", albums = d.newReleases()); publish() }
+            if (lead != null) {
+                launch { rows["more"] = com.zapp.tv.data.MusicRow("more", "More like $lead", tracks = d.similarSongs(lead)); publish() }
+                launch { rows["similar"] = com.zapp.tv.data.MusicRow("similar", "Artists like $lead", artists = d.similarArtists(lead)); publish() }
+            }
+        }
+    }
     BackHandler(enabled = pages.isNotEmpty()) { pages.removeAt(pages.size - 1) }
     val field = remember { FocusRequester() }
     LaunchedEffect(focusTick) {
@@ -91,9 +117,9 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (val page = pages.lastOrNull()) {
-                is MusicPage.Album -> AlbumPage(vm, music, page.album) { pages += it }
-                is MusicPage.Artist -> ArtistPage(vm, music, page.artist) { pages += it }
-                is MusicPage.Playlist -> PlaylistPage(vm, music, page.playlist)
+                is MusicPage.Album -> AlbumPage(vm, music, page.album, onMenu) { pages += it }
+                is MusicPage.Artist -> ArtistPage(vm, music, page.artist, onMenu) { pages += it }
+                is MusicPage.Playlist -> PlaylistPage(vm, music, page.playlist, onMenu)
                 null -> LazyColumn(
                     Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -124,7 +150,29 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                         item(key = "songsLabel") { MusicLabel("SONGS") }
                         val shown = results.tracks.take(12)
                         itemsIndexed(shown, key = { i, t -> "t$i:${t.id}" }) { i, t ->
-                            TrackRow(t, i + 1, music.current?.id == t.id) { music.play(shown, i) }
+                            TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.play(shown, i) }
+                        }
+                    }
+                    if (query.trim().length < 2) {
+                        homeRows.forEach { row ->
+                            item(key = "home:" + row.id) {
+                                Column {
+                                    MusicLabel(row.title.uppercase())
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                        when {
+                                            row.tracks.isNotEmpty() -> itemsIndexed(row.tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
+                                                CoverCard(t.artwork, t.title, t.artist, onLongClick = { onMenu(t) }) { music.play(row.tracks, i) }
+                                            }
+                                            row.albums.isNotEmpty() -> itemsIndexed(row.albums, key = { i, a -> "$i:${a.id}" }) { _, a ->
+                                                CoverCard(a.artwork, a.title, a.artist.orEmpty()) { pages += MusicPage.Album(a) }
+                                            }
+                                            else -> itemsIndexed(row.artists, key = { i, a -> "$i:${a.id}" }) { _, a ->
+                                                ArtistCard(a) { pages += MusicPage.Artist(a) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     if (results.albums.isNotEmpty()) {
@@ -162,6 +210,35 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
         }
         NowPlayingBar(music)
     }
+    menuFor?.let { t ->
+        TrackMenu(t, music, onArtist = { pages += MusicPage.Artist(com.zapp.tv.data.MusicArtist("q:${t.artist}", t.artist, null, emptyList(), com.zapp.tv.data.MusicDiscovery.UNMATCHED)) }, onAlbum = t.album?.let { al ->
+            { pages += MusicPage.Album(com.zapp.tv.data.MusicAlbum("q:$al|${t.artist}", al, t.artist, t.artwork, null, null, com.zapp.tv.data.MusicDiscovery.UNMATCHED)) }
+        }) { menuFor = null }
+    }
+}
+
+/** Hold OK on a song: play it next, add it to the queue, or go to its artist or album. */
+@Composable
+private fun TrackMenu(t: MusicTrack, music: MusicPlayer, onArtist: () -> Unit, onAlbum: (() -> Unit)?, onClose: () -> Unit) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(60)
+        first.tryRequest()
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        DialogBlurBehind()
+        Column(
+            Modifier.wrapFocus().width(420.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(horizontal = 14.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(t.title, fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp))
+            if (t.artist.isNotBlank()) Text(t.artist, color = ZappColors.Faint, fontSize = TextSize.Small, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
+            MenuItem("▶", "Play next", first) { music.playNext(t); onClose() }
+            MenuItem("+", "Add to queue", null) { music.addToQueue(t); onClose() }
+            if (t.artist.isNotBlank()) MenuItem("☺", "Go to ${t.artist}", null) { onArtist(); onClose() }
+            onAlbum?.let { MenuItem("◉", "Go to the album", null) { it(); onClose() } }
+        }
+    }
 }
 
 @Composable
@@ -172,9 +249,10 @@ private fun MusicLabel(text: String) {
 private fun duration(sec: Int?): String = sec?.let { "%d:%02d".format(it / 60, it % 60) }.orEmpty()
 
 @Composable
-private fun TrackRow(t: MusicTrack, number: Int?, current: Boolean, requester: FocusRequester? = null, onClick: () -> Unit) {
+private fun TrackRow(t: MusicTrack, number: Int?, current: Boolean, requester: FocusRequester? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     FocusSurface(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = Modifier.fillMaxWidth(),
         focusRequester = requester,
         shape = RoundedCornerShape(10.dp),
@@ -197,10 +275,11 @@ private fun TrackRow(t: MusicTrack, number: Int?, current: Boolean, requester: F
 }
 
 @Composable
-private fun CoverCard(art: String?, title: String, sub: String, onClick: () -> Unit) {
+private fun CoverCard(art: String?, title: String, sub: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Column(Modifier.width(168.dp)) {
         FocusSurface(
             onClick = onClick,
+            onLongClick = onLongClick,
             modifier = Modifier.size(168.dp),
             shape = RoundedCornerShape(10.dp),
             focusScale = 1.04f,
@@ -280,21 +359,21 @@ private fun PageHeader(art: String?, round: Boolean, kicker: String, title: Stri
 }
 
 @Composable
-private fun AlbumPage(vm: AppViewModel, music: MusicPlayer, album: MusicAlbum, open: (MusicPage) -> Unit) {
+private fun AlbumPage(vm: AppViewModel, music: MusicPlayer, album: MusicAlbum, onMenu: (MusicTrack) -> Unit, open: (MusicPage) -> Unit) {
     Loaded<MusicAlbumPage>({ vm.musicAddons.album(album) }, album) { page ->
-        TrackListPage(music, page.album.artwork, false, "ALBUM", page.album.title, listOfNotNull(page.album.artist, page.album.year, "${page.tracks.size} songs").joinToString("  ·  "), page.description, page.tracks)
+        TrackListPage(music, page.album.artwork, false, "ALBUM", page.album.title, listOfNotNull(page.album.artist, page.album.year, "${page.tracks.size} songs").joinToString("  ·  "), page.description, page.tracks, onMenu)
     }
 }
 
 @Composable
-private fun PlaylistPage(vm: AppViewModel, music: MusicPlayer, playlist: MusicPlaylist) {
+private fun PlaylistPage(vm: AppViewModel, music: MusicPlayer, playlist: MusicPlaylist, onMenu: (MusicTrack) -> Unit) {
     Loaded<MusicPlaylistPage>({ vm.musicAddons.playlist(playlist) }, playlist) { page ->
-        TrackListPage(music, page.playlist.artwork, false, "PLAYLIST", page.playlist.title, listOfNotNull(page.playlist.creator, "${page.tracks.size} songs").joinToString("  ·  "), page.description, page.tracks)
+        TrackListPage(music, page.playlist.artwork, false, "PLAYLIST", page.playlist.title, listOfNotNull(page.playlist.creator, "${page.tracks.size} songs").joinToString("  ·  "), page.description, page.tracks, onMenu)
     }
 }
 
 @Composable
-private fun TrackListPage(music: MusicPlayer, art: String?, round: Boolean, kicker: String, title: String, details: String, about: String?, tracks: List<MusicTrack>) {
+private fun TrackListPage(music: MusicPlayer, art: String?, round: Boolean, kicker: String, title: String, details: String, about: String?, tracks: List<MusicTrack>, onMenu: (MusicTrack) -> Unit) {
     val playFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(120)
@@ -315,13 +394,21 @@ private fun TrackListPage(music: MusicPlayer, art: String?, round: Boolean, kick
             }
         }
         itemsIndexed(tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
-            TrackRow(t, i + 1, music.current?.id == t.id) { music.play(tracks, i) }
+            TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.play(tracks, i) }
         }
     }
 }
 
 @Composable
-private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist, open: (MusicPage) -> Unit) {
+private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist, onMenu: (MusicTrack) -> Unit, open: (MusicPage) -> Unit) {
+    // Photo, banner and story from TheAudioDB, and artists like them.
+    val info by produceState<com.zapp.tv.data.ArtistInfo?>(null, artist.name) { value = vm.musicDiscovery.artistInfo(artist.name) }
+    val similar by produceState(emptyList<MusicArtist>(), artist.name) { value = vm.musicDiscovery.similarArtists(artist.name) }
+    Box(Modifier.fillMaxSize()) {
+    info?.banner?.let { banner ->
+        AsyncImage(model = banner, contentDescription = null, contentScale = ContentScale.Crop, alpha = 0.35f, modifier = Modifier.fillMaxWidth().height(380.dp))
+        Box(Modifier.fillMaxWidth().height(380.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, ZappColors.Bg))))
+    }
     Loaded<MusicArtistPage>({ vm.musicAddons.artist(artist) }, artist) { page ->
         val playFocus = remember { FocusRequester() }
         LaunchedEffect(Unit) {
@@ -336,7 +423,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
             item(key = "head") {
                 Box(Modifier.padding(bottom = 18.dp)) {
                     PageHeader(
-                        page.artist.artwork, true, "ARTIST", page.artist.name, page.artist.genres.take(3).joinToString("  ·  "), page.bio, playFocus,
+                        info?.photo ?: page.artist.artwork, true, "ARTIST", page.artist.name, page.artist.genres.take(3).joinToString("  ·  "), page.bio ?: info?.bio, playFocus,
                         onPlay = if (page.topTracks.isNotEmpty()) ({ music.play(page.topTracks, 0) }) else null,
                         onShuffle = if (page.topTracks.size > 1) ({ music.play(page.topTracks.shuffled(), 0) }) else null,
                     )
@@ -345,7 +432,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
             if (page.topTracks.isNotEmpty()) {
                 item(key = "popular") { MusicLabel("POPULAR") }
                 itemsIndexed(page.topTracks.take(10), key = { i, t -> "p$i:${t.id}" }) { i, t ->
-                    TrackRow(t, i + 1, music.current?.id == t.id) { music.play(page.topTracks, i) }
+                    TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.play(page.topTracks, i) }
                 }
             }
             if (page.albums.isNotEmpty()) {
@@ -358,7 +445,18 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                     }
                 }
             }
+            if (similar.isNotEmpty()) {
+                item(key = "similar") {
+                    Column(Modifier.padding(top = 18.dp)) {
+                        MusicLabel("ARTISTS LIKE ${page.artist.name.uppercase()}")
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            items(similar, key = { it.id }) { a -> ArtistCard(a) { open(MusicPage.Artist(a)) } }
+                        }
+                    }
+                }
+            }
         }
+    }
     }
 }
 

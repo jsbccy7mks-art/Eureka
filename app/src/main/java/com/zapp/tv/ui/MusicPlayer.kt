@@ -53,6 +53,9 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
     /** Now Playing is open, full screen. */
     var fullScreen by mutableStateOf(false)
 
+    /** Now Playing shows the lyrics (remembered while the app is open). */
+    var showLyrics by mutableStateOf(false)
+
     /** This song has already been retried from its own add-on after the first source failed. */
     private var ownTried = false
 
@@ -60,6 +63,32 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
 
     /** Called when music starts, so whatever else is playing (live TV) can stop. */
     var onStart: () -> Unit = {}
+
+    /** A song started playing (for Recently played). */
+    var onPlayed: (MusicTrack) -> Unit = {}
+
+    /** Songs like this one, to carry on with when the queue runs out (empty: just stop). */
+    var moreLike: suspend (MusicTrack) -> List<MusicTrack> = { emptyList() }
+
+    /** Bumped when the queue changes in place (play next, add to queue). */
+    var queueTick by mutableIntStateOf(0)
+        private set
+
+    /** Plays [t] straight after the current song. */
+    fun playNext(t: MusicTrack) {
+        if (current == null) return play(listOf(t), 0)
+        queue = queue.take(index + 1) + t + queue.drop(index + 1)
+        queueTick++
+        prepareNext()
+    }
+
+    /** Adds [t] to the end of the queue. */
+    fun addToQueue(t: MusicTrack) {
+        if (current == null) return play(listOf(t), 0)
+        queue = queue + t
+        queueTick++
+        if (index >= queue.size - 3) prepareNext()
+    }
 
     private var job: Job? = null
 
@@ -112,7 +141,9 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
                 player.setMediaItem(item(s))
                 player.prepare()
                 player.play()
+                onPlayed(t)
                 prepareNext()
+                topUp()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -171,6 +202,24 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
             load()
         } else {
             player.pause()
+        }
+    }
+
+    private var topUpJob: Job? = null
+
+    /** Near the end of the queue: more songs like these, so the music carries on. */
+    private fun topUp() {
+        val t = current ?: return
+        if (index < queue.size - 2 || topUpJob?.isActive == true) return
+        topUpJob = scope.launch {
+            val more = runCatching { moreLike(t) }.getOrDefault(emptyList())
+                .filterNot { m -> queue.any { it.title.equals(m.title, true) && it.artist.equals(m.artist, true) } }
+                .take(15)
+            if (more.isNotEmpty()) {
+                queue = queue + more
+                queueTick++
+                prepareNext()
+            }
         }
     }
 

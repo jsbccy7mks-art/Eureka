@@ -168,6 +168,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     val football get() = zapp.football
 
     val musicAddons get() = zapp.music
+    val musicDiscovery get() = zapp.musicDiscovery
+    val musicHistory get() = zapp.musicHistory
 
     /** Bumped when music add-ons change, so the Music page re-reads them. */
     var musicTick by mutableStateOf(0)

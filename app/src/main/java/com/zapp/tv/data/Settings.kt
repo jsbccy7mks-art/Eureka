@@ -498,6 +498,11 @@ class Settings(context: Context) {
         get() = prefs.getString(acct("homeLists"), "") ?: ""
         set(value) { prefs.edit().putString(acct("homeLists"), value).apply(); accountTick.intValue++ }
 
+    /** Songs played lately in Music, this profile (newest first). */
+    var musicHistoryJson: String
+        get() = prefs.getString(acct("musicHistory"), "") ?: ""
+        set(value) { prefs.edit().putString(acct("musicHistory"), value).apply(); accountTick.intValue++ }
+
     var sportsLeagues: String
         get() = prefs.getString(acct("sportsLeagues"), "") ?: ""
         set(value) { prefs.edit().putString(acct("sportsLeagues"), value).apply(); accountTick.intValue++ }
