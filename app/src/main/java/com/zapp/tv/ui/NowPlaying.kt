@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -225,6 +226,8 @@ fun NowPlayingScreen(music: MusicPlayer, lyricsOf: suspend (com.zapp.tv.data.Mus
                     if (t.artist.isNotBlank()) {
                         FocusSurface(
                             onClick = { music.openArtist = t.artist },
+                            // Lined up with the title; the padding is only there for the focus colour.
+                            modifier = Modifier.offset(x = (-6).dp),
                             shape = RoundedCornerShape(8.dp),
                             focusScale = 1f,
                             focusColor = Color.White,
