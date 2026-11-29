@@ -1,0 +1,52 @@
+name: FFmpeg decoder
+# Builds Media3's FFmpeg audio decoder (decoders only, LGPL, no GPL parts) for the Media3 version
+# Axon uses, from the official androidx/media source and FFmpeg. Run when Media3 is updated; the
+# result goes in app/libs.
+on:
+  push:
+    branches: [ ffmpeg-decoder ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      MEDIA3: "1.11.1"
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Media3 source
+        run: git clone -q --depth 1 --branch "$MEDIA3" https://github.com/androidx/media.git media
+      - name: Build notes
+        run: sed -n '/## Build instructions/,/## Using the module/p' media/libraries/decoder_ffmpeg/README.md
+      - name: NDK
+        run: |
+          ndk=$(grep -rhoE "ndkVersion *=? *['\"][0-9.]+['\"]" media/constants.gradle media/libraries/decoder_ffmpeg/build.gradle media/common_library_config.gradle 2>/dev/null | grep -oE "[0-9]+\.[0-9]+\.[0-9]+" | head -1)
+          echo "NDK version: ${ndk:-latest}"
+          if [ -n "$ndk" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null
+            echo "NDK_PATH=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          else
+            echo "NDK_PATH=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+          fi
+      - name: FFmpeg
+        run: |
+          MOD="$GITHUB_WORKSPACE/media/libraries/decoder_ffmpeg/src/main"
+          branch=$(grep -oE "release/[0-9.]+" media/libraries/decoder_ffmpeg/README.md | head -1)
+          echo "FFmpeg branch: ${branch:-release/6.0}"
+          git clone -q --depth 1 --branch "${branch:-release/6.0}" https://github.com/FFmpeg/FFmpeg.git ffmpeg
+          cd "$MOD/jni" && ln -s "$GITHUB_WORKSPACE/ffmpeg" ffmpeg
+          ./build_ffmpeg.sh "$MOD" "$NDK_PATH" linux-x86_64 21 \
+            vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd
+      - name: Decoder module
+        run: |
+          cd media
+          ./gradlew --no-daemon -q :lib-decoder-ffmpeg:assembleRelease
+          find . -name "*decoder-ffmpeg*release*.aar" -exec ls -la {} \;
+          mkdir -p ../out && cp $(find . -name "*decoder-ffmpeg*release*.aar" | head -1) ../out/media3-decoder-ffmpeg-$MEDIA3.aar
+          unzip -l ../out/*.aar | grep -E "\.so|classes.jar"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-decoder
+          path: out/*.aar
