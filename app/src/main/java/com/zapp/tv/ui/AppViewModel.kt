@@ -197,6 +197,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         private set
     private var fixturesAt = 0L
 
+    /** Music searches, newest first (for suggestions before you type). */
+    fun musicRecentSearches(): List<String> = settings.musicSearches
+
+    fun musicRecent(q: String) {
+        val t = q.trim()
+        if (t.length < 2) return
+        settings.musicSearches = (listOf(t) + settings.musicSearches.filterNot { it.equals(t, true) }).take(10)
+    }
+
     /** Goalscorers and minutes for live and recent football matches (from ESPN), by match id. */
     var matchGoals by mutableStateOf<Map<String, List<com.zapp.tv.data.MatchGoal>>>(emptyMap())
         private set

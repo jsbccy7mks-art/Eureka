@@ -422,7 +422,7 @@ fun SearchScreen(
 
 /** On-screen keyboard: letters and numbers in a grid, then space, delete, clear and voice. */
 @Composable
-private fun Keyboard(
+internal fun Keyboard(
     firstKey: FocusRequester,
     onType: (String) -> Unit,
     onSpace: () -> Unit,
@@ -449,7 +449,7 @@ private fun Keyboard(
 }
 
 @Composable
-private fun Key(label: String, modifier: Modifier, requester: FocusRequester?, onClick: () -> Unit) {
+internal fun Key(label: String, modifier: Modifier, requester: FocusRequester?, onClick: () -> Unit) {
     FocusSurface(
         onClick = onClick,
         modifier = modifier.height(34.dp),

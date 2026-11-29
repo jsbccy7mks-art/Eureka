@@ -272,6 +272,11 @@ class Settings(context: Context) {
         get() = prefs.getString(acct("librarySort"), "added") ?: "added"
         set(value) = prefs.edit().putString(acct("librarySort"), value).apply()
 
+    /** Music searches, newest first. */
+    var musicSearches: List<String>
+        get() = (prefs.getString(acct("musicSearches"), "") ?: "").split('\n').filter { it.isNotBlank() }
+        set(value) = prefs.edit().putString(acct("musicSearches"), value.joinToString("\n")).apply()
+
     var recentSearches: List<String>
         get() = (prefs.getString(acct("recentSearches"), "") ?: "").split('\n').filter { it.isNotBlank() }
         set(value) = prefs.edit().putString(acct("recentSearches"), value.joinToString("\n")).apply()

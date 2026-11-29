@@ -231,7 +231,12 @@ fun NowPlayingScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (t.artist.isNotBlank()) {
                         FocusSurface(
-                            onClick = { music.openArtist = t.artist },
+                            onClick = {
+                                // Close Now Playing here (the Music page takes the artist straight away).
+                                music.openArtist = t.artist
+                                music.fullScreen = false
+                                onClose()
+                            },
                             // Lined up with the title; the padding is only there for the focus colour.
                             modifier = Modifier.offset(x = (-6).dp),
                             shape = RoundedCornerShape(8.dp),

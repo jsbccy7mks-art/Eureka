@@ -39,6 +39,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
@@ -116,6 +118,11 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
             else -> tab
         }
     }
+    LaunchedEffect(results) {
+        if (results.isEmpty || query.trim().length < 3) return@LaunchedEffect
+        delay(4_000)
+        vm.musicRecent(query)
+    }
     fun playOrOpen(list: List<MusicTrack>, i: Int) = music.playOrOpen(list, i)
     fun startRadio(t: MusicTrack?, artistName: String) {
         scope.launch {
@@ -172,12 +179,48 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
 
     var focusArt by remember { mutableStateOf<String?>(null) }
     val homeState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Suggestions as you type: artists, songs and albums that match, then your recent searches.
+    val searchSuggestions = remember(query, results) {
+        val q = query.trim().lowercase()
+        val recent = vm.musicRecentSearches()
+        if (q.isEmpty()) recent.take(6) else {
+            (recent.filter { it.lowercase().startsWith(q) } +
+                results.artists.map { it.name } + results.tracks.map { it.title } + results.albums.map { it.title })
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.equals(query.trim(), true) }
+                .sortedByDescending { it.lowercase().startsWith(q) }
+                .distinctBy { it.lowercase() }
+                .take(6)
+        }
+    }
+    val musicHead: @Composable () -> Unit = {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Music", fontSize = TextSize.Page, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(28.dp))
+                Box(Modifier.trackedFocusRequester(tabsFocus).focusGroup()) {
+                    Segmented(listOf("home" to "Home", "search" to "Search", "library" to "Library"), section) { section = it }
+                }
+                Spacer(Modifier.weight(1f))
+                if (searching) ZappLoader(16.dp)
+            }
+            Text(
+                (listOfNotNull(com.zapp.tv.data.YouTubeMusic.NAME.takeIf { vm.ytMusic.enabled }) + addons.map { it.name }).let { from ->
+                    if (from.isEmpty()) "Switch on YouTube Music (Settings, Add-ons), or add a music add-on from your phone (Phone setup, Add-on, Music add-on)."
+                    else "From " + from.joinToString(", ")
+                },
+                color = ZappColors.Dim,
+                fontSize = TextSize.Small,
+            )
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // The cover you're on tints the whole page, softly.
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f }) { ColourWash(rememberCoverColors(focusArt), playing = false) }
             androidx.compose.runtime.CompositionLocalProvider(LocalArtFocus provides { a -> if (a != null) focusArt = a }) {
-            when (val page = pages.lastOrNull()) {
+            val top = pages.lastOrNull()
+            androidx.compose.runtime.key(pages.size, top) { when (val page = top) {
                 is MusicPage.Album -> AlbumPage(vm, music, page.album, onMenu, pageFocus) { pages += it }
                 is MusicPage.Artist -> ArtistPage(vm, music, page.artist, onMenu, pageFocus) { pages += it }
                 is MusicPage.Playlist -> PlaylistPage(vm, music, page.playlist, onMenu, pageFocus)
@@ -201,77 +244,72 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                         )
                     }
                 }
-                null -> PivotScrolling(110.dp, topSlack = 160.dp) { LazyColumn(
+                null -> if (section == "search") {
+                    // Search: our own keyboard and suggestions on the left, results on the right.
+                    Column(Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, top = 28.dp)) {
+                        musicHead()
+                        Spacer(Modifier.height(14.dp))
+                        Row(Modifier.weight(1f).fillMaxWidth()) {
+                            MusicKeys(query, { query = it }, searchSuggestions, field) { s -> query = s; vm.musicRecent(s) }
+                            Spacer(Modifier.width(28.dp))
+                            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                            val artistCols = ((maxWidth + 14.dp) / (140.dp + 14.dp)).toInt().coerceAtLeast(1)
+                            val coverCols = ((maxWidth + 14.dp) / (176.dp + 14.dp)).toInt().coerceAtLeast(1)
+                            MinimalScrolling { LazyColumn(
+                                Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = PaddingValues(top = 4.dp, bottom = 60.dp),
+                            ) {
+                                if (query.trim().length < 2) item(key = "hint") { Text("Type with the keyboard: songs, artists, albums and playlists show here as you go.", color = ZappColors.Dim, fontSize = TextSize.Body) }
+                                val searchingNow = section == "search" && query.trim().length >= 2
+                                if (searchingNow && results.isEmpty && !searching) {
+                                    item(key = "none") { Text("Nothing found.", color = ZappColors.Dim, fontSize = TextSize.Body) }
+                                }
+                                if (searchingNow && !results.isEmpty) {
+                                    // Four tabs: songs, artists, albums and playlists.
+                                    item(key = "tabs") {
+                                        Segmented(
+                                            listOf(
+                                                "songs" to "Songs  ${results.tracks.size}",
+                                                "artists" to "Artists  ${results.artists.size}",
+                                                "albums" to "Albums  ${results.albums.size}",
+                                                "playlists" to "Playlists  ${results.playlists.size}",
+                                            ),
+                                            tab,
+                                        ) { tab = it }
+                                    }
+                                    when (tab) {
+                                        "songs" -> itemsIndexed(results.tracks, key = { i, t -> "t$i:${t.id}" }) { i, t ->
+                                            TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.playOrOpenRadio(t) }
+                                        }
+                                        "artists" -> itemsIndexed(results.artists.chunked(artistCols), key = { i, r -> "ar$i:" + r.first().addonId + r.first().id }) { _, row ->
+                                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                                row.forEach { a -> ArtistCard(a, onLongClick = { artistMenuFor = a }) { pages += MusicPage.Artist(a) } }
+                                            }
+                                        }
+                                        "albums" -> itemsIndexed(results.albums.chunked(coverCols), key = { i, r -> "al$i:" + r.first().addonId + r.first().id }) { _, row ->
+                                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                                row.forEach { a -> CoverCard(a.artwork, a.title, listOfNotNull(a.artist, a.year).joinToString("  ·  ")) { pages += MusicPage.Album(a) } }
+                                            }
+                                        }
+                                        else -> itemsIndexed(results.playlists.chunked(coverCols), key = { i, r -> "pl$i:" + r.first().addonId + r.first().id }) { _, row ->
+                                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                                row.forEach { p -> CoverCard(p.artwork, p.title, listOfNotNull(p.creator, p.trackCount?.let { "$it songs" }).joinToString("  ·  ")) { pages += MusicPage.Playlist(p) } }
+                                            }
+                                        }
+                                    }
+                                }
+                            } }
+                            }
+                        }
+                    }
+                } else PivotScrolling(110.dp, stillAtTop = { homeState.firstVisibleItemIndex == 0 && homeState.firstVisibleItemScrollOffset == 0 }) { LazyColumn(
                     state = homeState.also { MusicTestHooks.page = it },
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 110.dp),
                 ) {
-                    item(key = "head") {
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Music", fontSize = TextSize.Page, fontWeight = FontWeight.SemiBold)
-                                Spacer(Modifier.width(28.dp))
-                                Box(Modifier.trackedFocusRequester(tabsFocus).focusGroup()) {
-                                    Segmented(listOf("home" to "Home", "search" to "Search", "library" to "Library"), section) { section = it }
-                                }
-                                Spacer(Modifier.weight(1f))
-                                if (searching) ZappLoader(16.dp)
-                            }
-                            Text(
-                                (listOfNotNull(com.zapp.tv.data.YouTubeMusic.NAME.takeIf { vm.ytMusic.enabled }) + addons.map { it.name }).let { from ->
-                                    if (from.isEmpty()) "Switch on YouTube Music (Settings, Add-ons), or add a music add-on from your phone (Phone setup, Add-on, Music add-on)."
-                                    else "From " + from.joinToString(", ")
-                                },
-                                color = ZappColors.Dim,
-                                fontSize = TextSize.Small,
-                            )
-                            if (section == "search") {
-                                Spacer(Modifier.height(12.dp))
-                                Box(Modifier.widthIn(max = 560.dp)) {
-                                    TvTextField(label = "Search music", value = query, onValueChange = { query = it }, placeholder = "Songs, albums, artists…", last = true, focusRequester = field)
-                                }
-                            }
-                        }
-                    }
-                    val searchingNow = section == "search" && query.trim().length >= 2
-                    if (searchingNow && results.isEmpty && !searching) {
-                        item(key = "none") { Text("Nothing found.", color = ZappColors.Dim, fontSize = TextSize.Body) }
-                    }
-                    if (searchingNow && !results.isEmpty) {
-                        // Four tabs: songs, artists, albums and playlists.
-                        item(key = "tabs") {
-                            Segmented(
-                                listOf(
-                                    "songs" to "Songs  ${results.tracks.size}",
-                                    "artists" to "Artists  ${results.artists.size}",
-                                    "albums" to "Albums  ${results.albums.size}",
-                                    "playlists" to "Playlists  ${results.playlists.size}",
-                                ),
-                                tab,
-                            ) { tab = it }
-                        }
-                        when (tab) {
-                            "songs" -> itemsIndexed(results.tracks, key = { i, t -> "t$i:${t.id}" }) { i, t ->
-                                TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.playOrOpenRadio(t) }
-                            }
-                            "artists" -> itemsIndexed(results.artists.chunked(6), key = { i, r -> "ar$i:" + r.first().addonId + r.first().id }) { _, row ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    row.forEach { a -> ArtistCard(a, onLongClick = { artistMenuFor = a }) { pages += MusicPage.Artist(a) } }
-                                }
-                            }
-                            "albums" -> itemsIndexed(results.albums.chunked(5), key = { i, r -> "al$i:" + r.first().addonId + r.first().id }) { _, row ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    row.forEach { a -> CoverCard(a.artwork, a.title, listOfNotNull(a.artist, a.year).joinToString("  ·  ")) { pages += MusicPage.Album(a) } }
-                                }
-                            }
-                            else -> itemsIndexed(results.playlists.chunked(5), key = { i, r -> "pl$i:" + r.first().addonId + r.first().id }) { _, row ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    row.forEach { p -> CoverCard(p.artwork, p.title, listOfNotNull(p.creator, p.trackCount?.let { "$it songs" }).joinToString("  ·  ")) { pages += MusicPage.Playlist(p) } }
-                                }
-                            }
-                        }
-                    }
+                    item(key = "head") { musicHead() }
                     if (section == "library") libraryRows(this, vm, lib, libVersion, music, onMenu, { artistMenuFor = it }) { pages += it }
                     if (section == "home") {
                         // The banner: your mix, or the UK's number one.
@@ -337,7 +375,7 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                         }
                     }
                 } }
-            }
+            } }
             }
         }
     }
@@ -387,10 +425,15 @@ private fun ArtistMenu(a: MusicArtist, onOpen: () -> Unit, onRadio: () -> Unit, 
 @Composable
 private fun MusicRow(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     val rowFocus = remember { RowFocus() }
+    val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
     RowScrolling(40.dp, middle = 0f) {
         androidx.compose.runtime.CompositionLocalProvider(LocalRowFocus provides rowFocus) {
         LazyRow(
-            Modifier.extendLeft(40.dp).focusProperties { enter = { rowFocus.target() } },
+            Modifier
+                .extendLeft(40.dp)
+                // Cards are measured on screen; the first one in view starts a margin in from the row's edge.
+                .onGloballyPositioned { rowFocus.start = it.positionInRoot().x + margin }
+                .focusProperties { enter = { rowFocus.target() } },
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 8.dp, bottom = 8.dp),
             content = content,
@@ -399,9 +442,89 @@ private fun MusicRow(content: androidx.compose.foundation.lazy.LazyListScope.() 
     }
 }
 
+/** Music's search keyboard: what's typed, the app's own keys, then suggestions (or recent searches). */
+@Composable
+private fun MusicKeys(query: String, onQuery: (String) -> Unit, suggestions: List<String>, firstKey: FocusRequester, onPick: (String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { res ->
+        val text = res.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!text.isNullOrBlank()) onQuery(text.take(60))
+    }
+    Column(Modifier.width(276.dp)) {
+        Box(
+            Modifier
+                .width(271.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(ZappColors.Glass)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Text(
+                if (query.isEmpty()) "Songs, artists, albums…" else "$query▏",
+                color = if (query.isEmpty()) ZappColors.Faint else ZappColors.Text,
+                fontSize = TextSize.Body,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Keyboard(
+            firstKey = firstKey,
+            onType = { onQuery((query + it).take(60)) },
+            onSpace = { if (query.isNotEmpty() && !query.endsWith(" ")) onQuery("$query ") },
+            onDelete = { onQuery(query.dropLast(1)) },
+            onClear = { onQuery("") },
+            onVoice = {
+                val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say a song, artist or album")
+                try {
+                    voice.launch(intent)
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(context, "Voice search isn't available on this TV", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+        if (suggestions.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
+            Text(if (query.isBlank()) "RECENT" else "SUGGESTIONS", color = ZappColors.Faint, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
+            Spacer(Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                suggestions.forEach { sug ->
+                    FocusSurface(onClick = { onPick(sug) }, modifier = Modifier.width(271.dp), shape = RoundedCornerShape(10.dp), focusScale = 1f) { focused ->
+                        Text(sug, fontSize = TextSize.Body, color = if (focused) ZappColors.OnFocus else ZappColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A row on a page: moving into it shows all of it (names under the covers too), not just the card. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.showWholeOnFocus(): Modifier {
+    val r = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return this
+        .then(Modifier.bringIntoViewRequester(r))
+        .onFocusChanged {
+            if (it.hasFocus) scope.launch {
+                androidx.compose.runtime.withFrameNanos { }
+                r.bringIntoView()
+            }
+        }
+}
+
+/** A page's header: coming up to it shows the whole page top, not just its buttons. */
+private fun Modifier.toTopOnFocus(state: androidx.compose.foundation.lazy.LazyListState, scope: kotlinx.coroutines.CoroutineScope): Modifier =
+    onFocusChanged { if (it.hasFocus && (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0)) scope.launch { state.animateScrollToItem(0) } }
+
 /** For the screen tests: made-up Home rows (no network), and where focus is. */
 internal object MusicTestHooks {
     var rows: List<com.zapp.tv.data.MusicRow>? = null
+    var artist: MusicArtistPage? = null
+    var similar: List<MusicArtist>? = null
     /** The card with focus, and the page's scroll position. */
     var focused: androidx.compose.ui.layout.LayoutCoordinates? = null
     var focusedRow: Int = -1
@@ -417,8 +540,11 @@ private class RowFocus {
      * when you've moved this row along yourself, the first card in view. The row itself never moves
      * when you come into it.
      */
+    /** Where the row's visible part starts on screen (px), set by the row. */
+    var start = 0f
+
     fun target(): FocusRequester =
-        cards.entries.filter { it.value > -10f }.minByOrNull { it.value }?.key?.orDefault()
+        cards.entries.filter { it.value > start - 10f }.minByOrNull { it.value }?.key?.orDefault()
             ?: FocusRequester.Default
 }
 
@@ -440,7 +566,8 @@ private fun Modifier.inRow(): Modifier {
         .trackedFocusRequester(r)
         .onGloballyPositioned {
             coords = it
-            rf.cards[r] = it.positionInParent().x
+            // On screen, not within the card's own box (every card would read 0 there).
+            rf.cards[r] = it.positionInRoot().x
         }
         .onFocusChanged {
             if (it.hasFocus) {
@@ -714,13 +841,16 @@ private fun TrackListPage(music: MusicPlayer, art: String?, round: Boolean, kick
         delay(120)
         playFocus.tryRequest()
     }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     MinimalScrolling { LazyColumn(
         Modifier.fillMaxSize().wrapFocus(),
+        state = listState,
         verticalArrangement = Arrangement.spacedBy(2.dp),
         contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 24.dp),
     ) {
         item(key = "head") {
-            Box(Modifier.padding(bottom = 18.dp)) {
+            Box(Modifier.padding(bottom = 18.dp).toTopOnFocus(listState, scope)) {
                 PageHeader(
                     art, round, kicker, title, details, about, playFocus,
                     onPlay = if (tracks.isNotEmpty()) ({ music.play(tracks, 0) }) else null,
@@ -739,7 +869,7 @@ private fun TrackListPage(music: MusicPlayer, art: String?, round: Boolean, kick
 private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist, onMenu: (MusicTrack) -> Unit, playFocus: FocusRequester, open: (MusicPage) -> Unit) {
     // Photo, banner and story from TheAudioDB, and artists like them.
     val info by produceState<com.zapp.tv.data.ArtistInfo?>(null, artist.name) { value = vm.musicDiscovery.artistInfo(artist.name) }
-    val similar by produceState(emptyList<MusicArtist>(), artist.name) { value = vm.musicDiscovery.similarArtists(artist.name) }
+    val similar by produceState(emptyList<MusicArtist>(), artist.name) { value = MusicTestHooks.similar ?: vm.musicDiscovery.similarArtists(artist.name) }
     Box(Modifier.fillMaxSize()) {
     info?.banner?.let { banner ->
         // Faded out at every edge, so it melts into the page rather than stopping in a line.
@@ -759,19 +889,22 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                 },
         )
     }
-    Loaded<MusicArtistPage>({ vm.musicAddons.artist(artist) }, artist) { page ->
+    Loaded<MusicArtistPage>({ MusicTestHooks.artist?.let { it.copy(artist = artist) } ?: vm.musicAddons.artist(artist) }, artist) { page ->
         LaunchedEffect(Unit) {
             delay(120)
             playFocus.tryRequest()
         }
         val lib = vm.musicLibrary
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
         MinimalScrolling { LazyColumn(
             Modifier.fillMaxSize().wrapFocus(),
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(2.dp),
-            contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 48.dp),
         ) {
             item(key = "head") {
-                Box(Modifier.padding(bottom = 18.dp)) {
+                Box(Modifier.padding(bottom = 18.dp).toTopOnFocus(listState, scope)) {
                     PageHeader(
                         info?.photo ?: page.artist.artwork, true, "ARTIST", page.artist.name, page.artist.genres.take(3).joinToString("  ·  "), page.bio ?: info?.bio, playFocus,
                         onPlay = if (page.topTracks.isNotEmpty()) ({ music.play(page.topTracks, 0) }) else null,
@@ -792,7 +925,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
             }
             if (page.albums.isNotEmpty()) {
                 item(key = "albums") {
-                    Column(Modifier.padding(top = 18.dp)) {
+                    Column(Modifier.showWholeOnFocus().padding(top = 18.dp)) {
                         MusicLabel("Albums")
                         MusicRow {
                             itemsIndexed(page.albums, key = { i, a -> "$i:${a.id}" }) { _, a -> CoverCard(a.artwork, a.title, a.year.orEmpty()) { open(MusicPage.Album(a)) } }
@@ -802,7 +935,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
             }
             if (similar.isNotEmpty()) {
                 item(key = "similar") {
-                    Column(Modifier.padding(top = 18.dp)) {
+                    Column(Modifier.showWholeOnFocus().padding(top = 18.dp)) {
                         MusicLabel("Artists like ${page.artist.name}")
                         MusicRow {
                             itemsIndexed(similar, key = { i, a -> "$i:${a.id}" }) { _, a -> ArtistCard(a) { open(MusicPage.Artist(a)) } }

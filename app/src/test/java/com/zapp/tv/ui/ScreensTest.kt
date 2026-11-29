@@ -300,6 +300,79 @@ class ScreensTest {
         MusicTestHooks.rows = null
     }
 
+    /** An artist page: down the songs into the albums and similar artists, open one, back up to the top. */
+    @Test fun musicArtistPage() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        val vm = AppViewModel(app)
+        fun tr(n: Int) = com.zapp.tv.data.MusicTrack("s$n", "Song number $n", "Test Artist", "Album", 200, null, null, null, "test")
+        fun al(c: Int) = com.zapp.tv.data.MusicAlbum("al$c", "Album $c", "Test Artist", null, "20$c", null, "test")
+        val me = com.zapp.tv.data.MusicArtist("q:Test Artist", "Test Artist", null, emptyList(), "test")
+        MusicTestHooks.rows = emptyList()
+        MusicTestHooks.artist = com.zapp.tv.data.MusicArtistPage(me, "A made-up artist for the screen tests.", (1..10).map(::tr), (1..9).map(::al))
+        MusicTestHooks.similar = (1..9).map { com.zapp.tv.data.MusicArtist("sim$it", "Similar Artist Number $it", null, emptyList(), "test") }
+        rule.mainClock.autoAdvance = false
+        lateinit var music: MusicPlayer
+        rule.setContent {
+            ZappTheme {
+                val scope = rememberCoroutineScope()
+                music = remember { MusicPlayer(app, scope, app.music) }
+                Box(Modifier.fillMaxSize().background(ZappColors.Bg)) { MusicScreen(vm, music, 0) }
+            }
+        }
+        settle(1200)
+        rule.runOnUiThread { music.openArtist = "Test Artist" }
+        settle(1500)
+        save("artist-01-top")
+        repeat(11) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+        settle(600)
+        save("artist-02-albums")
+        key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        settle(600)
+        save("artist-03-similar")
+        key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        settle(1500)
+        save("artist-04-opened-similar")
+        repeat(4) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+        settle(400)
+        repeat(6) { key(android.view.KeyEvent.KEYCODE_DPAD_UP) }
+        settle(800)
+        save("artist-05-back-to-top")
+        MusicTestHooks.rows = null
+        MusicTestHooks.artist = null
+        MusicTestHooks.similar = null
+    }
+
+    /** Music search: our keyboard, with recent searches, then typing. */
+    @Test fun musicSearch() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        val vm = AppViewModel(app)
+        listOf("Arctic Monkeys", "Taylor Swift", "Fred again..").forEach { vm.musicRecent(it) }
+        MusicTestHooks.rows = emptyList()
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            ZappTheme {
+                val scope = rememberCoroutineScope()
+                val music = remember { MusicPlayer(app, scope, app.music) }
+                Box(Modifier.fillMaxSize().background(ZappColors.Bg)) { MusicScreen(vm, music, 0) }
+            }
+        }
+        settle(1500)
+        key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        settle(800)
+        save("music-search-01")
+        key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        settle(800)
+        save("music-search-02-typed")
+        MusicTestHooks.rows = null
+    }
+
     @Test fun app() {
         assumeTrue(System.getenv("SCREENS") == "1")
         val app = RuntimeEnvironment.getApplication() as ZappApp

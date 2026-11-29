@@ -39,23 +39,22 @@ private val TvEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
  * instead of the list jumping only when focus reaches the edge. Near the ends the list stops and
  * focus moves on by itself, as on Google TV.
  */
-private class PivotSpec(private val pivotPx: Float, private val slackPx: Float = 0f) : BringIntoViewSpec {
+private class PivotSpec(private val pivotPx: Float, private val stillAtTop: (() -> Boolean)?) : BringIntoViewSpec {
     override val scrollAnimationSpec: AnimationSpec<Float>
         get() = if (Motion.held) tween(durationMillis = 130, easing = androidx.compose.animation.core.LinearEasing) else tween(durationMillis = 230, easing = TvEasing)
 
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        // Near the top and fully in view already (the page's first things): leave the page still.
-        if (slackPx > 0f && offset >= 0f && offset <= pivotPx + slackPx && offset + size <= containerSize) return 0f
+        // While the page is at its top, things already well in view (the header, its buttons) leave it still.
+        if (stillAtTop?.invoke() == true && offset >= 0f && offset + size <= containerSize * 0.8f) return 0f
         // Things bigger than the window (or nearly) just line up with the pivot.
         return offset - pivotPx
     }
 }
 
 @Composable
-fun PivotScrolling(pivot: Dp, topSlack: Dp = 0.dp, content: @Composable () -> Unit) {
+fun PivotScrolling(pivot: Dp, stillAtTop: (() -> Boolean)? = null, content: @Composable () -> Unit) {
     val px = with(LocalDensity.current) { pivot.toPx() }
-    val slack = with(LocalDensity.current) { topSlack.toPx() }
-    val spec = remember(px, slack) { PivotSpec(px, slack) }
+    val spec = remember(px) { PivotSpec(px, stillAtTop) }
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
 }
 
