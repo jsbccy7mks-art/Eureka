@@ -25,7 +25,7 @@ data class YtSource(val video: String?, val audio: String?, val hls: Boolean, va
  * do, so trailers play in Zapp's player (sharp, in sync, no YouTube buttons) instead of a web page.
  * YouTube changes this from time to time; when it stops working, the web player is used instead.
  */
-class YouTube(private val http: OkHttpClient) {
+class YouTube(private val http: OkHttpClient, private val context: android.content.Context) {
     private val client = http.newBuilder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).build()
 
     /** What happened last time (for Settings, Updates and about, Test trailers). */
@@ -261,7 +261,7 @@ class YouTube(private val http: OkHttpClient) {
                 androidx.media3.exoplayer.mediacodec.MediaCodecUtil.getDecoderInfos(type, false, false).any { info ->
                     // Software decoders can't keep up with big videos on a TV box.
                     if (height > 720 && !info.hardwareAccelerated) return@any false
-                    info.isFormatSupported(format)
+                    info.isFormatSupported(context, format)
                 }
             }.getOrDefault(type == "video/avc")
         }
