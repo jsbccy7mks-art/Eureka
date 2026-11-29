@@ -399,6 +399,7 @@ class ScreensTest {
         val mvm = MediaViewModel(app)
         fun m(r: Int, c: Int) = com.zapp.tv.addons.MetaPreview("tt$r$c", "movie", "Test Film $r-$c", null, "poster", null, null, "A made-up film for the screen tests.", "2026", "7.$c", listOf("Drama"))
         val focused = androidx.compose.runtime.mutableStateOf<HeroItem?>(null)
+        val firstCard = androidx.compose.ui.focus.FocusRequester()
         rule.mainClock.autoAdvance = false
         rule.setContent {
             ZappTheme {
@@ -411,7 +412,12 @@ class ScreensTest {
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 40.dp),
                                 ) {
                                     items(10) { c ->
-                                        PosterCard(m(r, c), onFocus = { focused.value = HeroItem(m(r, c), "Row $r") }, onClick = {})
+                                        PosterCard(
+                                            m(r, c),
+                                            modifier = if (r == 1 && c == 0) Modifier.trackedFocusRequester(firstCard) else Modifier,
+                                            onFocus = { focused.value = HeroItem(m(r, c), "Row $r") },
+                                            onClick = {},
+                                        )
                                     }
                                 }
                             }
@@ -421,8 +427,8 @@ class ScreensTest {
             }
         }
         settle(1500)
-        key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
-        settle(800)
+        rule.runOnUiThread { firstCard.tryRequest() }
+        settle(1200)
         save("home-header-1-first")
         repeat(3) { key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT) }
         settle(1200)
