@@ -1,0 +1,15 @@
+name: Probe
+on:
+  push:
+    branches: [ probe2 ]
+jobs:
+  v:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -s -o e.aar https://dl.google.com/android/maven2/androidx/media3/media3-exoplayer/1.9.0/media3-exoplayer-1.9.0.aar
+          unzip -q -o e.aar classes.jar
+          javap -p -cp classes.jar androidx.media3.exoplayer.DefaultLoadControl | grep -E "DefaultLoadControl\(|public|protected"
+          echo ---LC; javap -cp classes.jar androidx.media3.exoplayer.LoadControl
+          echo ---SCRUB; javap -cp classes.jar androidx.media3.exoplayer.ExoPlayer | grep -i scrub
+          curl -s https://dl.google.com/android/maven2/androidx/media3/media3-exoplayer/maven-metadata.xml | grep -oE "1\.9\.[0-9]+" | sort -u
