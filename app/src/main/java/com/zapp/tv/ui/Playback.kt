@@ -536,6 +536,9 @@ class Playback(
         player.playWhenReady = true
     }
 
+    /** Subtitles on or off for the film now starting only (null: as in Settings). */
+    var subtitlesOverride: Boolean? = null
+
     /** Audio language and subtitle defaults from Settings; clears any per-stream choices. */
     fun applyPreferences(vod: Boolean = false) {
         val b = player.trackSelectionParameters.buildUpon()
@@ -543,7 +546,7 @@ class Playback(
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setPreferredAudioLanguage(settings.audioLanguage.ifEmpty { null })
         // Films and series have their own on/off, separate from live TV.
-        if (if (vod) settings.vodSubtitlesOn else settings.subtitlesOn) {
+        if (if (vod) subtitlesOverride ?: settings.vodSubtitlesOn else settings.subtitlesOn) {
             b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .setPreferredTextLanguage(settings.subtitleLanguage.ifEmpty { Locale.getDefault().language })
                 .setSelectUndeterminedTextLanguage(true)

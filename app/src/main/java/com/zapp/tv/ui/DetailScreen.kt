@@ -55,6 +55,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,6 +81,10 @@ data class PlayRequest(
     val resumePercent: Double? = null,
     /** Sources that already failed for this title, skipped by autoplay. */
     val failed: Set<String> = emptySet(),
+    /** Start with the source used last time for this title (hold OK on Play), whatever Settings says. */
+    val useLast: Boolean = false,
+    /** Subtitles on or off for this time only (null: as in Settings). */
+    val subtitles: Boolean? = null,
 ) {
     val videoId: String get() = video?.id ?: meta.id
     val episodeLabel: String? get() = video?.let { episodeLabel(it) }
@@ -204,12 +210,17 @@ fun DetailScreen(
         mvm.prepareLink(request.type, target, request.id, detail?.preview?.name ?: request.preview?.name.orEmpty())
     }
 
-    fun playEpisode(v: Video) {
+    fun episodeRequest(v: Video): PlayRequest? {
         val p = progress.firstOrNull { it.videoId == v.id }
         val resume = if (p != null && !p.watched) p.position else 0L
-        val m = meta ?: return
-        onPlay(PlayRequest(m, v, videos, resume, mvm.settings.autoPlayFirst, resumePercent = p?.takeIf { !it.watched }?.percent))
+        val m = meta ?: return null
+        return PlayRequest(m, v, videos, resume, mvm.settings.autoPlayFirst, resumePercent = p?.takeIf { !it.watched }?.percent)
     }
+    fun playEpisode(v: Video) {
+        episodeRequest(v)?.let(onPlay)
+    }
+    // Hold OK on Play: sources, start over, watched, trailer, My List…
+    var playMenu by remember(request.id) { mutableStateOf(false) }
 
     Box(
         Modifier
@@ -305,12 +316,13 @@ fun DetailScreen(
                 else -> "Play ${shortLabel(v)}"
             }
         } else if (movieProgress != null) "Resume" else "Play"
+        fun mainRequest(): PlayRequest? = if (isSeries) {
+            nextUp.first?.let { episodeRequest(it) }
+        } else {
+            PlayRequest(meta, null, emptyList(), movieProgress?.position ?: 0L, mvm.settings.autoPlayFirst, resumePercent = movieProgress?.percent)
+        }
         fun playMain() {
-            if (isSeries) {
-                nextUp.first?.let { playEpisode(it) }
-            } else {
-                onPlay(PlayRequest(meta, null, emptyList(), movieProgress?.position ?: 0L, mvm.settings.autoPlayFirst, resumePercent = movieProgress?.percent))
-            }
+            mainRequest()?.let(onPlay)
         }
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -318,6 +330,7 @@ fun DetailScreen(
             val scroll = remember(request.id) { androidx.compose.foundation.ScrollState(0) }
             val scope = rememberCoroutineScope()
             val px = with(androidx.compose.ui.platform.LocalDensity.current) { screenHeight.toPx() }.toInt()
+            val headerPx = with(androidx.compose.ui.platform.LocalDensity.current) { 92.dp.toPx() }
             fun goTo(sec: Int) {
                 section = sec
                 scope.launch {
@@ -461,7 +474,7 @@ fun DetailScreen(
                             Spacer(Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.onFocusChanged { playFocused = it.hasFocus }) {
-                                    PlayButton(playLabel, if (isSeries) progress.firstOrNull { it.videoId == nextUp.first?.id && !it.watched && it.position > 30_000 } else movieProgress, playFocus) { playMain() }
+                                    PlayButton(playLabel, if (isSeries) progress.firstOrNull { it.videoId == nextUp.first?.id && !it.watched && it.position > 30_000 } else movieProgress, playFocus, onLongClick = { playMenu = true }) { playMain() }
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 if (detail?.trailerYoutube != null) {
@@ -693,7 +706,16 @@ fun DetailScreen(
                         meta = meta,
                         tmdb = tmdb,
                         onOpen = onOpenTitle,
-                        modifier = Modifier.onFocusChanged { if (it.hasFocus && section != 3) goTo(3) },
+                        // Each row brings itself into view just under the slim header.
+                        onRowFocus = { rowTop ->
+                            section = 3
+                            scope.launch {
+                                scroll.animateScrollTo(
+                                    (scroll.value + rowTop - headerPx).toInt().coerceIn(0, scroll.maxValue),
+                                    androidx.compose.animation.core.tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                )
+                            }
+                        },
                     )
                 }
             }
@@ -735,11 +757,26 @@ fun DetailScreen(
                 episode = v,
                 videos = videos,
                 progress = progress,
-                onPlayFromStart = {
-                    onPlay(PlayRequest(meta, v, videos, 0, mvm.settings.autoPlayFirst))
-                },
+                onPlay = { change -> episodeRequest(v)?.let { onPlay(change(it)) } },
                 onReveal = if (shielded(v)) ({ revealed = revealed + v.id }) else null,
                 onClose = { episodeMenu = null },
+            )
+        }
+        if (playMenu) {
+            val base = if (isSeries) nextUp.first?.let { episodeRequest(it) } else PlayRequest(meta, null, emptyList(), movieProgress?.position ?: 0L, mvm.settings.autoPlayFirst, resumePercent = movieProgress?.percent)
+            val inContinue = mvm.continueWatching.collectAsState().value.any { it.metaId == meta.id }
+            PlayMenu(
+                mvm = mvm,
+                meta = meta,
+                episode = if (isSeries) nextUp.first else null,
+                base = base,
+                progress = progress,
+                inLibrary = inLibrary,
+                inContinue = inContinue,
+                hasTrailer = detail?.trailerYoutube != null,
+                onPlay = { change -> base?.let { onPlay(change(it)) } },
+                onTrailer = { trailerOpen = true },
+                onClose = { playMenu = false },
             )
         }
 
@@ -761,7 +798,8 @@ private fun EpisodeMenu(
     episode: Video,
     videos: List<Video>,
     progress: List<WatchProgress>,
-    onPlayFromStart: () -> Unit,
+    /** Plays this episode, with the given change to how (sources, from the start, subtitles). */
+    onPlay: ((PlayRequest) -> PlayRequest) -> Unit,
     onReveal: (() -> Unit)? = null,
     onClose: () -> Unit,
 ) {
@@ -798,7 +836,8 @@ private fun EpisodeMenu(
                 Text("${meta.name}  ·  ${shortLabel(episode)}", color = ZappColors.Faint, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(8.dp))
-            MenuItem(if (watched) "○" else "◉", if (watched) "Mark as unwatched" else "Mark as watched", first) {
+            PlayChoices(mvm, meta, first, resumable = p != null && !p.watched && p.position > 30_000, onPlay = onPlay, onClose = onClose)
+            MenuItem(if (watched) "○" else "◉", if (watched) "Mark as unwatched" else "Mark as watched", null) {
                 mvm.setEpisodesWatched(meta, listOf(episode), !watched)
                 onClose()
             }
@@ -838,10 +877,120 @@ private fun EpisodeMenu(
                     onClose()
                 }
             }
-            if (p != null && !p.watched && p.position > 30_000) {
-                MenuItem("↺", "Play from the start", null) {
+        }
+    }
+}
+
+/**
+ * The ways to play, at the top of the hold-OK menus: the source used last time, choosing a source
+ * yourself, from the beginning, and subtitles the other way round from Settings for this time.
+ */
+@Composable
+private fun PlayChoices(
+    mvm: MediaViewModel,
+    meta: MetaPreview,
+    first: FocusRequester,
+    resumable: Boolean,
+    onPlay: ((PlayRequest) -> PlayRequest) -> Unit,
+    onClose: () -> Unit,
+) {
+    fun go(change: (PlayRequest) -> PlayRequest) {
+        onClose()
+        onPlay(change)
+    }
+    val last = remember(meta.id) { mvm.lastSource(meta.id) }
+    var firstUsed = false
+    fun req(): FocusRequester? = if (firstUsed) null else first.also { firstUsed = true }
+    if (last != null && last.addon.isNotBlank()) {
+        val q = when {
+            last.quality >= 2160 -> "4K"
+            last.quality > 0 -> "${last.quality}p"
+            else -> null
+        }
+        MenuItem("★", "Same source as last time", req(), trailing = listOfNotNull(last.addon, q).joinToString(" · ")) {
+            go { it.copy(useLast = true, autoPlay = true, preferBingeGroup = last.binge) }
+        }
+    }
+    MenuItem("☰", "Choose a source", req()) { go { it.copy(autoPlay = false) } }
+    if (resumable) {
+        MenuItem("↺", "Play from the beginning", null) { go { it.copy(resumeMs = 0, resumePercent = null) } }
+    }
+    val subsOn = mvm.settings.vodSubtitlesOn
+    MenuItem("▭", if (subsOn) "Play with subtitles off" else "Play with subtitles on", null) { go { it.copy(subtitles = !subsOn) } }
+}
+
+/** Hold OK on Play: the ways to play, then watched, trailer, My List and Continue watching. */
+@Composable
+private fun PlayMenu(
+    mvm: MediaViewModel,
+    meta: MetaPreview,
+    /** For a series, the episode Play would start. */
+    episode: Video?,
+    base: PlayRequest?,
+    progress: List<WatchProgress>,
+    inLibrary: Boolean,
+    inContinue: Boolean,
+    hasTrailer: Boolean,
+    onPlay: ((PlayRequest) -> PlayRequest) -> Unit,
+    onTrailer: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(60)
+        first.tryRequest()
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        DialogBlurBehind()
+        Column(
+            Modifier.wrapFocus()
+                .width(440.dp)
+                .clip(Shapes.Panel)
+                .background(ZappColors.Panel)
+                .padding(horizontal = 14.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 10.dp)) {
+                Text(meta.name, fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                episode?.let {
+                    Spacer(Modifier.height(3.dp))
+                    Text(episodeLabel(it), color = ZappColors.Faint, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            var focusSet = false
+            if (base != null) {
+                PlayChoices(mvm, meta, first, resumable = base.resumeMs > 0 || (base.resumePercent ?: 0.0) > 1, onPlay = onPlay, onClose = onClose)
+                focusSet = true
+            }
+            // Watched: the film, or the episode Play would start.
+            if (episode != null) {
+                val w = progress.any { it.videoId == episode.id && it.watched }
+                MenuItem(if (w) "○" else "◉", if (w) "Mark ${shortLabel(episode)} as unwatched" else "Mark ${shortLabel(episode)} as watched", if (focusSet) null else first) {
+                    mvm.setEpisodesWatched(meta, listOf(episode), !w)
                     onClose()
-                    onPlayFromStart()
+                }
+            } else {
+                val w = meta.id in WatchedMarks.ids
+                MenuItem(if (w) "○" else "◉", if (w) "Mark as unwatched" else "Mark as watched", if (focusSet) null else first) {
+                    mvm.setWatched(meta, !w)
+                    onClose()
+                }
+            }
+            if (hasTrailer) {
+                MenuItem("▶", "Watch the trailer", null) {
+                    onClose()
+                    onTrailer()
+                }
+            }
+            MenuItem(if (inLibrary) "✓" else "+", if (inLibrary) "Remove from My List" else "Add to My List", null) {
+                mvm.toggleLibrary(meta, inLibrary)
+                onClose()
+            }
+            if (inContinue) {
+                MenuItem("✕", "Remove from Continue watching", null) {
+                    mvm.hideFromContinue(meta.id)
+                    onClose()
                 }
             }
         }
@@ -1091,8 +1240,18 @@ private fun MoreSection(
     meta: MetaPreview,
     tmdb: com.zapp.tv.data.TmdbDetails?,
     onOpen: (MetaPreview) -> Unit,
+    /** A row got focus: where its top is on screen now (px). */
+    onRowFocus: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Tells the page where a row is when it's moved into, so the page can bring it into view.
+    @Composable
+    fun Modifier.reveal(): Modifier {
+        var coords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+        return this
+            .onGloballyPositioned { coords = it }
+            .onFocusChanged { f -> if (f.hasFocus) coords?.takeIf { it.isAttached }?.let { onRowFocus(it.positionInRoot().y) } }
+    }
     val similar by produceState(emptyList<MetaPreview>(), meta.id) {
         val genres = meta.genres.map { it.lowercase() }.toSet()
         val found = LinkedHashMap<String, MetaPreview>()
@@ -1127,13 +1286,13 @@ private fun MoreSection(
         var menuFor by remember { mutableStateOf<MetaPreview?>(null) }
         menuFor?.let { mm -> TitleMenu(mvm, mm) { menuFor = null } }
         if (lead != null && leadWork.isNotEmpty()) {
-            TmdbRow("More with ${lead.name}", leadWork) { openTmdb(it) }
+            Box(Modifier.reveal()) { TmdbRow("More with ${lead.name}", leadWork) { openTmdb(it) } }
         }
         if (tmdb?.recommendations?.isNotEmpty() == true) {
-            TmdbRow("People also watched", tmdb.recommendations) { openTmdb(it) }
+            Box(Modifier.reveal()) { TmdbRow("People also watched", tmdb.recommendations) { openTmdb(it) } }
         }
         if (similar.isNotEmpty()) {
-            Column {
+            Column(Modifier.reveal()) {
                 Text("More like this", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, bottom = 10.dp))
                 val memory = rememberFocusMemory()
                 PivotScrolling(56.dp) {
@@ -1159,7 +1318,7 @@ private fun MoreSection(
         }
         if (similar.isEmpty() && leadWork.isEmpty() && tmdb?.recommendations.isNullOrEmpty()) {
             // Something to land on, so the page above can still be reached.
-            Box(Modifier.padding(start = 56.dp)) { ZButton("Back to top", {}, style = ButtonStyle.Quiet) }
+            Box(Modifier.reveal().padding(start = 56.dp)) { ZButton("Back to top", {}, style = ButtonStyle.Quiet) }
         }
     }
 }
@@ -1228,9 +1387,10 @@ private fun CreditLine(label: String, value: String?) {
 
 /** The main action: a play triangle, the label, and how far you got when resuming. */
 @Composable
-private fun PlayButton(label: String, progress: WatchProgress?, requester: FocusRequester, onClick: () -> Unit) {
+private fun PlayButton(label: String, progress: WatchProgress?, requester: FocusRequester, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     FocusSurface(
         onClick = onClick,
+        onLongClick = onLongClick,
         focusRequester = requester,
         shape = RoundedCornerShape(50),
         focusScale = 1.03f,

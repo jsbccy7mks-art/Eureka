@@ -130,7 +130,7 @@ fun SourcesOverlay(
         if (!autoPlay) return@LaunchedEffect
         // Same source as last time first (when resuming, or the next episode of the same release),
         // then the same "binge group" (a series' release), then the same add-on at the same quality.
-        val last = if (mvm.settings.sameSource) mvm.lastSource(request.meta.id) else null
+        val last = if (mvm.settings.sameSource || request.useLast) mvm.lastSource(request.meta.id) else null
         val exact = last?.takeIf { it.videoId == request.videoId && it.key != null }?.let { l -> all.firstOrNull { canPlay(it) && (it.url ?: it.infoHash) == l.key } }
         val group = (request.preferBingeGroup ?: last?.binge)?.let { g -> all.firstOrNull { canPlay(it) && it.bingeGroup == g } }
         val preferred = exact ?: group

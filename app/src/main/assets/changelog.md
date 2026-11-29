@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.77.0
+
+**New**
+- Hold OK on Play on a details page for more ways to play: the same source as last time, choose a
+  source yourself, play from the beginning, or play with subtitles on or off this time only. The
+  menu can also mark it watched, play the trailer, add it to or remove it from My List, and take it
+  out of Continue watching.
+- Hold OK on an episode for the same ways to play it (same source, choose a source, from the
+  beginning, subtitles), as well as the watched options it already had.
+- Back from a title you opened from More like this or People also watched goes back to the title
+  you came from.
+
+**Fixed**
+- Moving down into More with…, People also watched and More like this lands on the row you can
+  see, and each row scrolls into view as you move to it, instead of a hidden row under the header.
+- Opening a title from those rows gives it a fresh page with Play chosen, instead of a page that
+  wouldn't scroll and where OK opened a different film.
+
 ## 0.76.0
 
 **New**

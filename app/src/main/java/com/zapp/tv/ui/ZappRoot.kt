@@ -116,6 +116,9 @@ fun ZappRoot(vm: AppViewModel) {
 
     // Films and series: detail page, then source list, then player.
     var detail by remember { mutableStateOf<DetailRequest?>(null) }
+    // Titles opened from a details page (More like this…), so Back returns to the one before.
+    val detailBack = remember { androidx.compose.runtime.mutableStateListOf<DetailRequest>() }
+    LaunchedEffect(detail == null) { if (detail == null) detailBack.clear() }
     // A franchise showcase (Library, Collections), under any details page opened from it.
     var collectionOpen by remember { mutableStateOf<Long?>(null) }
     var collectionTick by remember { mutableIntStateOf(0) }
@@ -314,6 +317,7 @@ fun ZappRoot(vm: AppViewModel) {
                 mvm.showStarting(null)
             }
             val subs = subsJob.await()
+            playback.subtitlesOverride = req.subtitles
             playback.playMedia(info.copy(subtitles = subs), req.resumeMs, req.resumePercent)
             playRequest = req.copy(preferBingeGroup = stream.bingeGroup, autoPlay = false)
             vodOpen = true
@@ -756,13 +760,16 @@ fun ZappRoot(vm: AppViewModel) {
             enter = fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(320), initialScale = 0.97f),
             exit = fadeOut(tween(180)) + androidx.compose.animation.scaleOut(tween(180), targetScale = 0.985f),
         ) {
-            shownDetail?.let { d ->
+            shownDetail?.let { d -> androidx.compose.runtime.key(d.type, d.id) {
                 DetailScreen(
                     mvm = mvm,
                     request = d,
                     focusTick = detailTick,
                     onPlay = { playRequest = it },
-                    onOpenTitle = { m -> detail = DetailRequest(m.type, m.id, m) },
+                    onOpenTitle = { m ->
+                        detail?.let { cur -> if (cur.id != m.id) detailBack.add(cur) }
+                        detail = DetailRequest(m.type, m.id, m)
+                    },
                     onSearchPerson = { name ->
                         detail = null
                         collectionOpen = null
@@ -770,12 +777,16 @@ fun ZappRoot(vm: AppViewModel) {
                         open(Dest.Search)
                     },
                     onClose = {
-                        lockRail()
-                        detail = null
-                        requestContentFocus()
+                        if (detailBack.isNotEmpty()) {
+                            detail = detailBack.removeAt(detailBack.lastIndex)
+                        } else {
+                            lockRail()
+                            detail = null
+                            requestContentFocus()
+                        }
                     },
                 )
-            }
+            } }
         }
 
         }
