@@ -516,6 +516,26 @@ private fun MusicKeys(query: String, onQuery: (String) -> Unit, firstKey: FocusR
     }
 }
 
+/** A row on a page: moving into it shows all of it (names under the covers too), not just the card. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.showWholeOnFocus(): Modifier {
+    val r = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    return this
+        .then(Modifier.bringIntoViewRequester(r))
+        .onFocusChanged {
+            if (it.hasFocus) scope.launch {
+                androidx.compose.runtime.withFrameNanos { }
+                r.bringIntoView()
+            }
+        }
+}
+
+/** A page's header: coming up to it shows the whole page top, not just its buttons. */
+private fun Modifier.toTopOnFocus(state: androidx.compose.foundation.lazy.LazyListState, scope: kotlinx.coroutines.CoroutineScope): Modifier =
+    onFocusChanged { if (it.hasFocus && (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0)) scope.launch { state.animateScrollToItem(0) } }
+
 /** For the screen tests: made-up Home rows (no network), and where focus is. */
 internal object MusicTestHooks {
     var rows: List<com.zapp.tv.data.MusicRow>? = null
