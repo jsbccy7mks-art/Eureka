@@ -26,6 +26,10 @@
   Home rows no longer vanish and come back while you're on them, and the hidden bar at the bottom
   no longer catches the remote when you scroll down. If focus is ever lost on an album or artist
   page, it comes back to the page's Play button.
+- Moving into a row of covers lands on the first one in view (or the one you were on), not a
+  random one.
+- Artist pages: the banner fades out at every edge, and the artist's photo is no longer cut off
+  at the top.
 
 ## 0.75.0
 
