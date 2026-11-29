@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.83.0
+
+**Faster**
+- The player is on the newest Media3 (1.11), the same version Haven uses.
+- Sound the TV can't play itself (DTS, Dolby TrueHD and the like) is handled by Axon's own build
+  of Media3's FFmpeg audio decoder, made for this exact player version from the official source,
+  instead of a third-party copy that lagged behind.
+
 ## 0.82.0
 
 **Faster**
