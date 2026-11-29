@@ -374,14 +374,46 @@ private fun ArtistMenu(a: MusicArtist, onOpen: () -> Unit, onRadio: () -> Unit, 
 /** A row of cards: the focus ring is never cut at the edges, and the row glides without a bounce. */
 @Composable
 private fun MusicRow(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    val rowFocus = remember { RowFocus() }
     RowScrolling(40.dp, middle = 0f) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalRowFocus provides rowFocus) {
         LazyRow(
-            Modifier.extendLeft(40.dp),
+            Modifier.extendLeft(40.dp).focusProperties { enter = { rowFocus.target() } },
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 8.dp, bottom = 8.dp),
             content = content,
         )
+        }
     }
+}
+
+/** The cards on screen in one row, and the one you were last on, for coming back into the row. */
+private class RowFocus {
+    val cards = HashMap<FocusRequester, Float>()
+    var last: FocusRequester? = null
+    fun target(): FocusRequester =
+        last?.takeIf { it in cards }?.orDefault()
+            ?: cards.entries.filter { it.value > -10f }.minByOrNull { it.value }?.key?.orDefault()
+            ?: FocusRequester.Default
+}
+
+private val LocalRowFocus = androidx.compose.runtime.staticCompositionLocalOf<RowFocus?> { null }
+
+/** Put on a card in a row: notes where it is and when it has focus. */
+@Composable
+private fun Modifier.inRow(): Modifier {
+    val rf = LocalRowFocus.current ?: return this
+    val r = remember { FocusRequester() }
+    androidx.compose.runtime.DisposableEffect(r) {
+        onDispose {
+            rf.cards.remove(r)
+            if (rf.last === r) rf.last = null
+        }
+    }
+    return this
+        .trackedFocusRequester(r)
+        .onGloballyPositioned { rf.cards[r] = it.positionInParent().x }
+        .onFocusChanged { if (it.hasFocus) rf.last = r }
 }
 
 /** Hold OK on a song: play it next, add it to the queue, or go to its artist or album. */
@@ -459,8 +491,8 @@ private fun MixCard(p: MusicPlaylist, onClick: () -> Unit) {
     Column(Modifier.width(184.dp)) {
         FocusSurface(
             onClick = onClick,
-            modifier = Modifier.size(184.dp),
             onFocusChange = { if (it) setFocus(p.artwork) },
+            modifier = Modifier.inRow().size(184.dp),
             shape = RoundedCornerShape(14.dp),
             focusScale = 1f,
             restColor = c.copy(alpha = 0.35f),
@@ -522,7 +554,7 @@ private fun CoverCard(art: String?, title: String, sub: String, onLongClick: (()
             onClick = onClick,
             onLongClick = onLongClick,
             onFocusChange = { if (it) setFocus(art) },
-            modifier = Modifier.size(176.dp),
+            modifier = Modifier.inRow().size(176.dp),
             shape = RoundedCornerShape(10.dp),
             focusScale = 1f,
             restColor = ZappColors.Glass,
@@ -545,7 +577,7 @@ private fun ArtistCard(a: MusicArtist, onLongClick: (() -> Unit)? = null, onClic
             onClick = onClick,
             onLongClick = onLongClick,
             onFocusChange = { if (it) setFocus(a.artwork) },
-            modifier = Modifier.size(132.dp),
+            modifier = Modifier.inRow().size(132.dp),
             shape = CircleShape,
             focusScale = 1f,
             restColor = ZappColors.Glass,
@@ -648,7 +680,7 @@ private fun TrackListPage(music: MusicPlayer, art: String?, round: Boolean, kick
         delay(120)
         playFocus.tryRequest()
     }
-    LazyColumn(
+    MinimalScrolling { LazyColumn(
         Modifier.fillMaxSize().wrapFocus(),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 24.dp),
@@ -666,7 +698,7 @@ private fun TrackListPage(music: MusicPlayer, art: String?, round: Boolean, kick
         itemsIndexed(tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
             TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.playOrOpen(tracks, i) }
         }
-    }
+    } }
 }
 
 @Composable
@@ -676,8 +708,22 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
     val similar by produceState(emptyList<MusicArtist>(), artist.name) { value = vm.musicDiscovery.similarArtists(artist.name) }
     Box(Modifier.fillMaxSize()) {
     info?.banner?.let { banner ->
-        AsyncImage(model = banner, contentDescription = null, contentScale = ContentScale.Crop, alpha = 0.35f, modifier = Modifier.fillMaxWidth().height(380.dp))
-        Box(Modifier.fillMaxWidth().height(380.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, ZappColors.Bg))))
+        // Faded out at every edge, so it melts into the page rather than stopping in a line.
+        AsyncImage(
+            model = banner,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alpha = 0.4f,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(400.dp)
+                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Color.Transparent, 0.18f to Color.Black, 0.82f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Black, 0.45f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                },
+        )
     }
     Loaded<MusicArtistPage>({ vm.musicAddons.artist(artist) }, artist) { page ->
         LaunchedEffect(Unit) {
@@ -685,7 +731,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
             playFocus.tryRequest()
         }
         val lib = vm.musicLibrary
-        LazyColumn(
+        MinimalScrolling { LazyColumn(
             Modifier.fillMaxSize().wrapFocus(),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 24.dp),
@@ -730,7 +776,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                     }
                 }
             }
-        }
+        } }
     }
     }
 }
