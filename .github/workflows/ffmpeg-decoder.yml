@@ -6,6 +6,8 @@ on:
   push:
     branches: [ ffmpeg-decoder ]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -46,7 +48,17 @@ jobs:
           find . -name "*decoder-ffmpeg*release*.aar" -exec ls -la {} \;
           mkdir -p ../out && cp $(find . -name "*decoder-ffmpeg*release*.aar" | head -1) ../out/media3-decoder-ffmpeg-$MEDIA3.aar
           unzip -l ../out/*.aar | grep -E "\.so|classes.jar"
-      - uses: actions/upload-artifact@v4
+      # Into the app's libs on dev, so every app build uses it without building FFmpeg again.
+      - uses: actions/checkout@v4
         with:
-          name: ffmpeg-decoder
-          path: out/*.aar
+          ref: dev
+          path: app-repo
+      - name: Commit to dev
+        run: |
+          cd app-repo
+          mkdir -p app/libs
+          rm -f app/libs/media3-decoder-ffmpeg-*.aar
+          cp ../out/*.aar app/libs/
+          git add app/libs
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "FFmpeg audio decoder built for Media3 $MEDIA3" || exit 0
+          git push -q origin dev
