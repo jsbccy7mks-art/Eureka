@@ -559,7 +559,7 @@ private fun NowPlayingBar(music: MusicPlayer) {
                     music.preparing ?: music.error ?: listOfNotNull(
                         t.artist.takeIf { it.isNotBlank() },
                         timeText.takeIf { it.isNotBlank() },
-                        music.stream?.let { st -> listOfNotNull(st.via, st.quality).joinToString(" · ") },
+                        music.stream?.let { st -> listOfNotNull(st.via, st.quality, st.note?.let { "($it)" }).joinToString(" · ") },
                     ).joinToString("  ·  "),
                     color = if (music.error != null && music.preparing == null) ZappColors.Error else if (focused) ZappColors.OnFocusDim else ZappColors.Dim,
                     fontSize = TextSize.Small,

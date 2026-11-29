@@ -235,7 +235,7 @@ fun NowPlayingScreen(music: MusicPlayer, lyricsOf: suspend (com.zapp.tv.data.Mus
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         st.quality?.let { QualityTag(it) }
-                        Text(st.via, fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.5f))
+                        Text(st.via + (st.note?.let { "  ($it)" } ?: ""), fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.5f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Spacer(Modifier.height(if (music.showLyrics) 14.dp else 26.dp))

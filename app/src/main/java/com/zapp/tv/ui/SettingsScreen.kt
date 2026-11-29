@@ -846,6 +846,19 @@ private fun AddonsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: () -> Uni
         val musicAddons = vm.musicTick.let { vm.musicAddons.installed() }
         if (musicAddons.isNotEmpty()) {
             item(key = "musicHead") { SettingsCaption("Music add-ons") }
+            items(musicAddons, key = { "musictest:" + it.id }) { m ->
+                var result by remember { mutableStateOf<String?>(null) }
+                val testScope = androidx.compose.runtime.rememberCoroutineScope()
+                SettingRow(
+                    title = "Test ${m.name}",
+                    body = result ?: "Tries it with a well-known song and shows what came back (answer codes and field names only).",
+                    value = SettingValue.Choice(if (result == "Testing…") "…" else "Test"),
+                    onClick = {
+                        result = "Testing…"
+                        testScope.launch { result = runCatching { vm.musicAddons.test(m) }.getOrElse { it.message ?: "Test failed." } }
+                    },
+                )
+            }
             items(musicAddons, key = { "music:" + it.id }) { m ->
                 var confirm by remember { mutableStateOf(false) }
                 SettingRow(

@@ -246,6 +246,8 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
      */
     suspend fun stream(t0: MusicTrack, ownOnly: Boolean = false, onNotice: (String) -> Unit = {}): MusicStream = withContext(Dispatchers.IO) {
         if (!ownOnly) cached(t0)?.let { return@withContext it }
+        // Why a playing add-on (like Cloud) wasn't used, shown beside the backup's name.
+        var skipped: String? = null
         // A song from a chart or a list (not from an add-on yet): a playing add-on (like Cloud) may
         // take it as it is; otherwise it's found by searching your add-ons.
         val t = if (t0.addonId == MusicDiscovery.UNMATCHED) {
@@ -254,11 +256,15 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
                     try {
                         val id = resolve(p, t0) ?: continue
                         val st = streamFrom(p, id, null, onNotice)
-                        if (st.encrypted && st.licenseUrl == null) continue
+                        if (st.encrypted && st.licenseUrl == null) {
+                            skipped = "${p.name}: encrypted"
+                            continue
+                        }
                         remember(t0, st)
                         return@withContext st
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
+                        skipped = "${p.name}: ${e.message}"
                     }
                 }
             }
@@ -274,18 +280,22 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
                     val id = resolve(p, t) ?: continue
                     val st = streamFrom(p, id, null, onNotice)
                     // Encrypted audio we can't unlock: leave it to the backup.
-                    if (st.encrypted && st.licenseUrl == null) continue
+                    if (st.encrypted && st.licenseUrl == null) {
+                        skipped = "${p.name}: encrypted"
+                        continue
+                    }
                     remember(t, st)
                     return@withContext st
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     problem = e
+                    skipped = "${p.name}: ${e.message}"
                 }
             }
         }
         val own = installed().firstOrNull { it.id == t.addonId }
         if (own == null || "stream" !in own.resources) throw (problem ?: MusicException("No music add-on could play this song."))
-        val st = streamFrom(own, t.id, t.streamUrl, onNotice)
+        val st = streamFrom(own, t.id, t.streamUrl, onNotice).copy(note = skipped)
         remember(t, st)
         if (t !== t0) remember(t0, st)
         st
@@ -339,9 +349,61 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
             put("title", t.title)
             if (t.artist.isNotBlank()) put("artist", t.artist)
         }
-        val o = getJson(p, listOf("resolve"), q) ?: return null
+        val u = url(p, listOf("resolve"), q) ?: return null
+        val (code, body) = runCatching {
+            http.newCall(Request.Builder().url(u).header("Accept", "application/json").build()).execute().use { r -> r.code to r.body?.string().orEmpty() }
+        }.getOrElse { throw MusicException("couldn't reach it") }
+        if (code == 401 || code == 403) throw MusicException("turned Axon away ($code)")
+        if (code == 404) throw MusicException("doesn't have it")
+        if (code !in 200..299) throw MusicException("error $code")
+        val o = runCatching { JSONObject(body) }.getOrNull() ?: throw MusicException("unreadable answer")
         val item = if (o.has("item")) (if (o.isNull("item")) null else o.optJSONObject("item")) else o
-        return item?.s("id")
+        return item?.let { it.s("id") ?: it.optJSONObject("track")?.s("id") } ?: throw MusicException("doesn't have it")
+    }
+
+    /**
+     * Tries an add-on with a well-known song and describes what came back: answer codes and the
+     * names of the fields (never addresses or tokens), so a problem can be seen and fixed.
+     */
+    suspend fun test(a: MusicAddon): String = withContext(Dispatchers.IO) {
+        val song = MusicTrack("q:Blinding Lights|The Weeknd", "Blinding Lights", "The Weeknd", "After Hours", 200, null, "USUG11904206", null, MusicDiscovery.UNMATCHED)
+        fun call(path: List<String>, q: Map<String, String> = emptyMap()): Pair<Int, JSONObject?> {
+            val u = url(a, path, q) ?: return -1 to null
+            return runCatching {
+                http.newCall(Request.Builder().url(u).header("Accept", "application/json").build()).execute().use { r ->
+                    r.code to runCatching { JSONObject(r.body?.string().orEmpty()) }.getOrNull()
+                }
+            }.getOrElse { -1 to null }
+        }
+        fun keys(o: JSONObject?) = o?.keys()?.asSequence()?.toList()?.joinToString(", ").orEmpty()
+        val out = StringBuilder()
+        var id: String? = null
+        if ("resolve" in a.resources) {
+            val (c, o) = call(listOf("resolve"), mapOf("isrc" to song.isrc!!, "title" to song.title, "artist" to song.artist))
+            val item = if (o?.has("item") == true) o.optJSONObject("item") else o
+            id = item?.s("id")
+            out.append("Resolve: ${if (c < 0) "no answer" else "code $c"}; fields: ${keys(o)}")
+            if (item != null && item !== o) out.append("; item: ${keys(item)}")
+            out.append(if (id != null) "; found it." else "; didn't find it.")
+        } else if ("search" in a.resources) {
+            val (c, o) = call(listOf("search"), mapOf("q" to "The Weeknd Blinding Lights"))
+            val first = o?.optJSONArray("tracks")?.optJSONObject(0)
+            id = first?.s("id")
+            out.append("Search: code $c; songs: ${o?.optJSONArray("tracks")?.length() ?: 0}")
+            if (first != null) out.append("; song fields: ${keys(first)}")
+        }
+        if (id != null && "stream" in a.resources) {
+            val (c, o) = call(listOf("stream", id))
+            out.append("\nStream: code $c; fields: ${keys(o)}")
+            o?.let {
+                if (it.has("encrypted")) out.append("; encrypted: ${it.optBoolean("encrypted")}")
+                it.s("manifest")?.let { m -> out.append("; manifest: $m") }
+                it.s("codec")?.let { m -> out.append("; codec: $m") }
+                it.optJSONObject("drm")?.let { d -> out.append("; drm fields: ${keys(d)}") }
+                it.optJSONObject("video")?.let { v -> out.append("; video fields: ${keys(v)}") }
+            }
+        }
+        out.toString().ifBlank { "This add-on can't be tested." }
     }
 
     private suspend fun streamFrom(a: MusicAddon, id: String, fallbackUrl: String?, onNotice: (String) -> Unit): MusicStream {
@@ -411,6 +473,8 @@ data class MusicVideo(val url: String, val muxed: Boolean, val independent: Bool
 /** A song's audio, ready to play. */
 data class MusicStream(
     val url: String,
+    /** Why a preferred add-on wasn't used for this song ("Cloud: encrypted"), when the backup played it. */
+    val note: String? = null,
     /** Its music video, if the add-on has one (played silently behind Now Playing). */
     val video: MusicVideo? = null,
     /** "hls" or "dash" for streamed formats; null for a plain file. */

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.73.2
+
+**New**
+- Music: when a song plays from the backup add-on, the bar and Now Playing say why the first
+  choice wasn't used, e.g. "Nebula (Cloud: encrypted)" or "(Cloud: doesn't have it)".
+- Settings, Add-ons: "Test" for each music add-on. It tries a well-known song and shows what came
+  back (answer codes and field names only, never links or tokens), to find out why one isn't used.
+
 ## 0.73.1
 
 **New**
