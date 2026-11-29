@@ -95,11 +95,14 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     // Player
-    implementation("androidx.media3:media3-exoplayer:1.9.0")
-    implementation("androidx.media3:media3-exoplayer-hls:1.9.0")
-    implementation("androidx.media3:media3-exoplayer-dash:1.9.0")
-    // FFmpeg audio decoder (Jellyfin's build of Media3's own extension), for sound the TV can't play.
-    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.11.1")
+    // FFmpeg audio decoder for sound the TV can't play (DTS, TrueHD and the like): Media3's own
+    // extension, built for this Media3 version from the official source by the "FFmpeg decoder"
+    // workflow (decoders only, LGPL). Rebuild it there whenever Media3 is updated.
+    implementation(files("libs/media3-decoder-ffmpeg-1.11.1.aar"))
+    implementation("androidx.media3:media3-decoder:1.11.1")
 
     // QR code for phone setup
     implementation("com.google.zxing:core:3.5.3")
