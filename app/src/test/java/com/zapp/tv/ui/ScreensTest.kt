@@ -389,6 +389,49 @@ class ScreensTest {
         MusicTestHooks.rows = null
     }
 
+    /**
+     * Home's layout (header over rows) with made-up titles: move along a row and stop; the header must
+     * follow to the title you stopped on, and the row must keep its place.
+     */
+    @Test fun homeHeaderFollows() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        val mvm = MediaViewModel(app)
+        fun m(r: Int, c: Int) = com.zapp.tv.addons.MetaPreview("tt$r$c", "movie", "Test Film $r-$c", null, "poster", null, null, "A made-up film for the screen tests.", "2026", "7.$c", listOf("Drama"))
+        val focused = androidx.compose.runtime.mutableStateOf<HeroItem?>(null)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            ZappTheme {
+                Box(Modifier.fillMaxSize().background(ZappColors.Bg)) {
+                    ImmersiveLayout(mvm = mvm, focused = { focused.value }) {
+                        (1..4).forEach { r ->
+                            item(key = "r$r") {
+                                androidx.compose.foundation.lazy.LazyRow(
+                                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 40.dp),
+                                ) {
+                                    items(10) { c ->
+                                        PosterCard(m(r, c), onFocus = { focused.value = HeroItem(m(r, c), "Row $r") }, onClick = {})
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        settle(1500)
+        key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        settle(800)
+        save("home-header-1-first")
+        repeat(3) { key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT) }
+        settle(1200)
+        save("home-header-2-after-three-rights")
+        key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        settle(1200)
+        save("home-header-3-next-row")
+    }
+
     @Test fun app() {
         assumeTrue(System.getenv("SCREENS") == "1")
         val app = RuntimeEnvironment.getApplication() as ZappApp
