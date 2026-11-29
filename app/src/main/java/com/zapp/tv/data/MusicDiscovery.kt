@@ -15,6 +15,7 @@ data class MusicRow(
     val tracks: List<MusicTrack> = emptyList(),
     val albums: List<MusicAlbum> = emptyList(),
     val artists: List<MusicArtist> = emptyList(),
+    val playlists: List<MusicPlaylist> = emptyList(),
 )
 
 /** Lyrics: timed lines (ms) when there are any, otherwise plain text. */

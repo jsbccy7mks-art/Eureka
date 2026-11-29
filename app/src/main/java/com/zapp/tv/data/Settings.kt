@@ -413,6 +413,15 @@ class Settings(context: Context) {
             prefs.edit().putBoolean("prepareLinks", value).apply()
         }
 
+    private val ytMusicOnState = mutableStateOf(prefs.getBoolean("ytMusicOn", true))
+    /** YouTube Music built into Music (search and play). */
+    var ytMusicOn: Boolean
+        get() = ytMusicOnState.value
+        set(value) {
+            ytMusicOnState.value = value
+            prefs.edit().putBoolean("ytMusicOn", value).apply()
+        }
+
     private val warmStreamState = mutableStateOf(prefs.getBoolean("warmStream", true))
     /** With a link prepared, load the first few seconds of the video too, so Play shows the picture at once. */
     var warmStream: Boolean

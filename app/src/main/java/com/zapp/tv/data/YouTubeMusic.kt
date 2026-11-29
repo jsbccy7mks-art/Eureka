@@ -1,0 +1,366 @@
+package com.zapp.tv.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * YouTube Music, built in: search songs, albums, artists and playlists the way music.youtube.com
+ * does, open album, artist and playlist pages, and play a song's audio through Axon's YouTube
+ * reader (the same one trailers use). Works without signing in.
+ *
+ * Signing in (optional) uses Google's TV sign-in with your own Google Cloud app, through YouTube's
+ * official API, so Music can show your YouTube playlists and liked songs. It doesn't change how
+ * songs play. Tokens are stored encrypted and never written to the log.
+ */
+class YouTubeMusic(private val http: OkHttpClient, private val settings: Settings, private val youtube: YouTube) {
+    companion object {
+        const val ID = "builtin.youtube-music"
+        const val NAME = "YouTube Music"
+        const val CLIENT_ID = "ytClientId"
+        const val CLIENT_SECRET = "ytClientSecret"
+        private const val REFRESH = "ytRefreshToken"
+        private const val WEB_VERSION = "1.20250520.03.00"
+        private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+        // music.youtube.com's search filters.
+        private const val SONGS = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"
+        private const val ALBUMS = "EgWKAQIYAWoKEAkQAxAEEAkQBQ%3D%3D"
+        private const val ARTISTS = "EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D"
+        private const val PLAYLISTS = "EgeKAQQoAEABagoQAxAEEAoQCRAF"
+    }
+
+    val enabled: Boolean get() = settings.ytMusicOn
+
+    // ---- asking music.youtube.com
+
+    private fun ask(endpoint: String, body: JSONObject): JSONObject? {
+        val context = JSONObject().put(
+            "client",
+            JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", WEB_VERSION).put("hl", "en").put("gl", "GB"),
+        )
+        body.put("context", context)
+        val req = Request.Builder()
+            .url("https://music.youtube.com/youtubei/v1/$endpoint?prettyPrint=false")
+            .header("User-Agent", UA)
+            .header("Origin", "https://music.youtube.com")
+            .header("Referer", "https://music.youtube.com/")
+            .header("X-Youtube-Client-Name", "67")
+            .header("X-Youtube-Client-Version", WEB_VERSION)
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        return runCatching {
+            http.newCall(req).execute().use { r -> if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()) else null }
+        }.getOrNull()
+    }
+
+    /** Every object under [key] anywhere in [root] (YouTube's answers nest deeply and move about). */
+    private fun find(root: Any?, key: String, out: MutableList<JSONObject> = ArrayList()): MutableList<JSONObject> {
+        when (root) {
+            is JSONObject -> root.keys().forEach { k ->
+                val v = root.opt(k)
+                if (k == key && v is JSONObject) out += v else find(v, key, out)
+            }
+            is JSONArray -> for (i in 0 until root.length()) find(root.opt(i), key, out)
+        }
+        return out
+    }
+
+    private fun runs(o: JSONObject?): List<JSONObject> {
+        val a = o?.optJSONArray("runs") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+    }
+
+    private fun text(o: JSONObject?): String = runs(o).joinToString("") { it.optString("text") }
+
+    private fun bestThumb(o: JSONObject?): String? {
+        val list = find(o, "thumbnail").flatMap { t ->
+            val a = t.optJSONArray("thumbnails") ?: return@flatMap emptyList()
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+        }
+        val u = list.maxByOrNull { it.optInt("width") }?.optString("url") ?: return null
+        // Ask for a bigger square than the list's small one.
+        return u.replace(Regex("=w\\d+-h\\d+"), "=w544-h544")
+    }
+
+    private fun browseId(o: JSONObject?) = o?.optJSONObject("navigationEndpoint")?.optJSONObject("browseEndpoint")?.optString("browseId")?.takeIf { it.isNotBlank() }
+
+    private fun flexRuns(r: JSONObject, i: Int): List<JSONObject> {
+        val cols = r.optJSONArray("flexColumns") ?: return emptyList()
+        return runs(cols.optJSONObject(i)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text"))
+    }
+
+    private val clock = Regex("^\\d{1,2}:\\d{2}(:\\d{2})?$")
+
+    private fun seconds(s: String): Int? {
+        if (!clock.matches(s.trim())) return null
+        return s.trim().split(':').map { it.toInt() }.fold(0) { acc, n -> acc * 60 + n }
+    }
+
+    /** A song row: its title, artists, album and length, wherever YouTube put them. */
+    private fun song(r: JSONObject, albumArt: String? = null, albumTitle: String? = null, albumArtist: String? = null): MusicTrack? {
+        val first = flexRuns(r, 0)
+        val videoId = r.optJSONObject("playlistItemData")?.optString("videoId")?.takeIf { it.isNotBlank() }
+            ?: first.firstNotNullOfOrNull { it.optJSONObject("navigationEndpoint")?.optJSONObject("watchEndpoint")?.optString("videoId")?.takeIf { v -> v.isNotBlank() } }
+            ?: find(r.optJSONObject("overlay"), "watchEndpoint").firstOrNull()?.optString("videoId")?.takeIf { it.isNotBlank() }
+            ?: return null
+        val title = first.joinToString("") { it.optString("text") }.ifBlank { return null }
+        val rest = (1 until (r.optJSONArray("flexColumns")?.length() ?: 1)).flatMap { flexRuns(r, it) }
+        val artists = rest.filter { browseId(it)?.startsWith("UC") == true }.map { it.optString("text") }
+        val album = rest.firstOrNull { browseId(it)?.startsWith("MPRE") == true }?.optString("text")
+        val parts = rest.map { it.optString("text") }.filter { it.isNotBlank() && it != " • " && it != " & " && it != ", " }
+        val fixed = r.optJSONArray("fixedColumns")?.optJSONObject(0)?.optJSONObject("musicResponsiveListItemFixedColumnRenderer")?.optJSONObject("text")
+        val length = seconds(text(fixed)) ?: parts.firstNotNullOfOrNull { seconds(it) }
+        val artist = artists.joinToString(" & ").ifBlank {
+            parts.firstOrNull { seconds(it) == null && it != "Song" && it != "Video" && it != album } ?: albumArtist.orEmpty()
+        }
+        return MusicTrack(
+            id = videoId,
+            title = title,
+            artist = artist,
+            album = album ?: albumTitle,
+            durationSec = length,
+            artwork = bestThumb(r.optJSONObject("thumbnail")) ?: albumArt,
+            isrc = null,
+            streamUrl = null,
+            addonId = ID,
+        )
+    }
+
+    /** Just songs (for finding a song from elsewhere). */
+    suspend fun searchSongs(q: String): List<MusicTrack> = withContext(Dispatchers.IO) {
+        if (!enabled || q.trim().length < 2) return@withContext emptyList()
+        ask("search", JSONObject().put("query", q.trim()).put("params", java.net.URLDecoder.decode(SONGS, "UTF-8")))
+            ?.let { find(it, "musicResponsiveListItemRenderer") }.orEmpty().mapNotNull { song(it) }.take(10)
+    }
+
+    suspend fun search(q: String): MusicResults = withContext(Dispatchers.IO) {
+        if (!enabled || q.trim().length < 2) return@withContext MusicResults()
+        fun items(filter: String) = ask("search", JSONObject().put("query", q.trim()).put("params", java.net.URLDecoder.decode(filter, "UTF-8")))
+            ?.let { find(it, "musicResponsiveListItemRenderer") }.orEmpty()
+        kotlinx.coroutines.coroutineScope {
+            val songs = kotlinx.coroutines.async { items(SONGS).mapNotNull { song(it) }.take(30) }
+            val albums = kotlinx.coroutines.async {
+                items(ALBUMS).mapNotNull { r ->
+                    val id = browseId(r)?.takeIf { it.startsWith("MPRE") } ?: return@mapNotNull null
+                    val parts = flexRuns(r, 1).map { it.optString("text") }.filter { it.isNotBlank() && it != " • " }
+                    MusicAlbum(id, text(r.optJSONArray("flexColumns")?.optJSONObject(0)?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text")),
+                        parts.getOrNull(1), bestThumb(r.optJSONObject("thumbnail")), parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }, null, ID)
+                }.take(20)
+            }
+            val artists = kotlinx.coroutines.async {
+                items(ARTISTS).mapNotNull { r ->
+                    val id = browseId(r)?.takeIf { it.startsWith("UC") } ?: return@mapNotNull null
+                    MusicArtist(id, flexRuns(r, 0).joinToString("") { it.optString("text") }, bestThumb(r.optJSONObject("thumbnail")), emptyList(), ID)
+                }.take(20)
+            }
+            val playlists = kotlinx.coroutines.async {
+                items(PLAYLISTS).mapNotNull { r ->
+                    val id = browseId(r)?.takeIf { it.startsWith("VL") } ?: return@mapNotNull null
+                    val parts = flexRuns(r, 1).map { it.optString("text") }.filter { it.isNotBlank() && it != " • " }
+                    MusicPlaylist(id, flexRuns(r, 0).joinToString("") { it.optString("text") }, parts.firstOrNull(), bestThumb(r.optJSONObject("thumbnail")), null, ID)
+                }.take(20)
+            }
+            MusicResults(songs.await(), albums.await(), artists.await(), playlists.await())
+        }
+    }
+
+    suspend fun album(a: MusicAlbum): MusicAlbumPage = withContext(Dispatchers.IO) {
+        val o = ask("browse", JSONObject().put("browseId", a.id)) ?: throw MusicException("Couldn't open this album on YouTube Music.")
+        val header = find(o, "musicResponsiveHeaderRenderer").firstOrNull() ?: find(o, "musicDetailHeaderRenderer").firstOrNull()
+        val title = text(header?.optJSONObject("title")).ifBlank { a.title }
+        val artist = text(header?.optJSONObject("straplineTextOne")).ifBlank { a.artist.orEmpty() }
+        val art = bestThumb(header?.optJSONObject("thumbnail")) ?: a.artwork
+        val year = text(header?.optJSONObject("subtitle")).split(" • ").lastOrNull { it.length == 4 && it.all(Char::isDigit) } ?: a.year
+        val tracks = find(o, "musicResponsiveListItemRenderer").mapNotNull { song(it, art, title, artist) }
+            .map { if (it.artist.isBlank()) it.copy(artist = artist) else it }
+        if (tracks.isEmpty()) throw MusicException("YouTube Music had no songs for this album.")
+        MusicAlbumPage(a.copy(title = title, artist = artist, artwork = art, year = year), null, tracks)
+    }
+
+    suspend fun artist(a: MusicArtist): MusicArtistPage = withContext(Dispatchers.IO) {
+        val o = ask("browse", JSONObject().put("browseId", a.id)) ?: throw MusicException("Couldn't open this artist on YouTube Music.")
+        val header = find(o, "musicImmersiveHeaderRenderer").firstOrNull() ?: find(o, "musicVisualHeaderRenderer").firstOrNull()
+        val name = text(header?.optJSONObject("title")).ifBlank { a.name }
+        val photo = bestThumb(header?.optJSONObject("thumbnail")) ?: a.artwork
+        val bio = text(header?.optJSONObject("description")).ifBlank { null }
+        val top = find(o, "musicShelfRenderer").firstOrNull()?.let { find(it, "musicResponsiveListItemRenderer") }.orEmpty()
+            .mapNotNull { song(it) }.map { if (it.artist.isBlank()) it.copy(artist = name) else it }
+        val albums = find(o, "musicTwoRowItemRenderer").mapNotNull { r ->
+            val id = browseId(r)?.takeIf { it.startsWith("MPRE") } ?: return@mapNotNull null
+            val sub = text(r.optJSONObject("subtitle"))
+            MusicAlbum(id, text(r.optJSONObject("title")), name, bestThumb(r.optJSONObject("thumbnailRenderer")), sub.split(" • ").lastOrNull { it.length == 4 && it.all(Char::isDigit) }, null, ID)
+        }.distinctBy { it.id }
+        MusicArtistPage(a.copy(name = name, artwork = photo), bio, top, albums)
+    }
+
+    suspend fun playlist(p: MusicPlaylist): MusicPlaylistPage = withContext(Dispatchers.IO) {
+        // Your own playlists (from signing in) come through YouTube's official API.
+        if (!p.id.startsWith("VL") && signedIn) {
+            val tracks = playlistItems(p.id)
+            return@withContext MusicPlaylistPage(p, null, tracks)
+        }
+        val o = ask("browse", JSONObject().put("browseId", if (p.id.startsWith("VL")) p.id else "VL${p.id}"))
+            ?: throw MusicException("Couldn't open this playlist on YouTube Music.")
+        val tracks = find(o, "musicResponsiveListItemRenderer").mapNotNull { song(it) }
+        MusicPlaylistPage(p, null, tracks)
+    }
+
+    /** A song's audio, through the same YouTube reader trailers use. */
+    suspend fun stream(t: MusicTrack): MusicStream {
+        val s = youtube.resolve(t.id, 0, audioOnly = true) ?: throw MusicException("YouTube didn't give a stream for this song.")
+        val url = s.audio ?: s.video ?: throw MusicException("YouTube didn't give a stream for this song.")
+        return MusicStream(
+            url = url,
+            manifest = if (s.hls) "hls" else null,
+            encrypted = false,
+            licenseUrl = null,
+            licenseHeaders = emptyMap(),
+            quality = null,
+            via = NAME,
+            expiresAt = s.expires / 1000,
+        )
+    }
+
+    // ---- signing in (optional): your playlists and liked songs, through YouTube's official API
+
+    val hasClient: Boolean get() = settings.secret(CLIENT_ID).isNotBlank() && settings.secret(CLIENT_SECRET).isNotBlank()
+    val signedIn: Boolean get() = settings.secret(REFRESH).isNotBlank()
+
+    data class SignIn(val deviceCode: String, val userCode: String, val url: String, val interval: Int, val expiresIn: Int)
+
+    /** Starts Google's TV sign-in: a code to enter at google.com/device. */
+    suspend fun startSignIn(): SignIn = withContext(Dispatchers.IO) {
+        val form = FormBody.Builder()
+            .add("client_id", settings.secret(CLIENT_ID))
+            .add("scope", "https://www.googleapis.com/auth/youtube.readonly")
+            .build()
+        val body = runCatching {
+            http.newCall(Request.Builder().url("https://oauth2.googleapis.com/device/code").post(form).build()).execute().use { it.body?.string().orEmpty() }
+        }.getOrElse { throw MusicException("Couldn't reach Google.") }
+        val o = runCatching { JSONObject(body) }.getOrNull() ?: throw MusicException("Google sent something unexpected.")
+        if (o.has("error")) throw MusicException("Google refused: ${o.optString("error")}. Check the client ID is a \"TVs and Limited Input devices\" app.")
+        SignIn(o.optString("device_code"), o.optString("user_code"), o.optString("verification_url").ifBlank { "https://www.google.com/device" }, o.optInt("interval", 5), o.optInt("expires_in", 900))
+    }
+
+    /** Waits for you to approve on your phone. True once signed in. */
+    suspend fun finishSignIn(s: SignIn): Boolean = withContext(Dispatchers.IO) {
+        val until = System.currentTimeMillis() + s.expiresIn * 1000L
+        var wait = s.interval.coerceAtLeast(5)
+        while (System.currentTimeMillis() < until) {
+            delay(wait * 1000L)
+            val form = FormBody.Builder()
+                .add("client_id", settings.secret(CLIENT_ID))
+                .add("client_secret", settings.secret(CLIENT_SECRET))
+                .add("device_code", s.deviceCode)
+                .add("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
+                .build()
+            val o = runCatching {
+                http.newCall(Request.Builder().url("https://oauth2.googleapis.com/token").post(form).build()).execute().use { JSONObject(it.body?.string().orEmpty()) }
+            }.getOrNull() ?: continue
+            when (o.optString("error")) {
+                "" -> {
+                    val refresh = o.optString("refresh_token")
+                    if (refresh.isBlank()) throw MusicException("Google didn't give a lasting sign-in.")
+                    settings.setSecret(REFRESH, refresh)
+                    access = o.optString("access_token") to System.currentTimeMillis() + o.optLong("expires_in", 3600) * 1000 - 60_000
+                    return@withContext true
+                }
+                "authorization_pending" -> Unit
+                "slow_down" -> wait += 5
+                "access_denied" -> throw MusicException("The sign-in was declined.")
+                "expired_token" -> throw MusicException("The code expired. Try again.")
+                else -> throw MusicException("Google refused the sign-in (${o.optString("error")}).")
+            }
+        }
+        throw MusicException("The code expired. Try again.")
+    }
+
+    fun signOut() {
+        settings.setSecret(REFRESH, "")
+        access = null
+    }
+
+    @Volatile private var access: Pair<String, Long>? = null
+
+    private fun token(): String? {
+        access?.takeIf { it.second > System.currentTimeMillis() }?.let { return it.first }
+        val refresh = settings.secret(REFRESH).ifBlank { return null }
+        val form = FormBody.Builder()
+            .add("client_id", settings.secret(CLIENT_ID))
+            .add("client_secret", settings.secret(CLIENT_SECRET))
+            .add("refresh_token", refresh)
+            .add("grant_type", "refresh_token")
+            .build()
+        val o = runCatching {
+            http.newCall(Request.Builder().url("https://oauth2.googleapis.com/token").post(form).build()).execute().use { JSONObject(it.body?.string().orEmpty()) }
+        }.getOrNull() ?: return null
+        if (o.optString("error") == "invalid_grant") {
+            // Signed out elsewhere, or the Google app's sign-ins expire: sign in again.
+            settings.setSecret(REFRESH, "")
+            return null
+        }
+        val t = o.optString("access_token").ifBlank { return null }
+        access = t to System.currentTimeMillis() + o.optLong("expires_in", 3600) * 1000 - 60_000
+        return t
+    }
+
+    private fun api(path: String, params: Map<String, String>): JSONObject? {
+        val t = token() ?: return null
+        val b = "https://www.googleapis.com/youtube/v3/$path".toHttpUrl().newBuilder()
+        params.forEach { (k, v) -> b.addQueryParameter(k, v) }
+        return runCatching {
+            http.newCall(Request.Builder().url(b.build()).header("Authorization", "Bearer $t").build()).execute().use { r ->
+                if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()) else null
+            }
+        }.getOrNull()
+    }
+
+    /** Your YouTube playlists. */
+    suspend fun myPlaylists(): List<MusicPlaylist> = withContext(Dispatchers.IO) {
+        if (!signedIn) return@withContext emptyList()
+        val o = api("playlists", mapOf("mine" to "true", "part" to "snippet,contentDetails", "maxResults" to "50")) ?: return@withContext emptyList()
+        val a = o.optJSONArray("items") ?: return@withContext emptyList()
+        (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { p ->
+            val sn = p.optJSONObject("snippet")
+            val th = sn?.optJSONObject("thumbnails")
+            val art = listOf("maxres", "standard", "high", "medium", "default").firstNotNullOfOrNull { th?.optJSONObject(it)?.optString("url")?.takeIf { u -> u.isNotBlank() } }
+            MusicPlaylist(p.optString("id"), sn?.optString("title").orEmpty(), null, art, p.optJSONObject("contentDetails")?.optInt("itemCount"), ID)
+        }
+    }
+
+    /** The songs you've liked on YouTube. */
+    suspend fun liked(): List<MusicTrack> = withContext(Dispatchers.IO) { if (signedIn) playlistItems("LL") else emptyList() }
+
+    private fun playlistItems(id: String): List<MusicTrack> {
+        val out = ArrayList<MusicTrack>()
+        var page: String? = null
+        repeat(4) {
+            val o = api("playlistItems", buildMap {
+                put("playlistId", id)
+                put("part", "snippet")
+                put("maxResults", "50")
+                page?.let { put("pageToken", it) }
+            }) ?: return out
+            val a = o.optJSONArray("items") ?: return out
+            for (i in 0 until a.length()) {
+                val sn = a.optJSONObject(i)?.optJSONObject("snippet") ?: continue
+                val vid = sn.optJSONObject("resourceId")?.optString("videoId")?.takeIf { it.isNotBlank() } ?: continue
+                val th = sn.optJSONObject("thumbnails")
+                val art = listOf("maxres", "standard", "high", "medium", "default").firstNotNullOfOrNull { th?.optJSONObject(it)?.optString("url")?.takeIf { u -> u.isNotBlank() } }
+                val owner = sn.optString("videoOwnerChannelTitle").removeSuffix(" - Topic")
+                out += MusicTrack(vid, sn.optString("title"), owner, null, null, art, null, null, ID)
+            }
+            page = o.optString("nextPageToken").takeIf { it.isNotBlank() } ?: return out
+        }
+        return out
+    }
+}

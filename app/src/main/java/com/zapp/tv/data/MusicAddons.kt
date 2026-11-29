@@ -66,6 +66,10 @@ class MusicException(message: String) : Exception(message)
  * and never written to the log.
  */
 class MusicAddons(private val http: OkHttpClient, private val settings: Settings) {
+    /** YouTube Music, built in (searched and raced alongside the add-ons when switched on). */
+    var ytm: YouTubeMusic? = null
+    private val yt: YouTubeMusic? get() = ytm?.takeIf { it.enabled }
+
     private companion object {
         const val KEY = "musicAddons"
     }
@@ -203,13 +207,15 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
                         playlists = o.optJSONArray("playlists").objects().mapNotNull { playlist(it, a.id) },
                     )
                 }
-            }.awaitAll().fold(MusicResults()) { acc, r -> acc + r }
+            }.let { jobs -> jobs + listOfNotNull(yt?.let { y -> async { runCatching { y.search(q) }.getOrDefault(MusicResults()) } }) }
+                .awaitAll().fold(MusicResults()) { acc, r -> acc + r }
         }
     }
 
     private fun addon(id: String) = installed().firstOrNull { it.id == id } ?: throw MusicException("That music add-on isn't installed any more.")
 
     suspend fun album(a0: MusicAlbum): MusicAlbumPage = withContext(Dispatchers.IO) {
+        if (a0.addonId == YouTubeMusic.ID) return@withContext (ytm ?: throw MusicException("YouTube Music is off.")).album(a0)
         val a = if (a0.addonId == MusicDiscovery.UNMATCHED) matchAlbum(a0)?.let { it.copy(artwork = it.artwork ?: a0.artwork) } ?: throw MusicException("Couldn't find ${a0.title} in your music add-ons.") else a0
         val o = getJson(addon(a.addonId), listOf("album", a.id)) ?: throw MusicException("Couldn't open this album.")
         val al = album(o, a.addonId)?.let { it.copy(artwork = it.artwork ?: a.artwork, artist = it.artist ?: a.artist) } ?: a
@@ -217,6 +223,7 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
     }
 
     suspend fun artist(a0: MusicArtist): MusicArtistPage = withContext(Dispatchers.IO) {
+        if (a0.addonId == YouTubeMusic.ID) return@withContext (ytm ?: throw MusicException("YouTube Music is off.")).artist(a0)
         val a = if (a0.addonId == MusicDiscovery.UNMATCHED) matchArtist(a0)?.let { it.copy(artwork = it.artwork ?: a0.artwork) } ?: throw MusicException("Couldn't find ${a0.name} in your music add-ons.") else a0
         val o = getJson(addon(a.addonId), listOf("artist", a.id)) ?: throw MusicException("Couldn't open this artist.")
         val ar = artist(o, a.addonId)?.let { it.copy(artwork = it.artwork ?: a.artwork) } ?: a
@@ -229,6 +236,7 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
     }
 
     suspend fun playlist(p: MusicPlaylist): MusicPlaylistPage = withContext(Dispatchers.IO) {
+        if (p.addonId == YouTubeMusic.ID) return@withContext (ytm ?: throw MusicException("YouTube Music is off.")).playlist(p)
         val o = getJson(addon(p.addonId), listOf("playlist", p.id)) ?: throw MusicException("Couldn't open this playlist.")
         val pl = playlist(o, p.addonId)?.let { it.copy(artwork = it.artwork ?: p.artwork) } ?: p
         MusicPlaylistPage(pl, o.s("description"), o.optJSONArray("tracks").objects().mapNotNull { track(it, p.addonId, pl.artwork) })
@@ -256,6 +264,16 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
         val own = all.firstOrNull { it.id == t.addonId }
         val tries = ArrayList<Pair<String, suspend () -> MusicStream>>()
         if (own != null) tries += own.name to { streamFrom(own, t.id, t.streamUrl, onNotice) }
+        // YouTube Music: its own songs directly; anyone else's by finding the same song there.
+        val y = ytm
+        if (y != null && t.addonId == YouTubeMusic.ID) tries += YouTubeMusic.NAME to { y.stream(t) }
+        if (y != null && y.enabled && t.addonId != YouTubeMusic.ID && !ownOnly) tries += YouTubeMusic.NAME to {
+            val m = y.searchSongs("${t.artist} ${t.title}".trim()).let { found ->
+                found.firstOrNull { similar(it.title, t.title) && (t.artist.isBlank() || similar(it.artist, t.artist)) }
+                    ?: found.firstOrNull { similar(it.title, t.title) }
+            } ?: throw MusicException("doesn't have it")
+            y.stream(m)
+        }
         if (!ownOnly) {
             for (p in all) {
                 if (p.id == t.addonId) continue

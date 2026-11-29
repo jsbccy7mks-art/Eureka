@@ -108,16 +108,20 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
     }
     // Music Home: what you've played, the charts, new releases and more like what you play.
     val historyVersion = vm.settings.musicHistoryJson.hashCode()
-    val homeRows by produceState(emptyList<com.zapp.tv.data.MusicRow>(), historyVersion) {
+    val homeRows by produceState(emptyList<com.zapp.tv.data.MusicRow>(), historyVersion, vm.musicTick) {
         val d = vm.musicDiscovery
         val recent = vm.musicHistory.recent()
         val rows = java.util.concurrent.ConcurrentHashMap<String, com.zapp.tv.data.MusicRow>()
-        val order = listOf("recent", "ukSongs", "ukAlbums", "more", "world", "releases", "similar")
-        fun publish() { value = order.mapNotNull { rows[it] }.filter { it.tracks.isNotEmpty() || it.albums.isNotEmpty() || it.artists.isNotEmpty() } }
+        val order = listOf("recent", "ytLiked", "ytPlaylists", "ukSongs", "ukAlbums", "more", "world", "releases", "similar")
+        fun publish() { value = order.mapNotNull { rows[it] }.filter { it.tracks.isNotEmpty() || it.albums.isNotEmpty() || it.artists.isNotEmpty() || it.playlists.isNotEmpty() } }
         if (recent.isNotEmpty()) rows["recent"] = com.zapp.tv.data.MusicRow("recent", "Recently played", tracks = recent.take(20))
         publish()
         val lead = recent.firstOrNull { it.artist.isNotBlank() }?.artist
         kotlinx.coroutines.coroutineScope {
+            vm.ytMusic.takeIf { it.enabled && it.signedIn }?.let { y ->
+                launch { rows["ytLiked"] = com.zapp.tv.data.MusicRow("ytLiked", "Liked on YouTube", tracks = runCatching { y.liked() }.getOrDefault(emptyList()).take(40)); publish() }
+                launch { rows["ytPlaylists"] = com.zapp.tv.data.MusicRow("ytPlaylists", "Your YouTube playlists", playlists = runCatching { y.myPlaylists() }.getOrDefault(emptyList())); publish() }
+            }
             launch { rows["ukSongs"] = com.zapp.tv.data.MusicRow("ukSongs", "Top songs in the UK", tracks = d.ukSongs()); publish() }
             launch { rows["ukAlbums"] = com.zapp.tv.data.MusicRow("ukAlbums", "Top albums in the UK", albums = d.ukAlbums()); publish() }
             launch { rows["world"] = com.zapp.tv.data.MusicRow("world", "Worldwide chart", tracks = d.worldChart()); publish() }
@@ -155,8 +159,10 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                                 if (searching) ZappLoader(16.dp)
                             }
                             Text(
-                                if (addons.isEmpty()) "Add a music add-on from your phone: Settings, System, Phone setup, then Add-on, Music add-on."
-                                else "From " + addons.joinToString(", ") { it.name },
+                                (listOfNotNull(com.zapp.tv.data.YouTubeMusic.NAME.takeIf { vm.ytMusic.enabled }) + addons.map { it.name }).let { from ->
+                                    if (from.isEmpty()) "Switch on YouTube Music (Settings, Add-ons), or add a music add-on from your phone (Phone setup, Add-on, Music add-on)."
+                                    else "From " + from.joinToString(", ")
+                                },
                                 color = ZappColors.Dim,
                                 fontSize = TextSize.Small,
                             )
@@ -216,6 +222,9 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                                             }
                                             row.albums.isNotEmpty() -> itemsIndexed(row.albums, key = { i, a -> "$i:${a.id}" }) { _, a ->
                                                 CoverCard(a.artwork, a.title, a.artist.orEmpty()) { pages += MusicPage.Album(a) }
+                                            }
+                                            row.playlists.isNotEmpty() -> itemsIndexed(row.playlists, key = { i, p -> "$i:${p.id}" }) { _, p ->
+                                                CoverCard(p.artwork, p.title, p.trackCount?.let { "$it songs" }.orEmpty()) { pages += MusicPage.Playlist(p) }
                                             }
                                             else -> itemsIndexed(row.artists, key = { i, a -> "$i:${a.id}" }) { _, a ->
                                                 ArtistCard(a, onLongClick = { artistMenuFor = a }) { pages += MusicPage.Artist(a) }

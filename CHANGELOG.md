@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.75.0
+
+**New**
+- YouTube Music, built into Music: search songs, albums, artists and playlists, open album,
+  artist and playlist pages, and play, without signing in or adding anything. It also joins the
+  race for songs from the charts and your other add-ons. Switch it off in Settings, Add-ons.
+- Sign in to YouTube (optional): your YouTube playlists and liked songs appear on Music's Home.
+  It uses Google's TV sign-in (a code at google.com/device) with a free Google app of your own,
+  set up from your phone (Accounts, YouTube). Axon never sees your password; the sign-in is
+  stored encrypted.
+
 ## 0.74.1
 
 **Changed**

@@ -842,8 +842,10 @@ private fun AddonsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: () -> Uni
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
     ) {
-        // Music add-ons (Eclipse Music format), added from the phone page.
+        // Music: YouTube Music (built in), then music add-ons (Eclipse Music format) from the phone page.
         val musicAddons = vm.musicTick.let { vm.musicAddons.installed() }
+        item(key = "ytHead") { SettingsCaption("Music") }
+        item(key = "ytMusic") { YouTubeMusicRows(vm) { onPhone() } }
         if (musicAddons.isNotEmpty()) {
             item(key = "musicHead") { SettingsCaption("Music add-ons") }
             items(musicAddons, key = { "musictest:" + it.id }) { m ->
@@ -976,6 +978,89 @@ private fun AddonsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: () -> Uni
                     color = ZappColors.Faint,
                     fontSize = TextSize.Small,
                 )
+            }
+        }
+    }
+}
+
+/** YouTube Music, built in: on or off, and signing in with your Google account (optional). */
+@Composable
+private fun YouTubeMusicRows(vm: AppViewModel, onPhone: () -> Unit) {
+    val y = vm.ytMusic
+    val s = vm.settings
+    vm.musicTick
+    var signIn by remember { mutableStateOf<com.zapp.tv.data.YouTubeMusic.SignIn?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        SettingRow(
+            title = "YouTube Music",
+            body = "Built in: search songs, albums, artists and playlists, and play them. Works without signing in. Songs found elsewhere (charts, other add-ons) can play from it too.",
+            value = SettingValue.Toggle(s.ytMusicOn),
+            onClick = {
+                s.ytMusicOn = !s.ytMusicOn
+                vm.musicTick++
+            },
+        )
+        if (s.ytMusicOn) {
+            when {
+                y.signedIn -> SettingRow(
+                    title = "Signed in to YouTube",
+                    body = "Your YouTube playlists and liked songs are on Music's Home. OK to sign out.",
+                    value = SettingValue.Choice("Sign out"),
+                    onClick = {
+                        y.signOut()
+                        vm.musicTick++
+                    },
+                )
+                !y.hasClient -> SettingRow(
+                    title = "Sign in to YouTube (optional)",
+                    body = "Shows your YouTube playlists and liked songs. Needs your own free Google app's Client ID and secret, added from your phone (Accounts, YouTube); the phone page explains how.",
+                    value = SettingValue.Choice("On your phone"),
+                    onClick = onPhone,
+                )
+                else -> SettingRow(
+                    title = "Sign in to YouTube",
+                    body = problem ?: "Shows a code to enter at google.com/device on your phone. Axon never sees your password.",
+                    value = SettingValue.Choice("Sign in"),
+                    onClick = {
+                        problem = null
+                        scope.launch {
+                            try {
+                                val si = y.startSignIn()
+                                signIn = si
+                                if (y.finishSignIn(si)) vm.musicTick++
+                            } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                problem = e.message
+                            } finally {
+                                signIn = null
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+    signIn?.let { si ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { signIn = null }) {
+            Column(
+                Modifier.width(520.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Sign in to YouTube", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    QrCode(si.url, 130.dp)
+                    Spacer(Modifier.width(22.dp))
+                    Column {
+                        Text("On your phone, go to", color = ZappColors.Dim, fontSize = TextSize.Small)
+                        Text(si.url.removePrefix("https://"), fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(8.dp))
+                        Text("and enter", color = ZappColors.Dim, fontSize = TextSize.Small)
+                        Text(si.userCode, fontSize = TextSize.Hero, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                    }
+                }
+                Text("Waiting for you to approve…", color = ZappColors.Faint, fontSize = TextSize.Small)
             }
         }
     }

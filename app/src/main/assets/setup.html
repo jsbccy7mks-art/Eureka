@@ -119,6 +119,7 @@
     <button type="button" data-type="tmdb" aria-pressed="false">TMDB</button>
     <button type="button" data-type="mdblist" aria-pressed="false">MDBList</button>
     <button type="button" data-type="seekr" aria-pressed="false">Seekr</button>
+    <button type="button" data-type="youtube" aria-pressed="false">YouTube</button>
     <button type="button" data-type="trakt" aria-pressed="false">Trakt</button>
     <button type="button" data-type="football" aria-pressed="false">Football</button>
     <button type="button" data-type="sportsdb" aria-pressed="false">Sports</button>
@@ -240,6 +241,26 @@
       </div>
     </div>
 
+    <!-- YouTube sign-in (optional, for your playlists and liked songs in Music) -->
+    <div data-for="youtube" hidden>
+      <h2>YouTube</h2>
+      <p>Optional: lets Music show your YouTube playlists and liked songs (YouTube Music plays without this). Google needs an app of your own, free:</p>
+      <ol>
+        <li>At console.cloud.google.com, make a project and enable <b>YouTube Data API v3</b>.</li>
+        <li>Under OAuth consent screen, choose External, add yourself as a test user, then set Publishing status to <b>In production</b> (otherwise Google signs you out every 7 days).</li>
+        <li>Under Credentials, Create credentials, OAuth client ID, type <b>TVs and Limited Input devices</b>.</li>
+        <li>Paste its Client ID and Client secret here, then sign in on the TV (Settings, Add-ons).</li>
+      </ol>
+      <div class="field">
+        <label for="ytClientId">Client ID</label>
+        <input id="ytClientId" autocapitalize="off" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="ytClientSecret">Client secret</label>
+        <input id="ytClientSecret" autocapitalize="off" spellcheck="false">
+      </div>
+    </div>
+
     <!-- Trakt -->
     <div data-for="trakt" hidden>
       <h2>Trakt</h2>
@@ -342,7 +363,7 @@
   let format = 'ts';
   let debridService = 'pm';
   const remembered = { playlist: 'xtream', accounts: 'stremio', addon: 'addon' };
-  const buttonText = { xtream: 'Add playlist', m3u: 'Add playlist', addon: 'Install add-on', music: 'Install add-on', stremio: 'Sign in', nuvio: 'Connect', simkl: 'Save', debrid: 'Connect', tmdb: 'Connect', mdblist: 'Connect', seekr: 'Connect', football: 'Connect', trakt: 'Connect', sportsdb: 'Save' };
+  const buttonText = { xtream: 'Add playlist', m3u: 'Add playlist', addon: 'Install add-on', music: 'Install add-on', stremio: 'Sign in', nuvio: 'Connect', simkl: 'Save', debrid: 'Connect', tmdb: 'Connect', mdblist: 'Connect', seekr: 'Connect', football: 'Connect', trakt: 'Connect', youtube: 'Save', sportsdb: 'Save' };
 
   if (!token) $('codeBox').hidden = false;
   function currentToken() { return token || $('code').value.trim().toUpperCase(); }
@@ -407,7 +428,7 @@
   // The TV can open a particular part of this page (?tab=stremio and so on).
   const want = params.get('tab');
   if (want === 'xtream' || want === 'm3u') { remembered.playlist = want; choose('playlist'); }
-  else if (want === 'stremio' || want === 'nuvio' || want === 'simkl' || want === 'debrid' || want === 'tmdb' || want === 'mdblist' || want === 'seekr' || want === 'football' || want === 'trakt' || want === 'sportsdb') { remembered.accounts = want; choose('accounts'); }
+  else if (want === 'stremio' || want === 'nuvio' || want === 'simkl' || want === 'debrid' || want === 'tmdb' || want === 'mdblist' || want === 'seekr' || want === 'football' || want === 'trakt' || want === 'youtube' || want === 'sportsdb') { remembered.accounts = want; choose('accounts'); }
   else if (want === 'music') { remembered.addon = 'music'; choose('addon'); }
   else if (want === 'addon' || want === 'help') { choose(want); }
   else { show(); }
@@ -454,6 +475,7 @@
     mdblist: (b) => !b.mdblistKey.trim() && 'Paste your MDBList key first.',
     seekr: (b) => !b.seekrKey.trim() && 'Paste your Seekr key first.',
     trakt: (b) => !b.traktClientId.trim() && 'Paste your Trakt Client ID first.',
+    youtube: (b) => (!b.ytClientId.trim() || !b.ytClientSecret.trim()) && 'Paste the Client ID and the Client secret.',
     football: (b) => !b.footballKey.trim() && 'Paste your football-data.org token first.',
     sportsdb: (b) => !b.sportsDbKey.trim() && 'Paste your TheSportsDB key first.',
   };
@@ -502,6 +524,8 @@
       sportsDbKey: $('sportsDbKey').value,
       footballKey: $('footballKey').value,
       traktClientId: $('traktClientId').value,
+      ytClientId: $('ytClientId').value,
+      ytClientSecret: $('ytClientSecret').value,
     };
     const problem = missing[type] && missing[type](body);
     if (problem) { setStatus('err', problem); return; }

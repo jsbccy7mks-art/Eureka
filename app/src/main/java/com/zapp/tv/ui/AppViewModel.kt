@@ -169,6 +169,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
 
     val musicAddons get() = zapp.music
     val musicDiscovery get() = zapp.musicDiscovery
+    val ytMusic get() = zapp.ytMusic
     val musicHistory get() = zapp.musicHistory
 
     /** Bumped when music add-ons change, so the Music page re-reads them. */
@@ -803,6 +804,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 else -> st(true, "Connected")
             })
             .put("music", zapp.music.installed().let { l -> if (l.isNotEmpty()) st(true, "Installed: " + l.joinToString(", ") { it.name }) else st(false, "None installed") })
+            .put("youtube", if (zapp.ytMusic.signedIn) st(true, "Signed in") else if (zapp.ytMusic.hasClient) st(true, "Client saved: sign in on the TV (Settings, Add-ons)") else st(false, "Not set up"))
             .put("trakt", if (zapp.publicLists.hasTrakt) st(true, "Connected") else st(false, "Not connected"))
             .put("football", if (zapp.football.hasKey) st(true, "Connected") else st(false, "Not connected"))
             .put("sportsdb", if (settings.secret("sportsDbKey").isNotBlank()) st(true, "Using your own key") else st(false, "Using the free shared key"))
@@ -887,6 +889,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                     zapp.seekr.keyChanged()
                     showToast("Seekr connected from your phone")
                     return@withContext "Seekr is connected. The seek bar now shows pictures while you skip through films and episodes."
+                }
+                "youtube" -> {
+                    val id = body.optString("ytClientId").trim()
+                    val secret = body.optString("ytClientSecret").trim()
+                    if (!id.endsWith(".apps.googleusercontent.com")) fail("That doesn't look like a Google Client ID (it ends in .apps.googleusercontent.com).")
+                    if (secret.length < 10) fail("Paste the Client secret too.")
+                    settings.setSecret(com.zapp.tv.data.YouTubeMusic.CLIENT_ID, id)
+                    settings.setSecret(com.zapp.tv.data.YouTubeMusic.CLIENT_SECRET, secret)
+                    musicTick++
+                    showToast("YouTube app saved from your phone. Sign in on the TV: Settings, Add-ons.")
+                    return@withContext "Saved. On the TV, go to Settings, Add-ons, Sign in to YouTube."
                 }
                 "trakt" -> {
                     val key = body.optString("traktClientId").trim()
