@@ -8,6 +8,7 @@ plugins {
 android {
     namespace = "com.zapp.tv"
     compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "com.zapp.tv"
