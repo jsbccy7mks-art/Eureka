@@ -21,7 +21,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.7
+          gradle-version: 9.9.3
 
       # Secrets pasted on a phone can pick up invisible characters, so keep only the characters
       # the key and password can actually contain.
