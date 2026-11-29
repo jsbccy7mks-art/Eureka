@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.73.1
+
+**New**
+- Music search has four tabs: Songs, Artists, Albums and Playlists (with how many of each).
+- Start radio: hold OK on a song or an artist. A radio mixes their best-known songs with songs by
+  artists like them, and keeps going.
+- OK on the song that's already playing opens Now Playing.
+
+**Fixed**
+- Music rows: the left edge of the first cover is no longer cut off, and moving left and right
+  glides without the little bounce.
+
 ## 0.73.0
 
 **New**

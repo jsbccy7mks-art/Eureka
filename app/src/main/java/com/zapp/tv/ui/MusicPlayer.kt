@@ -117,6 +117,13 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
         })
     }
 
+    /** OK on a song: plays it, or, when it's the one already playing, opens Now Playing. */
+    fun playOrOpen(list: List<MusicTrack>, i: Int) {
+        val t = list.getOrNull(i) ?: return
+        val now = current
+        if (now != null && now.id == t.id && now.title == t.title) fullScreen = true else play(list, i)
+    }
+
     /** Plays [list] from [start]. */
     fun play(list: List<MusicTrack>, start: Int = 0) {
         if (list.isEmpty()) return

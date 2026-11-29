@@ -143,6 +143,25 @@ class MusicDiscovery(private val http: OkHttpClient) {
         }
     }
 
+    /** A radio of [name]: some of their best-known songs mixed with songs by artists like them. */
+    suspend fun radio(name: String): List<MusicTrack> = withContext(Dispatchers.IO) {
+        val own = deezerArtistId(name)?.let { id ->
+            json("https://api.deezer.com/artist/$id/top?limit=8")?.let { body ->
+                runCatching { JSONObject(body).optJSONArray("data").objects().mapNotNull { deezerTrack(it) } }.getOrNull()
+            }
+        }.orEmpty()
+        val others = similarSongs(name, perArtist = 3, artists = 10)
+        // Theirs spread through the mix, not all at the start.
+        val mix = ArrayList<MusicTrack>()
+        val a = own.shuffled().iterator()
+        others.forEachIndexed { i, t ->
+            if (i % 3 == 0 && a.hasNext()) mix += a.next()
+            mix += t
+        }
+        a.forEachRemaining { mix += it }
+        mix.distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }
+    }
+
     private fun similarArtistsBlocking(name: String): List<String> {
         val id = deezerArtistId(name) ?: return emptyList()
         val body = json("https://api.deezer.com/artist/$id/related?limit=12") ?: return emptyList()
