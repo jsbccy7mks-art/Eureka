@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.84.0
+
+**Faster**
+- Home and Discover: moving from one poster to the next only redraws those two posters, not every
+  row on the page (before, each press rebuilt the whole page).
+- Scrolling rows and pages, opening the sidebar and changing pages are quicker and crisper: shorter
+  movement with no long slow finish.
+- The header waits a moment longer before changing to the title you're on, so tapping along a row
+  doesn't keep loading backdrops and colours for every poster you pass.
+- The glow around the poster you're on is drawn once and reused, instead of being blurred again on
+  every frame.
+
+**New**
+- Speed meter (Settings, Appearance, Motion and sound): a small readout in the corner showing how
+  many frames the TV drew in the last second of movement, how many were slow, and the slowest one.
+
 ## 0.83.0
 
 **Faster**
