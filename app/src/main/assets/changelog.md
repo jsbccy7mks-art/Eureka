@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.80.0
+
+**New**
+- Music search uses Axon's own keyboard, like the main Search, with suggestions as you type
+  (artists, songs and albums that match) and your recent music searches before you type.
+- With the lyrics open in Now Playing, the progress bar and play buttons step aside so the lyrics get
+  the room. Down from the icons brings them back; they go again when you move up off them.
+
+**Fixed**
+- Music Home: moving down always lands on the first cover of each row, and rows no longer slide
+  along by themselves. The page also stops at the same height for every row, so scrolling up and down
+  is smooth again. Going down from the tabs to Play on your mix doesn't move the page.
+- Artist pages: down from the last song lands on the first album, and the names under similar artists
+  are no longer cut off. Opening a similar artist starts at the top of their page, and coming back up
+  to the top shows the whole header. Down at the very end goes back to Play at the top.
+- Choosing an artist's name in Now Playing opens their page straight away (no Back needed).
+- Choosing the Search tab no longer loses your place.
+- Sports: goalscorers now show on results (ESPN only answers one day at a time).
+
 ## 0.79.0
 
 **New**
