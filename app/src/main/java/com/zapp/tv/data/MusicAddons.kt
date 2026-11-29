@@ -383,8 +383,17 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
             (o?.s("codec") ?: o?.s("format"))?.uppercase(),
             if (bits != null && rate != null) "$bits-bit / ${"%.1f".format(rate / 1000f).removeSuffix(".0")} kHz" else null,
         ).joinToString(" ").ifBlank { null }
+        // A music video for the song, when the add-on has one: the largest size up to 1080p.
+        val video = o?.optJSONObject("video")?.let { v ->
+            val renditions = v.optJSONArray("renditions").objects().mapNotNull { r -> r.s("url")?.takeIf { it.startsWith("http") }?.let { it to r.optInt("height") } }
+            val pick = renditions.filter { it.second in 1..1080 }.maxByOrNull { it.second }?.first
+                ?: renditions.minByOrNull { it.second }?.first
+                ?: v.s("url")?.takeIf { it.startsWith("http") }
+            pick?.let { MusicVideo(it, muxed = v.optBoolean("muxed"), independent = v.optBoolean("independent")) }
+        }
         return MusicStream(
             url = link,
+            video = video,
             manifest = o?.s("manifest")?.lowercase()?.takeIf { it != "none" },
             encrypted = o?.optBoolean("encrypted") == true,
             licenseUrl = license?.takeIf { it.startsWith("http") },
@@ -396,9 +405,14 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
     }
 }
 
+/** A song's music video. [muxed]: it has its own sound (kept silent here); [independent]: a different cut from the audio. */
+data class MusicVideo(val url: String, val muxed: Boolean, val independent: Boolean)
+
 /** A song's audio, ready to play. */
 data class MusicStream(
     val url: String,
+    /** Its music video, if the add-on has one (played silently behind Now Playing). */
+    val video: MusicVideo? = null,
     /** "hls" or "dash" for streamed formats; null for a plain file. */
     val manifest: String?,
     val encrypted: Boolean,

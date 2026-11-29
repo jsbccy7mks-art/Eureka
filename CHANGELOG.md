@@ -7,6 +7,8 @@
 - Start radio: hold OK on a song or an artist. A radio mixes their best-known songs with songs by
   artists like them, and keeps going.
 - OK on the song that's already playing opens Now Playing.
+- Music videos: when the add-on sends one with a song, it plays silently behind Now Playing, in
+  time with the music (darkened so the words stay clear). The cover itself stays still.
 
 **Fixed**
 - Music rows: the left edge of the first cover is no longer cut off, and moving left and right

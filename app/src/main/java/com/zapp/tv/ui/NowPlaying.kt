@@ -172,6 +172,8 @@ fun NowPlayingScreen(music: MusicPlayer, lyricsOf: suspend (com.zapp.tv.data.Mus
 
     Box(Modifier.fillMaxSize().trapFocus()) {
         ColourWash(colors, music.playing)
+        // The song's music video, silent behind everything, when the add-on has one.
+        music.stream?.video?.let { v -> BackgroundVideo(music, v) }
         Row(
             Modifier.fillMaxSize().padding(horizontal = 72.dp, vertical = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -376,6 +378,57 @@ private fun LyricsView(lyrics: com.zapp.tv.data.Lyrics?, position: Long, modifie
                 }
             }
         }
+    }
+}
+
+/**
+ * A music video playing silently behind Now Playing, kept in time with the song (or looping on its
+ * own when it's a different cut). Darkened so the words and buttons stay easy to read.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun BackgroundVideo(music: MusicPlayer, v: com.zapp.tv.data.MusicVideo) {
+    val context = LocalContext.current
+    val player = remember(v.url) {
+        androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
+            volume = 0f
+            repeatMode = if (v.independent) androidx.media3.common.Player.REPEAT_MODE_ONE else androidx.media3.common.Player.REPEAT_MODE_OFF
+            setMediaItem(androidx.media3.common.MediaItem.fromUri(v.url))
+            prepare()
+        }
+    }
+    var showing by remember(v.url) { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(player) {
+        val l = object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() { showing = true }
+        }
+        player.addListener(l)
+        onDispose {
+            player.removeListener(l)
+            player.release()
+        }
+    }
+    // Follow the song: play and pause with it, and stay within a moment of where it is.
+    LaunchedEffect(player) {
+        if (!v.independent) player.seekTo(music.player.currentPosition)
+        while (true) {
+            player.playWhenReady = music.playing
+            if (!v.independent && music.playing) {
+                val drift = kotlin.math.abs(player.currentPosition - music.player.currentPosition)
+                if (drift > 400) player.seekTo(music.player.currentPosition + 150)
+            }
+            delay(1_000)
+        }
+    }
+    val alpha by animateFloatAsState(if (showing) 1f else 0f, tween(900), label = "video")
+    Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx -> android.view.TextureView(ctx) },
+            update = { view -> player.setVideoTextureView(view) },
+            modifier = Modifier.fillMaxSize(),
+        )
+        // Darker on the right where the words are, lighter over the left.
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0x99000000), Color(0xCC000000)))))
     }
 }
 
