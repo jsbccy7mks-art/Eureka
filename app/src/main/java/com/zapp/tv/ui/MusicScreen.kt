@@ -377,6 +377,7 @@ private fun ArtistMenu(a: MusicArtist, onOpen: () -> Unit, onRadio: () -> Unit, 
 }
 
 /** A row of cards: the focus ring is never cut at the edges, and the row glides without a bounce. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun MusicRow(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     val rowFocus = remember { RowFocus() }
