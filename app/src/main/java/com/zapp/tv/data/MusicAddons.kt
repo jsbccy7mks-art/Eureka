@@ -297,6 +297,47 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
         st
     }
 
+    // ---- matching songs, albums and artists from elsewhere to your add-ons
+
+    private fun norm(x: String) = x.lowercase()
+        .replace(Regex("\\(.*?\\)|\\[.*?]"), " ")
+        .replace(Regex("\\b(feat|ft|featuring)\\b.*"), " ")
+        .filter { it.isLetterOrDigit() || it == ' ' }
+        .split(' ').filter { it.isNotBlank() }.joinToString(" ")
+
+    private fun similar(a: String, b: String): Boolean {
+        val x = norm(a)
+        val y = norm(b)
+        return x.isNotEmpty() && y.isNotEmpty() && (x == y || x.contains(y) || y.contains(x))
+    }
+
+    /** One add-on's copy of a song: same title and artist, else its closest title. */
+    private fun matchIn(a: MusicAddon, t: MusicTrack): MusicTrack? {
+        val o = getJson(a, listOf("search"), mapOf("q" to "${t.artist} ${t.title}".trim())) ?: return null
+        val found = o.optJSONArray("tracks").objects().mapNotNull { track(it, a.id) }
+        return found.firstOrNull { similar(it.title, t.title) && (t.artist.isBlank() || similar(it.artist, t.artist)) }
+            ?: found.firstOrNull { similar(it.title, t.title) }
+    }
+
+    /** The add-ons' own copy of a song: same title and artist, else the first result. */
+    suspend fun matchTrack(t: MusicTrack): MusicTrack? {
+        val found = search("${t.artist} ${t.title}".trim()).tracks
+        return found.firstOrNull { similar(it.title, t.title) && similar(it.artist, t.artist) }
+            ?: found.firstOrNull { similar(it.title, t.title) }
+            ?: found.firstOrNull()
+    }
+
+    suspend fun matchAlbum(a: MusicAlbum): MusicAlbum? {
+        val found = search("${a.artist.orEmpty()} ${a.title}".trim()).albums
+        return found.firstOrNull { similar(it.title, a.title) && (a.artist == null || it.artist == null || similar(it.artist, a.artist)) }
+            ?: found.firstOrNull { similar(it.title, a.title) }
+    }
+
+    suspend fun matchArtist(a: MusicArtist): MusicArtist? {
+        val found = search(a.name).artists
+        return found.firstOrNull { similar(it.name, a.name) } ?: found.firstOrNull()
+    }
+
     private fun remember(t: MusicTrack, st: MusicStream) {
         val until = st.expiresAt?.let { it * 1000 - 60_000 } ?: (System.currentTimeMillis() + 10 * 60_000)
         synchronized(streams) {
