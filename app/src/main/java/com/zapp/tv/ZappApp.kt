@@ -1,6 +1,7 @@
 package com.zapp.tv
 
 import coil3.request.crossfade
+import coil3.imageDecoderEnabled
 
 import android.app.Application
 import com.zapp.tv.addons.MediaRepository
@@ -16,6 +17,8 @@ class ZappApp : Application(), coil3.SingletonImageLoader.Factory {
     /** Artwork appears with a short fade (long fades make scrolling feel slow); none in Performance mode. */
     override fun newImageLoader(context: coil3.PlatformContext): coil3.ImageLoader = coil3.ImageLoader.Builder(context)
         .crossfade(if (settings.performanceMode) 0 else 120)
+        // The screen tests' simulated Android can't run the newer image decoder (on a TV it's used).
+        .imageDecoderEnabled(android.os.Build.FINGERPRINT != "robolectric")
         .components {
             add(coil3.svg.SvgDecoder.Factory())
             add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { httpClient }))
