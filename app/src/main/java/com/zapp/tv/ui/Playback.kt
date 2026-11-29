@@ -742,22 +742,37 @@ fun FullscreenVideo(playback: Playback, modifier: Modifier = Modifier) {
 /**
  * Films and episodes wait for a little more video before they start (and after a stall) than live
  * channels do, so they don't stop to buffer straight after starting. Channels keep the quick start.
- * A DefaultLoadControl itself (not a wrapper), so everything else it does stays exactly as it was.
+ * Every other part of the player's own load control is passed through unchanged.
  */
 @OptIn(UnstableApi::class)
-private class FilmStartBuffer(minMs: Int, maxMs: Int, startMs: Int, rebufferMs: Int) : DefaultLoadControl(
-    androidx.media3.exoplayer.upstream.DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
-    minMs,
-    maxMs,
-    startMs,
-    rebufferMs,
-    DefaultLoadControl.DEFAULT_TARGET_BUFFER_BYTES,
-    DefaultLoadControl.DEFAULT_PRIORITIZE_TIME_OVER_SIZE_THRESHOLDS,
-    DefaultLoadControl.DEFAULT_BACK_BUFFER_DURATION_MS,
-    DefaultLoadControl.DEFAULT_RETAIN_BACK_BUFFER_FROM_KEYFRAME,
-) {
+private class FilmStartBuffer(minMs: Int, maxMs: Int, startMs: Int, rebufferMs: Int) : androidx.media3.exoplayer.LoadControl {
+    // The player's own load control, set up through its builder; every call goes straight to it,
+    // except the check before playback starts.
+    private val inner: DefaultLoadControl = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(minMs, maxMs, startMs, rebufferMs)
+        .build()
+
+    override fun onPrepared(playerId: androidx.media3.exoplayer.analytics.PlayerId) = inner.onPrepared(playerId)
+    override fun onTracksSelected(
+        parameters: androidx.media3.exoplayer.LoadControl.Parameters,
+        trackGroups: androidx.media3.exoplayer.source.TrackGroupArray,
+        trackSelections: Array<out androidx.media3.exoplayer.trackselection.ExoTrackSelection?>,
+    ) = inner.onTracksSelected(parameters, trackGroups, trackSelections)
+    override fun onStopped(playerId: androidx.media3.exoplayer.analytics.PlayerId) = inner.onStopped(playerId)
+    override fun onReleased(playerId: androidx.media3.exoplayer.analytics.PlayerId) = inner.onReleased(playerId)
+    override fun getAllocator(playerId: androidx.media3.exoplayer.analytics.PlayerId): androidx.media3.exoplayer.upstream.Allocator = inner.getAllocator(playerId)
+    override fun getBackBufferDurationUs(playerId: androidx.media3.exoplayer.analytics.PlayerId): Long = inner.getBackBufferDurationUs(playerId)
+    override fun retainBackBufferFromKeyframe(playerId: androidx.media3.exoplayer.analytics.PlayerId): Boolean = inner.retainBackBufferFromKeyframe(playerId)
+    override fun shouldContinueLoading(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean = inner.shouldContinueLoading(parameters)
+    override fun shouldContinuePreloading(
+        playerId: androidx.media3.exoplayer.analytics.PlayerId,
+        timeline: androidx.media3.common.Timeline,
+        mediaPeriodId: androidx.media3.exoplayer.source.MediaSource.MediaPeriodId,
+        bufferedDurationUs: Long,
+    ): Boolean = inner.shouldContinuePreloading(playerId, timeline, mediaPeriodId, bufferedDurationUs)
+
     override fun shouldStartPlayback(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean {
-        if (!super.shouldStartPlayback(parameters)) return false
+        if (!inner.shouldStartPlayback(parameters)) return false
         if (!film) return true
         val need = if (parameters.rebuffering) REBUFFER_US else START_US
         return parameters.bufferedDurationUs >= need
