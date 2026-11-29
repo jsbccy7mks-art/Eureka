@@ -1,0 +1,18 @@
+# Axon's startup profile: everything in the app is compiled ahead of time on the TV, so screens,
+# scrolling and the player run fast from the first launch instead of warming up over days.
+# (The libraries' own profiles - Compose, Media3 and the rest - are merged in by the build.)
+HSPLcom/zapp/tv/**->**(**)**
+Lcom/zapp/tv/**;
+# Hot paths outside the libraries' own profiles: images, networking, coroutines and the player.
+HSPLcoil/**->**(**)**
+Lcoil/**;
+HSPLokhttp3/**->**(**)**
+Lokhttp3/**;
+HSPLokio/**->**(**)**
+Lokio/**;
+HSPLkotlinx/coroutines/**->**(**)**
+Lkotlinx/coroutines/**;
+HSPLandroidx/media3/exoplayer/**->**(**)**
+Landroidx/media3/exoplayer/**;
+HSPLandroidx/compose/foundation/lazy/**->**(**)**
+HSPLandroidx/compose/ui/focus/**->**(**)**

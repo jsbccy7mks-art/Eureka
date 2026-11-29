@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -463,7 +464,7 @@ private fun MusicRow(content: androidx.compose.foundation.lazy.LazyListScope.() 
             Modifier
                 .extendLeft(40.dp)
                 // Cards are measured on screen; the first one in view starts a margin in from the row's edge.
-                .onGloballyPositioned { rowFocus.start = it.positionInRoot().x + margin }
+                .onPlaced { rowFocus.start = it.positionInRoot().x + margin }
                 .focusProperties { enter = { rowFocus.target() } },
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 8.dp, bottom = 8.dp),
@@ -607,7 +608,7 @@ private fun Modifier.inRow(): Modifier {
     var coords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     return this
         .trackedFocusRequester(r)
-        .onGloballyPositioned {
+        .onPlaced {
             coords = it
             // On screen, not within the card's own box (every card would read 0 there).
             rf.cards[r] = it.positionInRoot().x
