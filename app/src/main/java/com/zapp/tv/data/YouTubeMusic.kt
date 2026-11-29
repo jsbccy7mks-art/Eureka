@@ -1,6 +1,7 @@
 package com.zapp.tv.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
@@ -147,8 +148,8 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
         fun items(filter: String) = ask("search", JSONObject().put("query", q.trim()).put("params", java.net.URLDecoder.decode(filter, "UTF-8")))
             ?.let { find(it, "musicResponsiveListItemRenderer") }.orEmpty()
         kotlinx.coroutines.coroutineScope {
-            val songs = kotlinx.coroutines.async { items(SONGS).mapNotNull { song(it) }.take(30) }
-            val albums = kotlinx.coroutines.async {
+            val songs = async { items(SONGS).mapNotNull { song(it) }.take(30) }
+            val albums = async {
                 items(ALBUMS).mapNotNull { r ->
                     val id = browseId(r)?.takeIf { it.startsWith("MPRE") } ?: return@mapNotNull null
                     val parts = flexRuns(r, 1).map { it.optString("text") }.filter { it.isNotBlank() && it != " • " }
@@ -156,13 +157,13 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
                         parts.getOrNull(1), bestThumb(r.optJSONObject("thumbnail")), parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }, null, ID)
                 }.take(20)
             }
-            val artists = kotlinx.coroutines.async {
+            val artists = async {
                 items(ARTISTS).mapNotNull { r ->
                     val id = browseId(r)?.takeIf { it.startsWith("UC") } ?: return@mapNotNull null
                     MusicArtist(id, flexRuns(r, 0).joinToString("") { it.optString("text") }, bestThumb(r.optJSONObject("thumbnail")), emptyList(), ID)
                 }.take(20)
             }
-            val playlists = kotlinx.coroutines.async {
+            val playlists = async {
                 items(PLAYLISTS).mapNotNull { r ->
                     val id = browseId(r)?.takeIf { it.startsWith("VL") } ?: return@mapNotNull null
                     val parts = flexRuns(r, 1).map { it.optString("text") }.filter { it.isNotBlank() && it != " • " }
