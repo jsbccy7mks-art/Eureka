@@ -101,8 +101,11 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
 
     /** Reads an add-on's manifest and installs it (replacing one with the same id). */
     suspend fun install(manifestUrl: String): MusicAddon = withContext(Dispatchers.IO) {
-        val url = manifestUrl.trim().let { if (it.startsWith("stremio://")) "https://" + it.removePrefix("stremio://") else it }
-        if (url.toHttpUrlOrNull() == null || !url.endsWith("manifest.json")) throw MusicException("That isn't an add-on link. It should end in manifest.json.")
+        // Some add-ons give their link without /manifest.json on the end: it's added here.
+        val url = manifestUrl.trim()
+            .let { if (it.startsWith("stremio://")) "https://" + it.removePrefix("stremio://") else it }
+            .let { if (it.endsWith("manifest.json")) it else it.trimEnd('/') + "/manifest.json" }
+        if (url.toHttpUrlOrNull() == null) throw MusicException("That isn't an add-on link.")
         val body = text(url) ?: throw MusicException("Couldn't open that add-on. Check the link and try again.")
         val o = runCatching { JSONObject(body) }.getOrNull() ?: throw MusicException("That link didn't give an add-on description.")
         val resources = o.optJSONArray("resources").strings()

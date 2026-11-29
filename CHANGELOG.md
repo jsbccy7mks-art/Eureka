@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.73.3
+
+**Changed**
+- Music add-on links without /manifest.json on the end now install (it's added for you).
+
 ## 0.73.2
 
 **New**
