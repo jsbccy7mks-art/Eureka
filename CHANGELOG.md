@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.74.1
+
+**Changed**
+- Music: a clearer message when an add-on refuses a search or a song — "refused access; may need
+  an Eclipse account or have other restrictions" — instead of a bare code. The add-on test in
+  Settings says the same.
+
 ## 0.74.0
 
 **New**

@@ -357,7 +357,7 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
         val (code, body) = runCatching {
             http.newCall(Request.Builder().url(u).header("Accept", "application/json").build()).execute().use { r -> r.code to r.body?.string().orEmpty() }
         }.getOrElse { throw MusicException("couldn't reach it") }
-        if (code == 401 || code == 403) throw MusicException("turned Axon away ($code)")
+        if (code == 401 || code == 403) throw MusicException("refused access ($code) — may need an Eclipse account or have other restrictions")
         if (code == 404) throw MusicException("doesn't have it")
         if (code !in 200..299) throw MusicException("error $code")
         val o = runCatching { JSONObject(body) }.getOrNull() ?: throw MusicException("unreadable answer")
@@ -386,14 +386,14 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
             val (c, o) = call(listOf("resolve"), mapOf("isrc" to song.isrc!!, "title" to song.title, "artist" to song.artist))
             val item = if (o?.has("item") == true) o.optJSONObject("item") else o
             id = item?.s("id")
-            out.append("Resolve: ${if (c < 0) "no answer" else "code $c"}; fields: ${keys(o)}")
+            out.append("Resolve: ${if (c < 0) "no answer" else "code $c"}${if (c == 401 || c == 403) " — refused access (may need an Eclipse account or have other restrictions)" else ""}; fields: ${keys(o)}")
             if (item != null && item !== o) out.append("; item: ${keys(item)}")
             out.append(if (id != null) "; found it." else "; didn't find it.")
         } else if ("search" in a.resources) {
             val (c, o) = call(listOf("search"), mapOf("q" to "The Weeknd Blinding Lights"))
             val first = o?.optJSONArray("tracks")?.optJSONObject(0)
             id = first?.s("id")
-            out.append("Search: code $c; songs: ${o?.optJSONArray("tracks")?.length() ?: 0}")
+            out.append("Search: code $c${if (c == 401 || c == 403) " — refused access (may need an Eclipse account or have other restrictions)" else ""}; songs: ${o?.optJSONArray("tracks")?.length() ?: 0}")
             if (first != null) out.append("; song fields: ${keys(first)}")
         }
         if (id != null && "stream" in a.resources) {
@@ -430,7 +430,7 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
                 delay(((retry ?: 2).coerceIn(1, 4)) * 1000)
                 continue
             }
-            if (code == 401 || code == 403) throw MusicException("${a.name} turned this down (code $code). It may only work in its own app, or its link may need making again.")
+            if (code == 401 || code == 403) throw MusicException("${a.name} refused access ($code). It may need an Eclipse account, or have other restrictions; its link may also need making again.")
             throw MusicException(o?.optJSONObject("notice")?.s("message") ?: o?.s("error") ?: "${a.name} couldn't play this song (code $code).")
         }
     }
