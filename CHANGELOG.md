@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.81.0
+
+**Faster**
+- Axon is now built on the latest Android tools and screen framework (it was two years behind).
+  Scrolling, focus and lists are smoother across the app, especially on lower-powered boxes.
+- Axon's own screens are now compiled ahead of time on the TV, not just the libraries it uses, so
+  pages and scrolling run at full speed from the first launch instead of warming up over a few days.
+  (Android does this in the background while the TV is idle, so give it a little while after updating.)
+
 ## 0.80.0
 
 **New**
