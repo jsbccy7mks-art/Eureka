@@ -143,10 +143,10 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                 is MusicPage.Album -> AlbumPage(vm, music, page.album, onMenu) { pages += it }
                 is MusicPage.Artist -> ArtistPage(vm, music, page.artist, onMenu) { pages += it }
                 is MusicPage.Playlist -> PlaylistPage(vm, music, page.playlist, onMenu)
-                null -> LazyColumn(
+                null -> PivotScrolling(110.dp) { LazyColumn(
                     Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
-                    contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 110.dp),
                 ) {
                     item(key = "head") {
                         Column {
@@ -226,16 +226,23 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                             }
                         }
                     }
-                }
+                } }
             }
         }
-        NowPlayingBar(music)
+    }
+    LaunchedEffect(music.openArtist) {
+        val name = music.openArtist ?: return@LaunchedEffect
+        music.openArtist = null
+        pages += MusicPage.Artist(com.zapp.tv.data.MusicArtist("q:$name", name, null, emptyList(), com.zapp.tv.data.MusicDiscovery.UNMATCHED))
     }
     artistMenuFor?.let { a ->
         ArtistMenu(a, onOpen = { pages += MusicPage.Artist(a) }, onRadio = { startRadio(null, a.name) }) { artistMenuFor = null }
     }
     menuFor?.let { t ->
-        TrackMenu(t, music, onRadio = { startRadio(t, t.artist) }, onArtist = { pages += MusicPage.Artist(com.zapp.tv.data.MusicArtist("q:${t.artist}", t.artist, null, emptyList(), com.zapp.tv.data.MusicDiscovery.UNMATCHED)) }, onAlbum = t.album?.let { al ->
+        TrackMenu(t, music, onRadio = {
+            vm.showToast("Starting radio from ${t.title}…")
+            music.startRadio(t) { vm.showToast("Couldn't find songs for a radio from ${t.title}") }
+        }, onArtist = { pages += MusicPage.Artist(com.zapp.tv.data.MusicArtist("q:${t.artist}", t.artist, null, emptyList(), com.zapp.tv.data.MusicDiscovery.UNMATCHED)) }, onAlbum = t.album?.let { al ->
             { pages += MusicPage.Album(com.zapp.tv.data.MusicAlbum("q:$al|${t.artist}", al, t.artist, t.artwork, null, null, com.zapp.tv.data.MusicDiscovery.UNMATCHED)) }
         }) { menuFor = null }
     }
@@ -257,8 +264,8 @@ private fun ArtistMenu(a: MusicArtist, onOpen: () -> Unit, onRadio: () -> Unit, 
         ) {
             Text(a.name, fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
             Spacer(Modifier.height(6.dp))
-            MenuItem("◎", "Start radio", first) { onRadio(); onClose() }
-            MenuItem("☺", "Open ${a.name}", null) { onOpen(); onClose() }
+            IconMenuItem(MusicIcon.Radio, "Start radio", first) { onRadio(); onClose() }
+            IconMenuItem(MusicIcon.Artist, "Open ${a.name}", null) { onOpen(); onClose() }
         }
     }
 }
@@ -266,7 +273,7 @@ private fun ArtistMenu(a: MusicArtist, onOpen: () -> Unit, onRadio: () -> Unit, 
 /** A row of cards: the focus ring is never cut at the edges, and the row glides without a bounce. */
 @Composable
 private fun MusicRow(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
-    RowScrolling(40.dp) {
+    RowScrolling(40.dp, middle = 0f) {
         LazyRow(
             Modifier.extendLeft(40.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -292,11 +299,11 @@ private fun TrackMenu(t: MusicTrack, music: MusicPlayer, onRadio: () -> Unit, on
         ) {
             Text(t.title, fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp))
             if (t.artist.isNotBlank()) Text(t.artist, color = ZappColors.Faint, fontSize = TextSize.Small, modifier = Modifier.padding(start = 10.dp, bottom = 8.dp))
-            MenuItem("▶", "Play next", first) { music.playNext(t); onClose() }
-            MenuItem("+", "Add to queue", null) { music.addToQueue(t); onClose() }
-            if (t.artist.isNotBlank()) MenuItem("◎", "Start radio", null) { onRadio(); onClose() }
-            if (t.artist.isNotBlank()) MenuItem("☺", "Go to ${t.artist}", null) { onArtist(); onClose() }
-            onAlbum?.let { MenuItem("◉", "Go to the album", null) { it(); onClose() } }
+            IconMenuItem(MusicIcon.PlayNext, "Play next", first) { music.playNext(t); onClose() }
+            IconMenuItem(MusicIcon.AddToQueue, "Add to queue", null) { music.addToQueue(t); onClose() }
+            if (t.artist.isNotBlank()) IconMenuItem(MusicIcon.Radio, "Start radio", null) { onRadio(); onClose() }
+            if (t.artist.isNotBlank()) IconMenuItem(MusicIcon.Artist, "Go to ${t.artist}", null) { onArtist(); onClose() }
+            onAlbum?.let { IconMenuItem(MusicIcon.Album, "Go to the album", null) { it(); onClose() } }
         }
     }
 }
@@ -342,7 +349,7 @@ private fun CoverCard(art: String?, title: String, sub: String, onLongClick: (()
             onLongClick = onLongClick,
             modifier = Modifier.size(168.dp),
             shape = RoundedCornerShape(10.dp),
-            focusScale = 1.04f,
+            focusScale = 1f,
             restColor = ZappColors.Glass,
             focusColor = ZappColors.Glass,
             ring = true,
@@ -363,7 +370,7 @@ private fun ArtistCard(a: MusicArtist, onLongClick: (() -> Unit)? = null, onClic
             onLongClick = onLongClick,
             modifier = Modifier.size(132.dp),
             shape = CircleShape,
-            focusScale = 1.04f,
+            focusScale = 1f,
             restColor = ZappColors.Glass,
             focusColor = ZappColors.Glass,
             ring = true,
@@ -521,65 +528,3 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
     }
 }
 
-/** What's playing: cover, title, progress and the buttons. */
-@Composable
-private fun NowPlayingBar(music: MusicPlayer) {
-    val t = music.current ?: return
-    var progress by remember { mutableFloatStateOf(0f) }
-    var timeText by remember { mutableStateOf("") }
-    LaunchedEffect(t.id) {
-        while (true) {
-            val d = music.player.duration.takeIf { it > 0 } ?: (t.durationSec?.times(1000L) ?: 0L)
-            val p = music.player.currentPosition
-            progress = if (d > 0) (p.toFloat() / d).coerceIn(0f, 1f) else 0f
-            timeText = if (d > 0) "${duration((p / 1000).toInt())} / ${duration((d / 1000).toInt())}" else ""
-            delay(500)
-        }
-    }
-    Column(Modifier.fillMaxWidth().background(ZappColors.Panel)) {
-        Box(Modifier.fillMaxWidth().height(3.dp).background(Color(0x22FFFFFF))) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(progress).background(ZappColors.Brand2))
-        }
-        Row(Modifier.padding(horizontal = 40.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            // The song itself: OK opens Now Playing, full screen.
-            FocusSurface(
-                onClick = { music.fullScreen = true },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp),
-                focusScale = 1f,
-            ) { focused ->
-            Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(ZappColors.Glass)) {
-                t.artwork?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(t.title, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (focused) ZappColors.OnFocus else ZappColors.Text)
-                Text(
-                    music.preparing ?: music.error ?: listOfNotNull(
-                        t.artist.takeIf { it.isNotBlank() },
-                        timeText.takeIf { it.isNotBlank() },
-                        music.stream?.let { st -> listOfNotNull(st.via, st.quality, st.note?.let { "($it)" }).joinToString(" · ") },
-                    ).joinToString("  ·  "),
-                    color = if (music.error != null && music.preparing == null) ZappColors.Error else if (focused) ZappColors.OnFocusDim else ZappColors.Dim,
-                    fontSize = TextSize.Small,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            }
-            }
-            Spacer(Modifier.width(14.dp))
-            if (music.preparing != null) {
-                ZappLoader(16.dp)
-                Spacer(Modifier.width(14.dp))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ZButton("⏮", { music.previous() })
-                ZButton(if (music.playing) "Pause" else "Play", { music.toggle() }, style = ButtonStyle.Primary)
-                ZButton("⏭", { music.next() })
-                ZButton("Stop", { music.stop() }, style = ButtonStyle.Quiet)
-            }
-        }
-    }
-}

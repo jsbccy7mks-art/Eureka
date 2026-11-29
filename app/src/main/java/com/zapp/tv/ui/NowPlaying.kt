@@ -220,24 +220,37 @@ fun NowPlayingScreen(music: MusicPlayer, lyricsOf: suspend (com.zapp.tv.data.Mus
                     color = Color.White,
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    listOfNotNull(t.artist.takeIf { it.isNotBlank() }, t.album).joinToString("  —  "),
-                    fontSize = 18.sp,
-                    color = Color.White.copy(alpha = 0.72f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // The artist (OK opens their page) and the album.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (t.artist.isNotBlank()) {
+                        FocusSurface(
+                            onClick = { music.openArtist = t.artist },
+                            shape = RoundedCornerShape(8.dp),
+                            focusScale = 1f,
+                            focusColor = Color.White,
+                        ) { f ->
+                            Text(t.artist, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = if (f) Color(0xFF101218) else Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }
+                    }
+                    t.album?.let {
+                        Text("  —  $it", fontSize = 18.sp, color = Color.White.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 if (music.showLyrics) {
                     Spacer(Modifier.height(14.dp))
                     LyricsView(lyrics, position, Modifier.weight(1f).fillMaxWidth())
                 }
-                if (!music.showLyrics) music.stream?.let { st ->
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        st.quality?.let { QualityTag(it) }
-                        Text(st.via + (st.note?.let { "  ($it)" } ?: ""), fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.5f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                // Quality on the left; lyrics, radio and ⓘ (where it's playing from) on the right.
+                Spacer(Modifier.height(10.dp))
+                var info by remember { mutableStateOf(false) }
+                Row(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    music.stream?.quality?.let { QualityTag(it) }
+                    Spacer(Modifier.weight(1f))
+                    MusicRoundButton(MusicIcon.Lyrics, 40.dp, on = music.showLyrics) { music.showLyrics = !music.showLyrics }
+                    MusicRoundButton(MusicIcon.Radio, 40.dp) { music.startRadio(t) }
+                    MusicRoundButton(MusicIcon.Info, 40.dp, on = info) { info = !info }
                 }
+                if (info) StreamInfo(music) { info = false }
                 Spacer(Modifier.height(if (music.showLyrics) 14.dp else 26.dp))
                 SeekBar(music, position, duration)
                 Spacer(Modifier.height(8.dp))
@@ -264,8 +277,6 @@ fun NowPlayingScreen(music: MusicPlayer, lyricsOf: suspend (com.zapp.tv.data.Mus
                     PlayerIconButton(if (music.playing) PlayerIcon.Pause else PlayerIcon.Play, 76.dp, 36.dp, playFocus, tint = Color.White) { music.toggle() }
                     Spacer(Modifier.width(32.dp))
                     PlayerIconButton(PlayerIcon.Next, 56.dp, 26.dp, null, tint = Color.White) { music.next() }
-                    Spacer(Modifier.width(32.dp))
-                    LyricsButton(music.showLyrics) { music.showLyrics = !music.showLyrics }
                 }
                 // ---- what's next
                 val upcoming = if (music.showLyrics) emptyList() else music.queue.drop(music.index + 1).take(2)
@@ -287,6 +298,48 @@ fun NowPlayingScreen(music: MusicPlayer, lyricsOf: suspend (com.zapp.tv.data.Mus
                     }
                 }
             }
+        }
+    }
+}
+
+/** ⓘ on Now Playing: where the song is playing from, its quality, and which add-ons couldn't play it. */
+@Composable
+private fun StreamInfo(music: MusicPlayer, onClose: () -> Unit) {
+    val t = music.current ?: return
+    val st = music.stream
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(60)
+        first.tryRequest()
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier.wrapFocus().width(460.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("About this stream", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            @Composable
+            fun line(k: String, v: String?) {
+                if (v.isNullOrBlank()) return
+                Row {
+                    Text(k, color = ZappColors.Faint, fontSize = TextSize.Body, modifier = Modifier.width(140.dp))
+                    Text(v, color = ZappColors.Text, fontSize = TextSize.Body)
+                }
+            }
+            line("Playing from", st?.via ?: (if (music.preparing != null) "Finding it…" else null))
+            line("Quality", st?.quality)
+            line("Format", st?.manifest?.uppercase() ?: st?.let { "File" })
+            line("Encrypted", st?.let { if (it.encrypted) "Yes" else "No" })
+            line("Music video", st?.video?.let { "Yes" })
+            line("ISRC", t.isrc)
+            if (!st?.tried.isNullOrEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text("Also asked", color = ZappColors.Faint, fontSize = TextSize.Label, letterSpacing = 1.2.sp)
+                st?.tried?.forEach { Text(it, color = ZappColors.Dim, fontSize = TextSize.Small) }
+            }
+            Spacer(Modifier.height(8.dp))
+            ZButton("Close", onClose, style = ButtonStyle.Primary, focusRequester = first)
         }
     }
 }

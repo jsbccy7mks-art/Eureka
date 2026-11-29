@@ -5,6 +5,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -242,99 +245,56 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
     }
 
     /**
-     * The audio for a track. Add-ons that play songs found elsewhere ("resolve", like Eclipse's
-     * Cloud) are asked first; the track's own add-on is the backup (or the only one with [ownOnly]).
-     * When an add-on is still getting a song ready (503 with Retry-After), [onNotice] gets its
-     * message and it's asked again, for up to about 30 seconds.
+     * The audio for a track: every installed add-on that could play it is asked at once (its own
+     * add-on directly, add-ons that play songs found elsewhere by matching it, the rest by searching
+     * them for it), and the first to come back with something playable wins. [ownOnly]: just the
+     * track's own add-on (used when a stream from another one wouldn't play).
      */
-    suspend fun stream(t0: MusicTrack, ownOnly: Boolean = false, onNotice: (String) -> Unit = {}): MusicStream = withContext(Dispatchers.IO) {
-        if (!ownOnly) cached(t0)?.let { return@withContext it }
-        // Why a playing add-on (like Cloud) wasn't used, shown beside the backup's name.
-        var skipped: String? = null
-        // A song from a chart or a list (not from an add-on yet): a playing add-on (like Cloud) may
-        // take it as it is; otherwise it's found by searching your add-ons.
-        val t = if (t0.addonId == MusicDiscovery.UNMATCHED) {
-            if (!ownOnly) {
-                for (p in installed().filter { "resolve" in it.resources && "stream" in it.resources }) {
-                    try {
-                        val id = resolve(p, t0) ?: continue
-                        val st = streamFrom(p, id, null, onNotice)
-                        if (st.encrypted && st.licenseUrl == null) {
-                            skipped = "${p.name}: encrypted"
-                            continue
-                        }
-                        remember(t0, st)
-                        return@withContext st
-                    } catch (e: Exception) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                        skipped = "${p.name}: ${e.message}"
-                    }
-                }
-            }
-            onNotice("Finding ${t0.title} in your add-ons…")
-            matchTrack(t0) ?: throw MusicException("Couldn't find ${t0.title} in your music add-ons.")
-        } else {
-            t0
-        }
-        var problem: Exception? = null
+    suspend fun stream(t: MusicTrack, ownOnly: Boolean = false, onNotice: (String) -> Unit = {}): MusicStream = withContext(Dispatchers.IO) {
+        if (!ownOnly) cached(t)?.let { return@withContext it }
+        val all = installed().filter { "stream" in it.resources }
+        val own = all.firstOrNull { it.id == t.addonId }
+        val tries = ArrayList<Pair<String, suspend () -> MusicStream>>()
+        if (own != null) tries += own.name to { streamFrom(own, t.id, t.streamUrl, onNotice) }
         if (!ownOnly) {
-            for (p in installed().filter { it.id != t.addonId && "resolve" in it.resources && "stream" in it.resources }) {
-                try {
-                    val id = resolve(p, t) ?: continue
-                    val st = streamFrom(p, id, null, onNotice)
-                    // Encrypted audio we can't unlock: leave it to the backup.
-                    if (st.encrypted && st.licenseUrl == null) {
-                        skipped = "${p.name}: encrypted"
-                        continue
+            for (p in all) {
+                if (p.id == t.addonId) continue
+                when {
+                    "resolve" in p.resources -> tries += p.name to { streamFrom(p, resolve(p, t), null, onNotice) }
+                    "search" in p.resources -> tries += p.name to {
+                        val m = matchIn(p, t) ?: throw MusicException("doesn't have it")
+                        streamFrom(p, m.id, m.streamUrl, onNotice)
                     }
-                    remember(t, st)
-                    return@withContext st
-                } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    problem = e
-                    skipped = "${p.name}: ${e.message}"
                 }
             }
         }
-        val own = installed().firstOrNull { it.id == t.addonId }
-        if (own == null || "stream" !in own.resources) throw (problem ?: MusicException("No music add-on could play this song."))
-        val st = streamFrom(own, t.id, t.streamUrl, onNotice).copy(note = skipped)
+        if (tries.isEmpty()) throw MusicException("No music add-on can play this song.")
+        val problems = java.util.Collections.synchronizedList(ArrayList<String>())
+        val st = coroutineScope {
+            val winner = kotlinx.coroutines.CompletableDeferred<MusicStream>()
+            val jobs = tries.map { (name, attempt) ->
+                launch {
+                    try {
+                        val s = attempt()
+                        // Encrypted audio we can't unlock doesn't count.
+                        if (s.encrypted && s.licenseUrl == null) problems += "$name: encrypted" else winner.complete(s)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        problems += "$name: ${e.message}"
+                    }
+                }
+            }
+            launch {
+                jobs.joinAll()
+                winner.completeExceptionally(MusicException(if (problems.size == 1) problems[0] else "None of your music add-ons could play this song."))
+            }
+            val r = winner.await()
+            coroutineContext.cancelChildren()
+            r
+        }.copy(tried = problems.toList())
         remember(t, st)
-        if (t !== t0) remember(t0, st)
         st
-    }
-
-    // ---- matching songs, albums and artists from elsewhere to your add-ons
-
-    private fun norm(x: String) = x.lowercase()
-        .replace(Regex("\\(.*?\\)|\\[.*?]"), " ")
-        .replace(Regex("\\b(feat|ft|featuring)\\b.*"), " ")
-        .filter { it.isLetterOrDigit() || it == ' ' }
-        .split(' ').filter { it.isNotBlank() }.joinToString(" ")
-
-    private fun similar(a: String, b: String): Boolean {
-        val x = norm(a)
-        val y = norm(b)
-        return x.isNotEmpty() && y.isNotEmpty() && (x == y || x.contains(y) || y.contains(x))
-    }
-
-    /** The add-on's own copy of a song: same title and artist, else the first result. */
-    suspend fun matchTrack(t: MusicTrack): MusicTrack? {
-        val found = search("${t.artist} ${t.title}".trim()).tracks
-        return found.firstOrNull { similar(it.title, t.title) && similar(it.artist, t.artist) }
-            ?: found.firstOrNull { similar(it.title, t.title) }
-            ?: found.firstOrNull()
-    }
-
-    suspend fun matchAlbum(a: MusicAlbum): MusicAlbum? {
-        val found = search("${a.artist.orEmpty()} ${a.title}".trim()).albums
-        return found.firstOrNull { similar(it.title, a.title) && (a.artist == null || it.artist == null || similar(it.artist, a.artist)) }
-            ?: found.firstOrNull { similar(it.title, a.title) }
-    }
-
-    suspend fun matchArtist(a: MusicArtist): MusicArtist? {
-        val found = search(a.name).artists
-        return found.firstOrNull { similar(it.name, a.name) } ?: found.firstOrNull()
     }
 
     private fun remember(t: MusicTrack, st: MusicStream) {
@@ -346,13 +306,13 @@ class MusicAddons(private val http: OkHttpClient, private val settings: Settings
     }
 
     /** Asks a playing add-on for its own id of this song (by ISRC, title and artist). */
-    private fun resolve(p: MusicAddon, t: MusicTrack): String? {
+    private fun resolve(p: MusicAddon, t: MusicTrack): String {
         val q = buildMap {
             t.isrc?.let { put("isrc", it) }
             put("title", t.title)
             if (t.artist.isNotBlank()) put("artist", t.artist)
         }
-        val u = url(p, listOf("resolve"), q) ?: return null
+        val u = url(p, listOf("resolve"), q) ?: throw MusicException("no link")
         val (code, body) = runCatching {
             http.newCall(Request.Builder().url(u).header("Accept", "application/json").build()).execute().use { r -> r.code to r.body?.string().orEmpty() }
         }.getOrElse { throw MusicException("couldn't reach it") }
@@ -476,8 +436,8 @@ data class MusicVideo(val url: String, val muxed: Boolean, val independent: Bool
 /** A song's audio, ready to play. */
 data class MusicStream(
     val url: String,
-    /** Why a preferred add-on wasn't used for this song ("Cloud: encrypted"), when the backup played it. */
-    val note: String? = null,
+    /** Add-ons that couldn't play it, and why (shown under ⓘ on Now Playing). */
+    val tried: List<String> = emptyList(),
     /** Its music video, if the add-on has one (played silently behind Now Playing). */
     val video: MusicVideo? = null,
     /** "hls" or "dash" for streamed formats; null for a plain file. */

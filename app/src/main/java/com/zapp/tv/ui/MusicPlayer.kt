@@ -74,6 +74,32 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
     var queueTick by mutableIntStateOf(0)
         private set
 
+    /** A radio of songs like this artist's (set by the app). */
+    var radioOf: suspend (String) -> List<MusicTrack> = { emptyList() }
+
+    /** An artist to open on the Music page (from Now Playing); the Music page clears it. */
+    var openArtist by mutableStateOf<String?>(null)
+
+    /**
+     * Starts a radio from [t]: when it's the song playing, it carries on and everything after it
+     * becomes the radio; otherwise it starts with [t].
+     */
+    fun startRadio(t: MusicTrack, onEmpty: () -> Unit = {}) {
+        scope.launch {
+            val mix = runCatching { radioOf(t.artist) }.getOrDefault(emptyList())
+                .filterNot { it.title.equals(t.title, true) && it.artist.equals(t.artist, true) }
+            if (mix.isEmpty()) return@launch onEmpty()
+            val now = current
+            if (now != null && now.id == t.id && now.title == t.title) {
+                queue = queue.take(index + 1) + mix
+                queueTick++
+                prepareNext()
+            } else {
+                play(listOf(t) + mix, 0)
+            }
+        }
+    }
+
     /** Plays [t] straight after the current song. */
     fun playNext(t: MusicTrack) {
         if (current == null) return play(listOf(t), 0)

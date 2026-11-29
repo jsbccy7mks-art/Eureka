@@ -95,6 +95,7 @@ fun ZappRoot(vm: AppViewModel) {
             m.onStart = { playback.stop() }
             m.onPlayed = { t -> vm.musicHistory.add(t) }
             m.moreLike = { t -> if (t.artist.isBlank()) emptyList() else vm.musicDiscovery.similarSongs(t.artist) }
+            m.radioOf = { name -> if (name.isBlank()) emptyList() else vm.musicDiscovery.radio(name) }
         }
     }
     DisposableEffect(Unit) { onDispose { music.release() } }
@@ -429,6 +430,16 @@ fun ZappRoot(vm: AppViewModel) {
                 ) {
                     Motion.onArrow(e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown, e.nativeKeyEvent.repeatCount)
                 }
+                if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) MiniPlayerState.lastKey = System.currentTimeMillis()
+                // Play/Pause on the remote, with music on and no film or channel playing: opens Now
+                // Playing (and in Now Playing, plays or pauses).
+                val mediaKey = e.key == androidx.compose.ui.input.key.Key.MediaPlayPause || e.key == androidx.compose.ui.input.key.Key.MediaPlay || e.key == androidx.compose.ui.input.key.Key.MediaPause
+                if (mediaKey && music.current != null && !vodOpen && !playerOpen && playRequest == null) {
+                    if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) {
+                        if (music.fullScreen) music.toggle() else music.fullScreen = true
+                    }
+                    return@onPreviewKeyEvent true
+                }
                 false
             },
     ) {
@@ -551,6 +562,17 @@ fun ZappRoot(vm: AppViewModel) {
                     }
                 }
 
+                // What's playing in Music, floating at the bottom (focusable on the Music page).
+                if (!vodOpen && !playerOpen && playRequest == null && detail == null && collectionOpen == null && !music.fullScreen) {
+                    MiniPlayer(music, interactive = dest == Dest.Music, modifier = Modifier.align(Alignment.BottomCenter))
+                }
+                // Now Playing's artist name: over to their page in Music.
+                LaunchedEffect(music.openArtist) {
+                    if (music.openArtist != null) {
+                        music.fullScreen = false
+                        dest = Dest.Music
+                    }
+                }
                 var railTick by remember { mutableIntStateOf(0) }
                 LaunchedEffect(railLockUntil) {
                     val wait = railLockUntil - System.currentTimeMillis()

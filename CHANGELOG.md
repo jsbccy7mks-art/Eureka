@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.74.0
+
+**New**
+- Music asks every installed music add-on for each song at the same time, and plays whichever
+  comes back first with something playable (encrypted streams it can't unlock don't count).
+- A new mini player: a small floating card at the bottom with the cover, song, artist and quality,
+  play/pause and next. It slides away while you move around and comes back when you stop. It
+  shows on every page while music plays; on the Music page Down reaches it and OK opens Now
+  Playing.
+- Play/Pause on the remote opens Now Playing from anywhere while music plays (and plays or
+  pauses once it's open).
+- Now Playing: OK on the artist's name opens their page; a Radio button starts a radio from the
+  song (it carries on, and what follows becomes the radio); an ⓘ button shows where the song is
+  playing from, its quality and format, and which add-ons couldn't play it. Lyrics has its own
+  button there too.
+- Long-press menus in Music have proper icons (play next, add to queue, radio, artist, album).
+
+**Changed**
+- The add-on's name is no longer shown under the song; the quality badges stay.
+
+**Fixed**
+- Music rows: cards no longer zoom on focus, and the row and page glide to a fixed spot, without
+  the bounce.
+
 ## 0.73.3
 
 **Changed**
