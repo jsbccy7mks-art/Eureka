@@ -990,7 +990,7 @@ private fun Sidebar(
     val width by animateDpAsState(if (open) RailOpenWidth else RailWidth, if (snapShut) androidx.compose.animation.core.snap() else tween(200), label = "rail")
     // The selection bar follows the title's colour too, so the sidebar matches the page.
     val sideTint by androidx.compose.animation.animateColorAsState(
-        (if (FocusStyle.artGlow) ArtTint.color else null) ?: ZappColors.Brand1,
+        (if (FocusStyle.artGlow && !FocusStyle.lite) ArtTint.color else null) ?: ZappColors.Brand1,
         tween(900),
         label = "sideTint",
     )
@@ -1090,7 +1090,7 @@ private fun Sidebar(
                 ) { focused ->
                     Row(Modifier.height(44.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(32.dp).clip(RoundedCornerShape(7.dp)).background(Color(0x22FFFFFF))) {
-                            nowPlaying.artwork?.let { coil.compose.AsyncImage(model = it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                            nowPlaying.artwork?.let { coil3.compose.AsyncImage(model = it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                         }
                         AnimatedVisibility(visible = open, enter = fadeIn(tween(200)), exit = fadeOut(tween(80))) {
                             Column(Modifier.padding(start = 12.dp)) {

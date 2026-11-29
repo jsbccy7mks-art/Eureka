@@ -1,5 +1,9 @@
 package com.zapp.tv.ui
 
+import coil3.toBitmap
+
+import coil3.request.allowHardware
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,7 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.zapp.tv.data.Channel
 import com.zapp.tv.data.ProgrammeHit
 import com.zapp.tv.data.SportEvent
@@ -314,9 +318,9 @@ fun rememberCrestColor(url: String?): Color? {
         if (url == null || color != null) return@LaunchedEffect
         val argb = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             try {
-                val req = coil.request.ImageRequest.Builder(context).data(url).size(64).allowHardware(false).build()
-                val result = coil.Coil.imageLoader(context).execute(req) as? coil.request.SuccessResult ?: return@withContext null
-                val bmp = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@withContext null
+                val req = coil3.request.ImageRequest.Builder(context).data(url).size(64).allowHardware(false).build()
+                val result = coil3.SingletonImageLoader.get(context).execute(req) as? coil3.request.SuccessResult ?: return@withContext null
+                val bmp = result.image.toBitmap() ?: return@withContext null
                 val p = androidx.palette.graphics.Palette.from(bmp).maximumColorCount(12).generate()
                 (p.vibrantSwatch ?: p.darkVibrantSwatch ?: p.lightVibrantSwatch ?: p.dominantSwatch)?.rgb
             } catch (e: Exception) {

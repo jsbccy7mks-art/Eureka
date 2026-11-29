@@ -918,7 +918,7 @@ private fun AddonsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: () -> Uni
                             contentAlignment = Alignment.Center,
                         ) {
                             if (a.manifest.logo != null) {
-                                coil.compose.AsyncImage(model = a.manifest.logo, contentDescription = null, modifier = Modifier.size(30.dp))
+                                coil3.compose.AsyncImage(model = a.manifest.logo, contentDescription = null, modifier = Modifier.size(30.dp))
                             } else {
                                 Text(a.manifest.name.take(1).uppercase(), fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
                             }
@@ -1646,6 +1646,12 @@ private fun AppearancePane(vm: AppViewModel) {
         )
         }
         SettingsGroup("Motion and sound", "") {
+        SettingRow(
+            title = "Performance mode",
+            body = "For slower TV boxes: turns off everything that keeps moving or glowing (glows, blurs, moving artwork, snow, colour washes and picture fades), so scrolling stays smooth.",
+            value = SettingValue.Toggle(s.performanceMode),
+            onClick = { s.performanceMode = !s.performanceMode },
+        )
         SettingRow(
             title = "Moving artwork",
             body = "A slow zoom and pan on the pictures behind Home and details. Turn off if your TV feels slow.",

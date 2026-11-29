@@ -70,7 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.media3.common.C
 import androidx.media3.common.text.Cue
 import androidx.compose.ui.layout.ContentScale
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow

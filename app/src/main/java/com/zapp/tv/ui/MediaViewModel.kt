@@ -857,14 +857,14 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         if (todo.isEmpty()) return
         viewModelScope.launch {
             val gate = kotlinx.coroutines.sync.Semaphore(4)
-            val loader = coil.Coil.imageLoader(getApplication())
+            val loader = coil3.SingletonImageLoader.get(getApplication())
             todo.map { ref ->
                 async {
                     gate.withPermit {
                         val items = runCatching { page(ref, 0) }.getOrDefault(emptyList())
                         items.take(8).forEach { m ->
                             val pic = m.poster ?: return@forEach
-                            loader.enqueue(coil.request.ImageRequest.Builder(getApplication()).data(pic).size(320, 480).build())
+                            loader.enqueue(coil3.request.ImageRequest.Builder(getApplication()).data(pic).size(320, 480).build())
                         }
                     }
                 }

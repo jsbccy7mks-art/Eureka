@@ -1,5 +1,9 @@
 package com.zapp.tv.ui
 
+import coil3.toBitmap
+
+import coil3.request.allowHardware
+
 import kotlinx.coroutines.launch
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import android.graphics.drawable.BitmapDrawable
@@ -61,9 +65,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -80,8 +84,8 @@ internal fun rememberCoverColors(url: String?): List<Color>? {
         val found = withContext(Dispatchers.Default) {
             runCatching {
                 val req = ImageRequest.Builder(context).data(url).size(96).allowHardware(false).build()
-                val r = coil.Coil.imageLoader(context).execute(req) as? SuccessResult ?: return@runCatching null
-                val bmp = (r.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
+                val r = coil3.SingletonImageLoader.get(context).execute(req) as? SuccessResult ?: return@runCatching null
+                val bmp = r.image.toBitmap() ?: return@runCatching null
                 val p = androidx.palette.graphics.Palette.from(bmp).maximumColorCount(16).generate()
                 listOfNotNull(p.vibrantSwatch, p.darkVibrantSwatch, p.mutedSwatch, p.darkMutedSwatch, p.lightVibrantSwatch, p.dominantSwatch)
                     .map { it.rgb }.distinct().take(4)
@@ -108,8 +112,8 @@ internal fun ColourWash(colors: List<Color>?, playing: Boolean) {
     val c3 by animateColorAsState(base.getOrElse(3) { base.getOrElse(1) { base[0] } }, tween(1600), label = "w3")
     var t by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(playing) {
-        // Slow drift while music plays; it rests when paused.
-        if (!playing) return@LaunchedEffect
+        // Slow drift while music plays; it rests when paused (and always in Performance mode).
+        if (!playing || FocusStyle.lite) return@LaunchedEffect
         var last = 0L
         while (true) {
             withFrameNanos { now ->

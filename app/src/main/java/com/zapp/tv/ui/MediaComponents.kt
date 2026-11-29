@@ -1,5 +1,7 @@
 package com.zapp.tv.ui
 
+import coil3.request.crossfade
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.zapp.tv.addons.CatalogRef
 import com.zapp.tv.addons.MetaPreview
 import com.zapp.tv.data.WatchProgress
@@ -307,7 +309,7 @@ fun Artwork(url: String?, title: String, contentScale: ContentScale = ContentSca
             val ctx = androidx.compose.ui.platform.LocalContext.current
             val pic = if (failed && fallback != null && fallback != src) fallback else src
             AsyncImage(
-                model = remember(pic) { coil.request.ImageRequest.Builder(ctx).data(pic).crossfade(false).build() },
+                model = remember(pic) { coil3.request.ImageRequest.Builder(ctx).data(pic).crossfade(false).build() },
                 contentDescription = null,
                 contentScale = contentScale,
                 onError = { failed = true },
@@ -626,7 +628,7 @@ fun ScoreCards(list: List<com.zapp.tv.data.RatingBadge>, imdb: String?, modifier
                 val logo = SCORE_LOGOS[r.source]
                 var logoFailed by remember(logo) { mutableStateOf(logo == null) }
                 if (!logoFailed) {
-                    coil.compose.AsyncImage(
+                    coil3.compose.AsyncImage(
                         model = logo,
                         contentDescription = r.source,
                         contentScale = androidx.compose.ui.layout.ContentScale.Fit,

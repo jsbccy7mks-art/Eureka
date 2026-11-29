@@ -85,7 +85,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -373,6 +373,8 @@ object FocusStyle {
     var trailers by mutableStateOf(true)
     /** Slow zoom and pan on artwork. */
     var drift by mutableStateOf(true)
+    /** Performance mode: every always-moving effect off, whatever the switches above say. */
+    var lite by mutableStateOf(false)
     /** Seconds on a title before its trailer starts. */
     var trailerDelay by mutableStateOf(4)
     /** Trailers with sound. */
@@ -454,7 +456,7 @@ private var glowBlurRadius = 0f
 
 /** A soft, smooth halo in the theme colour behind the focused card, gently pulsing. */
 fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFocusGlow(corner: Float, pulse: Float, alpha: Float = 1f) {
-    if (!FocusStyle.glow) return
+    if (!FocusStyle.glow || FocusStyle.lite) return
     val a = alpha * (0.42f + 0.30f * pulse)
     if (android.os.Build.VERSION.SDK_INT >= 28) {
         // One blurred shape: no steps or bands.
@@ -727,6 +729,7 @@ fun AmbientBackground() {
 /** Just the glow, to lay over artwork so every screen shares the same light. */
 @Composable
 fun AmbientGlow(strengthIn: Float = 1f, modifier: Modifier = Modifier, tint: Color? = null) {
+    if (FocusStyle.lite) return
     val strength = strengthIn * glowFactor
     val c1 by animateColorAsState(tint ?: ZappColors.Brand1, tween(900), label = "glow1")
     val c2 by animateColorAsState(if (tint != null) androidx.compose.ui.graphics.lerp(tint, ZappColors.Brand2, 0.45f) else ZappColors.Brand2, tween(900), label = "glow2")

@@ -1,5 +1,7 @@
 package com.zapp.tv.ui
 
+import coil3.request.crossfade
+
 import android.annotation.SuppressLint
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -68,7 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.zapp.tv.addons.MetaPreview
 import kotlin.math.abs
 
@@ -172,7 +174,7 @@ private fun CollectionArtwork(c: MediaViewModel.CollectionSummary, sepia: Boolea
         url != null -> {
             val ctx = androidx.compose.ui.platform.LocalContext.current
             AsyncImage(
-                model = remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).crossfade(false).build() },
+                model = remember(url) { coil3.request.ImageRequest.Builder(ctx).data(url).crossfade(false).build() },
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 colorFilter = filter,

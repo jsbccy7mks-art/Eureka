@@ -1,5 +1,11 @@
 package com.zapp.tv.ui
 
+import coil3.toBitmap
+
+import coil3.request.crossfade
+
+import coil3.request.allowHardware
+
 import android.annotation.SuppressLint
 import android.graphics.drawable.BitmapDrawable
 import android.os.Build
@@ -50,9 +56,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.palette.graphics.Palette
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -75,8 +81,8 @@ private val artColors = ConcurrentHashMap<String, Int>()
 fun rememberArtColor(url: String?): Color? {
     val context = LocalContext.current
     var color by remember { mutableStateOf<Color?>(null) }
-    LaunchedEffect(url, FocusStyle.artGlow) {
-        if (url == null || !FocusStyle.artGlow) {
+    LaunchedEffect(url, FocusStyle.artGlow, FocusStyle.lite) {
+        if (url == null || !FocusStyle.artGlow || FocusStyle.lite) {
             color = null
             return@LaunchedEffect
         }
@@ -88,7 +94,7 @@ fun rememberArtColor(url: String?): Color? {
             try {
                 val req = ImageRequest.Builder(context).data(url).size(96).allowHardware(false).build()
                 val result = context.imageLoader.execute(req) as? SuccessResult ?: return@withContext null
-                val bmp = (result.drawable as? BitmapDrawable)?.bitmap ?: return@withContext null
+                val bmp = result.image.toBitmap() ?: return@withContext null
                 val p = Palette.from(bmp).maximumColorCount(16).generate()
                 (p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.darkVibrantSwatch ?: p.dominantSwatch)?.rgb
             } catch (e: Exception) {
@@ -107,7 +113,7 @@ fun rememberArtColor(url: String?): Color? {
 
 /** A slow, gentle zoom and pan, so still artwork feels alive (off with "Moving artwork"). */
 fun Modifier.drift(): Modifier = composed {
-    if (!FocusStyle.drift) return@composed this
+    if (!FocusStyle.drift || FocusStyle.lite) return@composed this
     // Back and forth over 26 s; it holds still while you're moving around (smoother scrolling).
     var p by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
@@ -420,9 +426,9 @@ fun BlurredBackdrop(url: String?, modifier: Modifier = Modifier, dim: Float = 0.
     Box(modifier.fillMaxSize()) {
         androidx.compose.animation.Crossfade(targetState = url, animationSpec = tween(800), label = "blurBg") { u ->
             if (u != null) {
-                coil.compose.AsyncImage(
+                coil3.compose.AsyncImage(
                     model = remember(u) {
-                        coil.request.ImageRequest.Builder(context).data(u).size(48, 27).crossfade(false).build()
+                        coil3.request.ImageRequest.Builder(context).data(u).size(48, 27).crossfade(false).build()
                     },
                     contentDescription = null,
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
@@ -434,7 +440,8 @@ fun BlurredBackdrop(url: String?, modifier: Modifier = Modifier, dim: Float = 0.
                             scaleX = 1.15f
                             scaleY = 1.15f
                         }
-                        .then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(40.dp) else Modifier),
+                        // The tiny picture stretched up is soft already; the real blur is skipped in Performance mode.
+                        .then(if (android.os.Build.VERSION.SDK_INT >= 31 && !FocusStyle.lite) Modifier.blur(40.dp) else Modifier),
                 )
             }
         }

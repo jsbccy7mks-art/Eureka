@@ -87,18 +87,19 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Seek-bar previews from Seekr (seekr.tv), Apache-2.0.
     implementation("tv.seekr:seekr-android:0.6.0")
-    implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("io.coil-kt:coil-svg:2.7.0")
+    implementation("io.coil-kt.coil3:coil-compose:3.6.3")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
+    implementation("io.coil-kt.coil3:coil-svg:3.6.3")
     implementation("androidx.palette:palette-ktx:1.0.0")
     // Applies the libraries' built-in startup profiles on sideloaded installs, so screens run fast from the first launch.
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     // Player
-    implementation("androidx.media3:media3-exoplayer:1.5.0")
-    implementation("androidx.media3:media3-exoplayer-hls:1.5.0")
-    implementation("androidx.media3:media3-exoplayer-dash:1.5.0")
+    implementation("androidx.media3:media3-exoplayer:1.9.0")
+    implementation("androidx.media3:media3-exoplayer-hls:1.9.0")
+    implementation("androidx.media3:media3-exoplayer-dash:1.9.0")
     // FFmpeg audio decoder (Jellyfin's build of Media3's own extension), for sound the TV can't play.
-    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")
 
     // QR code for phone setup
     implementation("com.google.zxing:core:3.5.3")

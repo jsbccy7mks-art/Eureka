@@ -334,6 +334,19 @@ class Settings(context: Context) {
             com.zapp.tv.ui.FocusStyle.artGlow = value
         }
 
+    private val performanceModeState = mutableStateOf(prefs.getBoolean("performanceMode", false))
+    /**
+     * Performance mode: the always-moving effects off (glows, blurs, drifting artwork, snow, colour
+     * washes, image fades), for slower TV boxes. Takes effect at once; image fades after a restart.
+     */
+    var performanceMode: Boolean
+        get() = performanceModeState.value
+        set(value) {
+            performanceModeState.value = value
+            prefs.edit().putBoolean("performanceMode", value).apply()
+            com.zapp.tv.ui.FocusStyle.lite = value
+        }
+
     private val driftState = mutableStateOf(prefs.getBoolean("drift", true))
     /** Slow zoom and pan on artwork. */
     var drift: Boolean
@@ -660,6 +673,7 @@ class Settings(context: Context) {
         com.zapp.tv.ui.FocusStyle.artGlow = prefs.getBoolean("artGlow", true)
         com.zapp.tv.ui.FocusStyle.trailers = prefs.getBoolean("trailers", true)
         com.zapp.tv.ui.FocusStyle.drift = prefs.getBoolean("drift", true)
+        com.zapp.tv.ui.FocusStyle.lite = prefs.getBoolean("performanceMode", false)
         com.zapp.tv.ui.FocusStyle.trailerDelay = prefs.getInt("trailerDelay", 4)
         com.zapp.tv.ui.FocusStyle.trailerSound = prefs.getBoolean("trailerSound", false)
         com.zapp.tv.ui.FocusStyle.trailerBest = prefs.getBoolean("trailerBest", true)

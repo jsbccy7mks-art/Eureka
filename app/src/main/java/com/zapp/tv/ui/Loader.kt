@@ -52,7 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -127,7 +127,8 @@ fun RotatingLine(modifier: Modifier = Modifier, everyMs: Long = 3_600) {
 fun hiRes(url: String?): String? = url
     ?.replace("/background/medium/", "/background/large/")
     ?.replace("/background/small/", "/background/large/")
-    ?.replace(Regex("image\\.tmdb\\.org/t/p/w\\d+/"), "image.tmdb.org/t/p/original/")
+    // 1280 wide is plenty for a TV and far quicker than TMDB's originals (often 4K).
+    ?.replace(Regex("image\\.tmdb\\.org/t/p/(w\\d+|original)/"), "image.tmdb.org/t/p/w1280/")
 
 @Composable
 fun StartingScreen(background: String?, title: String, subtitle: String? = null, status: String? = null) {

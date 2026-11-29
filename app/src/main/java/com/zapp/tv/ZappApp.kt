@@ -1,5 +1,7 @@
 package com.zapp.tv
 
+import coil3.request.crossfade
+
 import android.app.Application
 import com.zapp.tv.addons.MediaRepository
 import com.zapp.tv.data.AppDatabase
@@ -10,9 +12,15 @@ import com.zapp.tv.data.Updater
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
-class ZappApp : Application(), coil.ImageLoaderFactory {
-    /** Artwork fades in softly instead of popping in. */
-    override fun newImageLoader(): coil.ImageLoader = coil.ImageLoader.Builder(this).crossfade(260).components { add(coil.decode.SvgDecoder.Factory()) }.build()
+class ZappApp : Application(), coil3.SingletonImageLoader.Factory {
+    /** Artwork appears with a short fade (long fades make scrolling feel slow); none in Performance mode. */
+    override fun newImageLoader(context: coil3.PlatformContext): coil3.ImageLoader = coil3.ImageLoader.Builder(context)
+        .crossfade(if (settings.performanceMode) 0 else 120)
+        .components {
+            add(coil3.svg.SvgDecoder.Factory())
+            add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { httpClient }))
+        }
+        .build()
 
     override fun onCreate() {
         super.onCreate()

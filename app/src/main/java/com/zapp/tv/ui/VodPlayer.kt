@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.layout.ContentScale
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -391,6 +391,10 @@ fun VodPlayer(
         playNext(next)
     }
 
+    // Holding Left or Right (see the key handling below).
+    var scrubbing by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { if (scrubbing) player.setScrubbingModeEnabled(false) } }
+
     fun seekBy(ms: Long) {
         val d = player.duration
         val target = (player.currentPosition + ms).coerceAtLeast(0)
@@ -428,8 +432,20 @@ fun VodPlayer(
                     controlsEntry.tryRequest()
                     return@onKeyEvent true
                 }
+                // Letting go after holding Left or Right: back to normal playback from scrubbing.
+                if (e.type == KeyEventType.KeyUp && scrubbing && (e.key == Key.DirectionLeft || e.key == Key.DirectionRight || e.key == Key.MediaRewind || e.key == Key.MediaFastForward)) {
+                    scrubbing = false
+                    player.setScrubbingModeEnabled(false)
+                    return@onKeyEvent true
+                }
                 if (endScreen || panel != VodPanel.None || e.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val fast = e.nativeKeyEvent.repeatCount > 4
+                // Holding Left or Right: the player's scrubbing mode, which shows each new spot
+                // straight away instead of loading properly at every step.
+                if (e.nativeKeyEvent.repeatCount > 0 && !scrubbing && (e.key == Key.DirectionLeft || e.key == Key.DirectionRight || e.key == Key.MediaRewind || e.key == Key.MediaFastForward)) {
+                    scrubbing = true
+                    player.setScrubbingModeEnabled(true)
+                }
                 when (e.key) {
                     Key.DirectionLeft, Key.MediaRewind -> {
                         seekBy(if (fast) -60_000 else -10_000)
@@ -1380,7 +1396,7 @@ private fun ScenePanel(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (p.photo != null) {
-                                    coil.compose.AsyncImage(model = p.photo, contentDescription = p.name, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    coil3.compose.AsyncImage(model = p.photo, contentDescription = p.name, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 }
                             }
                             Spacer(Modifier.height(5.dp))

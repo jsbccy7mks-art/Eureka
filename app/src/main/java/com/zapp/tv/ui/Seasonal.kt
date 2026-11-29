@@ -71,7 +71,7 @@ fun SeasonalRow(key: String, on: Boolean, content: @Composable () -> Unit) {
             drawRect(Brush.verticalGradient(*easedMask(start = 1f, end = 0.6f)), blendMode = BlendMode.DstIn)
         }
         CompositionLocalProvider(LocalRingTint provides look.ring) { content() }
-        if (look.snow) Snow(look.flake, Modifier.fillMaxWidth().height(46.dp))
+        if (look.snow && !FocusStyle.lite) Snow(look.flake, Modifier.fillMaxWidth().height(46.dp))
     }
 }
 

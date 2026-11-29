@@ -47,7 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.zapp.tv.data.Channel
 import com.zapp.tv.data.ProgrammeHit
 import kotlinx.coroutines.launch
@@ -303,7 +303,7 @@ fun SearchScreen(
                                                 ring = true,
                                                 ringCorner = 36.dp,
                                             ) {
-                                                coil.compose.AsyncImage(model = p.photo, contentDescription = p.name, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                                coil3.compose.AsyncImage(model = p.photo, contentDescription = p.name, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                             }
                                             Spacer(Modifier.height(6.dp))
                                             Text(p.name, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
