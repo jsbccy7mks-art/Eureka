@@ -50,6 +50,9 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
     /** Where the song is playing from and in what quality ("Cloud", "FLAC 24-bit / 96 kHz"). */
     var stream by mutableStateOf<com.zapp.tv.data.MusicStream?>(null)
         private set
+    /** Now Playing is open, full screen. */
+    var fullScreen by mutableStateOf(false)
+
     /** This song has already been retried from its own add-on after the first source failed. */
     private var ownTried = false
 

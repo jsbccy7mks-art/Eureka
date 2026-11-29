@@ -382,24 +382,35 @@ private fun NowPlayingBar(music: MusicPlayer) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(progress).background(ZappColors.Brand2))
         }
         Row(Modifier.padding(horizontal = 40.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The song itself: OK opens Now Playing, full screen.
+            FocusSurface(
+                onClick = { music.fullScreen = true },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+                focusScale = 1f,
+            ) { focused ->
+            Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)).background(ZappColors.Glass)) {
                 t.artwork?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(t.title, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(t.title, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (focused) ZappColors.OnFocus else ZappColors.Text)
                 Text(
                     music.preparing ?: music.error ?: listOfNotNull(
                         t.artist.takeIf { it.isNotBlank() },
                         timeText.takeIf { it.isNotBlank() },
                         music.stream?.let { st -> listOfNotNull(st.via, st.quality).joinToString(" · ") },
                     ).joinToString("  ·  "),
-                    color = if (music.error != null && music.preparing == null) ZappColors.Error else ZappColors.Dim,
+                    color = if (music.error != null && music.preparing == null) ZappColors.Error else if (focused) ZappColors.OnFocusDim else ZappColors.Dim,
                     fontSize = TextSize.Small,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            }
+            }
+            Spacer(Modifier.width(14.dp))
             if (music.preparing != null) {
                 ZappLoader(16.dp)
                 Spacer(Modifier.width(14.dp))

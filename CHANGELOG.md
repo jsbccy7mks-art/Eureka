@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.72.0
+
+**New**
+- Music, Now Playing: OK on the song in the music bar opens it full screen. The cover sits large
+  on the left and settles back a little when paused; the song, artist and album, the quality, a
+  seek bar (Left and Right move 10 seconds), and big previous, play/pause and next on the right,
+  with the next three songs underneath. Behind it, the cover's own colours drift slowly.
+
 ## 0.71.0
 
 **New**

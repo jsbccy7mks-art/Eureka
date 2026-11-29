@@ -571,6 +571,13 @@ fun ZappRoot(vm: AppViewModel) {
             }
         }
 
+        // Now Playing, over everything (opened from the music bar).
+        if (music.fullScreen && music.current != null) {
+            NowPlayingScreen(music) {
+                music.fullScreen = false
+                requestContentFocus()
+            }
+        }
         if (choosingProfile && profiles.isNotEmpty()) {
             WhoIsWatching(
                 ready = !launching,

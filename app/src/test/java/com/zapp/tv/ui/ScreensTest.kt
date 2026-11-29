@@ -134,6 +134,25 @@ class ScreensTest {
         save("whats-new")
     }
 
+    @Test fun nowPlaying() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            ZappTheme {
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                val music = androidx.compose.runtime.remember { MusicPlayer(app, scope, app.music) }
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    fun t(n: Int, title: String) = com.zapp.tv.data.MusicTrack("t$n", title, "Night Harbour", "Lanterns", 214, null, null, null, "test")
+                    music.play(listOf(t(1, "Slow Light Over the Water"), t(2, "Paper Moons"), t(3, "Northbound"), t(4, "Afterglow")), 0)
+                }
+                NowPlayingScreen(music) {}
+            }
+        }
+        rule.mainClock.advanceTimeBy(2500)
+        save("now-playing")
+    }
+
     @Test fun wrapped() {
         assumeTrue(System.getenv("SCREENS") == "1")
         rule.mainClock.autoAdvance = false

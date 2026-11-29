@@ -1,0 +1,317 @@
+package com.zapp.tv.ui
+
+import android.graphics.drawable.BitmapDrawable
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/** The cover's colours, for the moving wash behind Now Playing. */
+private val coverPalettes = java.util.concurrent.ConcurrentHashMap<String, List<Int>>()
+
+@Composable
+private fun rememberCoverColors(url: String?): List<Color>? {
+    val context = LocalContext.current
+    var colors by remember(url) { mutableStateOf(url?.let { coverPalettes[it] }?.map { Color(it) }) }
+    LaunchedEffect(url) {
+        if (url == null || colors != null) return@LaunchedEffect
+        val found = withContext(Dispatchers.Default) {
+            runCatching {
+                val req = ImageRequest.Builder(context).data(url).size(96).allowHardware(false).build()
+                val r = coil.Coil.imageLoader(context).execute(req) as? SuccessResult ?: return@runCatching null
+                val bmp = (r.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching null
+                val p = androidx.palette.graphics.Palette.from(bmp).maximumColorCount(16).generate()
+                listOfNotNull(p.vibrantSwatch, p.darkVibrantSwatch, p.mutedSwatch, p.darkMutedSwatch, p.lightVibrantSwatch, p.dominantSwatch)
+                    .map { it.rgb }.distinct().take(4)
+            }.getOrNull()
+        }
+        if (!found.isNullOrEmpty()) {
+            coverPalettes[url] = found
+            colors = found.map { Color(it) }
+        }
+    }
+    return colors
+}
+
+/**
+ * Four soft pools of the cover's colours drifting slowly over a deep background, like light moving
+ * through a room. Drawn as plain gradients (no blur), so it's cheap even on a TV box.
+ */
+@Composable
+private fun ColourWash(colors: List<Color>?, playing: Boolean) {
+    val base = colors ?: listOf(ZappColors.Brand1, ZappColors.Brand2, ZappColors.Brand1, ZappColors.Brand2)
+    val c0 by animateColorAsState(base[0], tween(1600), label = "w0")
+    val c1 by animateColorAsState(base.getOrElse(1) { base[0] }, tween(1600), label = "w1")
+    val c2 by animateColorAsState(base.getOrElse(2) { base[0] }, tween(1600), label = "w2")
+    val c3 by animateColorAsState(base.getOrElse(3) { base.getOrElse(1) { base[0] } }, tween(1600), label = "w3")
+    var t by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(playing) {
+        // Slow drift while music plays; it rests when paused.
+        if (!playing) return@LaunchedEffect
+        var last = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (last != 0L) t += (now - last) / 1_000_000_000f
+                last = now
+            }
+        }
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        drawRect(Color(0xFF07080C))
+        val w = size.width
+        val h = size.height
+        fun pool(color: Color, cx: Float, cy: Float, r: Float, alpha: Float) {
+            drawCircle(
+                Brush.radialGradient(listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)), center = Offset(cx, cy), radius = r),
+                radius = r,
+                center = Offset(cx, cy),
+            )
+        }
+        val s = t / 22f
+        pool(c0, w * (0.22f + 0.10f * kotlin.math.sin(s * 1.0f)), h * (0.30f + 0.12f * kotlin.math.cos(s * 0.8f)), w * 0.55f, 0.55f)
+        pool(c1, w * (0.78f + 0.08f * kotlin.math.cos(s * 0.7f)), h * (0.25f + 0.10f * kotlin.math.sin(s * 1.1f)), w * 0.50f, 0.45f)
+        pool(c2, w * (0.65f + 0.12f * kotlin.math.sin(s * 0.6f + 2f)), h * (0.85f + 0.08f * kotlin.math.cos(s * 0.9f)), w * 0.55f, 0.42f)
+        pool(c3, w * (0.15f + 0.08f * kotlin.math.cos(s * 0.5f + 1f)), h * (0.90f + 0.06f * kotlin.math.sin(s * 0.7f)), w * 0.45f, 0.35f)
+        // A gentle darkening so white text always reads.
+        drawRect(Brush.verticalGradient(listOf(Color(0x33000000), Color(0x66000000))))
+    }
+}
+
+private fun clock(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s / 60) % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+/**
+ * Now Playing: the cover large on the left (it settles back a little while paused), the song on the
+ * right with the seek bar and controls, what's next underneath, all over a slow wash of the cover's
+ * own colours.
+ */
+@Composable
+fun NowPlayingScreen(music: MusicPlayer, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    val t = music.current
+    if (t == null) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
+    val colors = rememberCoverColors(t.artwork)
+    val playFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(80)
+        playFocus.tryRequest()
+    }
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(t.id) {
+        while (true) {
+            position = music.player.currentPosition
+            duration = music.player.duration.takeIf { it > 0 } ?: (t.durationSec?.times(1000L) ?: 0L)
+            delay(250)
+        }
+    }
+    val coverScale by animateFloatAsState(if (music.playing || music.preparing != null) 1f else 0.86f, spring(dampingRatio = 0.62f, stiffness = 220f), label = "cover")
+
+    Box(Modifier.fillMaxSize().trapFocus()) {
+        ColourWash(colors, music.playing)
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 72.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // ---- the cover
+            Box(Modifier.size(460.dp), contentAlignment = Alignment.Center) {
+                Crossfade(targetState = t.artwork, animationSpec = tween(500), label = "cover") { art ->
+                    Box(
+                        Modifier
+                            .size(460.dp)
+                            .graphicsLayer {
+                                scaleX = coverScale
+                                scaleY = coverScale
+                            }
+                            .shadow(36.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF1A1C24)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (art != null) {
+                            AsyncImage(model = art, contentDescription = t.album ?: t.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else {
+                            GlyphIcon(Glyph.Music, Color.White.copy(alpha = 0.35f), 120.dp)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.width(80.dp))
+            // ---- the song, the bar and the buttons
+            Column(Modifier.weight(1f)) {
+                Text(
+                    t.title,
+                    fontSize = 40.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.6).sp,
+                    lineHeight = 46.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = Color.White,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    listOfNotNull(t.artist.takeIf { it.isNotBlank() }, t.album).joinToString("  —  "),
+                    fontSize = 22.sp,
+                    color = Color.White.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    music.stream?.quality?.let { QualityTag(it) }
+                    music.stream?.via?.let { Text(it, fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.5f)) }
+                }
+                Spacer(Modifier.height(36.dp))
+                SeekBar(music, position, duration)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.widthIn(max = 720.dp)) {
+                    Text(clock(position), fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.6f))
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        music.preparing ?: music.error ?: (if (duration > 0) "-" + clock(duration - position) else ""),
+                        fontSize = TextSize.Small,
+                        color = if (music.error != null && music.preparing == null) ZappColors.Error else Color.White.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(30.dp))
+                Row(Modifier.widthIn(max = 720.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.graphicsLayer { scaleX = -1f }) {
+                        PlayerIconButton(PlayerIcon.Next, 64.dp, 30.dp, null, tint = Color.White) { music.previous() }
+                    }
+                    Spacer(Modifier.width(36.dp))
+                    PlayerIconButton(if (music.playing) PlayerIcon.Pause else PlayerIcon.Play, 88.dp, 44.dp, playFocus, tint = Color.White) { music.toggle() }
+                    Spacer(Modifier.width(36.dp))
+                    PlayerIconButton(PlayerIcon.Next, 64.dp, 30.dp, null, tint = Color.White) { music.next() }
+                }
+                // ---- what's next
+                val upcoming = music.queue.drop(music.index + 1).take(3)
+                if (upcoming.isNotEmpty()) {
+                    Spacer(Modifier.height(40.dp))
+                    Text("UP NEXT", fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = Color.White.copy(alpha = 0.5f))
+                    Spacer(Modifier.height(10.dp))
+                    upcoming.forEach { n ->
+                        Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x22FFFFFF))) {
+                                n.artwork?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(n.title, fontSize = TextSize.Body, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 380.dp))
+                            if (n.artist.isNotBlank()) {
+                                Text("  ·  ${n.artist}", fontSize = TextSize.Body, color = Color.White.copy(alpha = 0.5f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QualityTag(text: String) {
+    Text(
+        text.uppercase(),
+        fontSize = TextSize.Tag,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 1.2.sp,
+        color = Color.White.copy(alpha = 0.85f),
+        modifier = Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(Color(0x26FFFFFF))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+    )
+}
+
+/** The seek bar: thin at rest, thicker while it has focus; Left and Right move 10 seconds. */
+@Composable
+private fun SeekBar(music: MusicPlayer, position: Long, duration: Long) {
+    var focused by remember { mutableStateOf(false) }
+    val thickness by animateFloatAsState(if (focused) 10f else 5f, tween(160), label = "seek")
+    val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    Box(
+        Modifier
+            .widthIn(max = 720.dp)
+            .fillMaxWidth()
+            .height(24.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .onKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (e.key) {
+                    Key.DirectionLeft -> { music.player.seekTo((music.player.currentPosition - 10_000).coerceAtLeast(0)); true }
+                    Key.DirectionRight -> { if (duration > 0) music.player.seekTo((music.player.currentPosition + 10_000).coerceAtMost(duration - 1_000)); true }
+                    Key.DirectionCenter, Key.Enter -> { music.toggle(); true }
+                    else -> false
+                }
+            }
+            .focusable(),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(Modifier.fillMaxWidth().height(thickness.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.22f))) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(Color.White.copy(alpha = if (focused) 1f else 0.85f)))
+        }
+    }
+}
