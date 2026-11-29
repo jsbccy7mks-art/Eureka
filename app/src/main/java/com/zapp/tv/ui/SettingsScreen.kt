@@ -842,6 +842,27 @@ private fun AddonsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: () -> Uni
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
     ) {
+        // Music add-ons (Eclipse Music format), added from the phone page.
+        val musicAddons = vm.musicTick.let { vm.musicAddons.installed() }
+        if (musicAddons.isNotEmpty()) {
+            item(key = "musicHead") { SettingsCaption("Music add-ons") }
+            items(musicAddons, key = { "music:" + it.id }) { m ->
+                var confirm by remember { mutableStateOf(false) }
+                SettingRow(
+                    title = m.name,
+                    body = if (confirm) "Press OK again to remove it from Axon." else "Plays in Music. Add more from your phone: Phone setup, Add-on, Music add-on.",
+                    value = SettingValue.Choice(if (confirm) "Remove?" else "Remove"),
+                    onClick = {
+                        if (confirm) {
+                            vm.musicAddons.remove(m.id)
+                            vm.musicTick++
+                        } else {
+                            confirm = true
+                        }
+                    },
+                )
+            }
+        }
         item(key = "add") {
             Column {
                 Text(

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.70.1
+
+**New**
+- Settings, Add-ons: your music add-ons are listed at the top, and can be removed (OK twice).
+
 ## 0.70.0
 
 **New**
