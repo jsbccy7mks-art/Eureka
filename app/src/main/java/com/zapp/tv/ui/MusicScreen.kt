@@ -406,6 +406,7 @@ private class RowFocus {
      * The row's first card. When the row has been scrolled along (or has only just appeared and its
      * cards aren't placed yet), it goes back to the start first and the first card is chosen then.
      */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     fun target(state: androidx.compose.foundation.lazy.LazyListState, scope: kotlinx.coroutines.CoroutineScope): FocusRequester {
         val atStart = state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
         val f = first()
