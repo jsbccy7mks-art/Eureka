@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -171,15 +172,16 @@ fun NowPlayingScreen(music: MusicPlayer, onClose: () -> Unit) {
     Box(Modifier.fillMaxSize().trapFocus()) {
         ColourWash(colors, music.playing)
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 96.dp, vertical = 72.dp),
+            Modifier.fillMaxSize().padding(horizontal = 72.dp, vertical = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // ---- the cover
-            Box(Modifier.size(460.dp), contentAlignment = Alignment.Center) {
+            // As big as the screen's height allows, always square.
+            Box(Modifier.fillMaxHeight(0.86f).aspectRatio(1f), contentAlignment = Alignment.Center) {
                 Crossfade(targetState = t.artwork, animationSpec = tween(500), label = "cover") { art ->
                     Box(
                         Modifier
-                            .size(460.dp)
+                            .fillMaxSize()
                             .graphicsLayer {
                                 scaleX = coverScale
                                 scaleY = coverScale
@@ -197,15 +199,15 @@ fun NowPlayingScreen(music: MusicPlayer, onClose: () -> Unit) {
                     }
                 }
             }
-            Spacer(Modifier.width(80.dp))
+            Spacer(Modifier.width(64.dp))
             // ---- the song, the bar and the buttons
             Column(Modifier.weight(1f)) {
                 Text(
                     t.title,
-                    fontSize = 40.sp,
+                    fontSize = 30.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.6).sp,
-                    lineHeight = 46.sp,
+                    letterSpacing = (-0.5).sp,
+                    lineHeight = 35.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     color = Color.White,
@@ -213,23 +215,28 @@ fun NowPlayingScreen(music: MusicPlayer, onClose: () -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     listOfNotNull(t.artist.takeIf { it.isNotBlank() }, t.album).joinToString("  —  "),
-                    fontSize = 22.sp,
+                    fontSize = 18.sp,
                     color = Color.White.copy(alpha = 0.72f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    music.stream?.quality?.let { QualityTag(it) }
-                    music.stream?.via?.let { Text(it, fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.5f)) }
+                music.stream?.let { st ->
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        st.quality?.let { QualityTag(it) }
+                        Text(st.via, fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.5f))
+                    }
                 }
-                Spacer(Modifier.height(36.dp))
+                Spacer(Modifier.height(26.dp))
                 SeekBar(music, position, duration)
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.widthIn(max = 720.dp)) {
                     Text(clock(position), fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.6f))
-                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width(16.dp))
                     Text(
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        modifier = Modifier.weight(1f),
+                        text =
                         music.preparing ?: music.error ?: (if (duration > 0) "-" + clock(duration - position) else ""),
                         fontSize = TextSize.Small,
                         color = if (music.error != null && music.preparing == null) ZappColors.Error else Color.White.copy(alpha = 0.6f),
@@ -237,24 +244,24 @@ fun NowPlayingScreen(music: MusicPlayer, onClose: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(30.dp))
-                Row(Modifier.widthIn(max = 720.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.height(18.dp))
+                Row(Modifier.widthIn(max = 720.dp).fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.graphicsLayer { scaleX = -1f }) {
-                        PlayerIconButton(PlayerIcon.Next, 64.dp, 30.dp, null, tint = Color.White) { music.previous() }
+                        PlayerIconButton(PlayerIcon.Next, 56.dp, 26.dp, null, tint = Color.White) { music.previous() }
                     }
-                    Spacer(Modifier.width(36.dp))
-                    PlayerIconButton(if (music.playing) PlayerIcon.Pause else PlayerIcon.Play, 88.dp, 44.dp, playFocus, tint = Color.White) { music.toggle() }
-                    Spacer(Modifier.width(36.dp))
-                    PlayerIconButton(PlayerIcon.Next, 64.dp, 30.dp, null, tint = Color.White) { music.next() }
+                    Spacer(Modifier.width(32.dp))
+                    PlayerIconButton(if (music.playing) PlayerIcon.Pause else PlayerIcon.Play, 76.dp, 36.dp, playFocus, tint = Color.White) { music.toggle() }
+                    Spacer(Modifier.width(32.dp))
+                    PlayerIconButton(PlayerIcon.Next, 56.dp, 26.dp, null, tint = Color.White) { music.next() }
                 }
                 // ---- what's next
-                val upcoming = music.queue.drop(music.index + 1).take(3)
+                val upcoming = music.queue.drop(music.index + 1).take(2)
                 if (upcoming.isNotEmpty()) {
-                    Spacer(Modifier.height(40.dp))
+                    Spacer(Modifier.height(24.dp))
                     Text("UP NEXT", fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = Color.White.copy(alpha = 0.5f))
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
                     upcoming.forEach { n ->
-                        Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x22FFFFFF))) {
                                 n.artwork?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                             }
