@@ -544,6 +544,9 @@ internal object MusicTestHooks {
     /** The card with focus, and the page's scroll position. */
     var focused: androidx.compose.ui.layout.LayoutCoordinates? = null
     var focusedRow: Int = -1
+    /** The song with focus, and the open page's list. */
+    var label: String? = null
+    var list: androidx.compose.foundation.lazy.LazyListState? = null
     var page: androidx.compose.foundation.lazy.LazyListState? = null
 }
 
@@ -702,6 +705,7 @@ private fun TrackRow(t: MusicTrack, number: Int?, current: Boolean, requester: F
     FocusSurface(
         onClick = onClick,
         onLongClick = onLongClick,
+        onFocusChange = { if (it) MusicTestHooks.label = t.title },
         modifier = Modifier.fillMaxWidth(),
         focusRequester = requester,
         shape = RoundedCornerShape(10.dp),
@@ -911,7 +915,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
             playFocus.tryRequest()
         }
         val lib = vm.musicLibrary
-        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState().also { MusicTestHooks.list = it }
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         MinimalScrolling { LazyColumn(
             Modifier.fillMaxSize().wrapFocus(),

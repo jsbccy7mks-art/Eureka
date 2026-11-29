@@ -324,7 +324,21 @@ class ScreensTest {
         rule.runOnUiThread { music.openArtist = "Test Artist" }
         settle(1500)
         save("artist-01-top")
-        repeat(12) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+        val alog = StringBuilder()
+        fun at(tag: String) {
+            rule.runOnUiThread {
+                val l = MusicTestHooks.list
+                val f = MusicTestHooks.focused?.takeIf { it.isAttached }?.localToRoot(androidx.compose.ui.geometry.Offset.Zero)
+                alog.append("$tag  song=${MusicTestHooks.label} list=${l?.firstVisibleItemIndex}/${l?.firstVisibleItemScrollOffset} card=${f?.let { "${it.x.toInt()},${it.y.toInt()}" }}\n")
+            }
+        }
+        at("open")
+        repeat(14) { n ->
+            key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+            settle(300)
+            at("down ${n + 1}")
+        }
+        File(File("build/screens").apply { mkdirs() }, "artist-focus.txt").writeText(alog.toString())
         settle(600)
         save("artist-02-albums")
         key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
