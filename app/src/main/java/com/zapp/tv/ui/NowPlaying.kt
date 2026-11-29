@@ -1,5 +1,7 @@
 package com.zapp.tv.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import android.graphics.drawable.BitmapDrawable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
@@ -177,6 +179,9 @@ fun NowPlayingScreen(
     }
     val coverScale by animateFloatAsState(if (music.playing || music.preparing != null) 1f else 0.86f, spring(dampingRatio = 0.62f, stiffness = 220f), label = "cover")
 
+    var controlsAwake by remember { mutableStateOf(false) }
+    LaunchedEffect(music.showLyrics) { if (!music.showLyrics) controlsAwake = false }
+    val wakeScope = androidx.compose.runtime.rememberCoroutineScope()
     Box(Modifier.fillMaxSize().trapFocus()) {
         ColourWash(colors, music.playing)
         // The song's music video, silent behind everything, when the add-on has one.
@@ -258,7 +263,23 @@ fun NowPlayingScreen(
                 Spacer(Modifier.height(10.dp))
                 var info by remember { mutableStateOf(false) }
                 var queueOpen by remember { mutableStateOf(false) }
-                Row(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.widthIn(max = 720.dp).fillMaxWidth().onPreviewKeyEvent { e ->
+                        if (music.showLyrics && !controlsAwake && e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                            controlsAwake = true
+                            wakeScope.launch {
+                                androidx.compose.runtime.withFrameNanos { }
+                                androidx.compose.runtime.withFrameNanos { }
+                                playFocus.tryRequest()
+                            }
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     music.stream?.quality?.let { QualityTag(it) }
                     Spacer(Modifier.weight(1f))
                     library?.let { lib ->
@@ -279,6 +300,14 @@ fun NowPlayingScreen(
                 }
                 if (info) StreamInfo(music) { info = false }
                 if (queueOpen) QueuePanel(music) { queueOpen = false }
+                // With the lyrics open the bar and buttons step aside for them; Down brings them back,
+                // and they go again once you move up off them.
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !music.showLyrics || controlsAwake,
+                    enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                    exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
+                ) {
+                Column(Modifier.onFocusChanged { if (!it.hasFocus && music.showLyrics) controlsAwake = false }) {
                 Spacer(Modifier.height(if (music.showLyrics) 14.dp else 26.dp))
                 SeekBar(music, position, duration)
                 Spacer(Modifier.height(8.dp))
@@ -305,6 +334,8 @@ fun NowPlayingScreen(
                     PlayerIconButton(if (music.playing) PlayerIcon.Pause else PlayerIcon.Play, 76.dp, 36.dp, playFocus, tint = Color.White) { music.toggle() }
                     Spacer(Modifier.width(32.dp))
                     PlayerIconButton(PlayerIcon.Next, 56.dp, 26.dp, null, tint = Color.White) { music.next() }
+                }
+                }
                 }
                 // ---- what's next
                 val upcoming = if (music.showLyrics) emptyList() else music.queue.drop(music.index + 1).take(2)

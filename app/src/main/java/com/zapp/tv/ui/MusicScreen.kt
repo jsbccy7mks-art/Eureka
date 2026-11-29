@@ -168,6 +168,13 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
     }
     BackHandler(enabled = pages.isNotEmpty()) { pages.removeAt(pages.size - 1) }
     val field = remember { FocusRequester() }
+    var sectionSeen by remember { mutableStateOf(section) }
+    LaunchedEffect(section) {
+        if (section == sectionSeen) return@LaunchedEffect
+        sectionSeen = section
+        androidx.compose.runtime.withFrameNanos { }
+        tabsFocus.tryRequest()
+    }
     LaunchedEffect(focusTick) {
         delay(150)
         when {
@@ -250,7 +257,7 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                         musicHead()
                         Spacer(Modifier.height(14.dp))
                         Row(Modifier.weight(1f).fillMaxWidth()) {
-                            MusicKeys(query, { query = it }, searchSuggestions, field) { s -> query = s; vm.musicRecent(s) }
+                            MusicKeys(query, { query = it }, field)
                             Spacer(Modifier.width(28.dp))
                             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                             val artistCols = ((maxWidth + 14.dp) / (140.dp + 14.dp)).toInt().coerceAtLeast(1)
@@ -260,6 +267,27 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                                 contentPadding = PaddingValues(top = 4.dp, bottom = 60.dp),
                             ) {
+                                if (searchSuggestions.isNotEmpty()) item(key = "suggest") {
+                                    Column {
+                                        Text(if (query.isBlank()) "RECENT" else "SUGGESTIONS", color = ZappColors.Faint, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
+                                        Spacer(Modifier.height(8.dp))
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            itemsIndexed(searchSuggestions, key = { i, x -> "$i:$x" }) { _, sug ->
+                                                FocusSurface(
+                                                    onClick = {
+                                                        query = sug
+                                                        vm.musicRecent(sug)
+                                                    },
+                                                    shape = RoundedCornerShape(50),
+                                                    focusScale = 1f,
+                                                    restColor = ZappColors.Glass,
+                                                ) { focused ->
+                                                    Text(sug, fontSize = TextSize.Body, fontWeight = FontWeight.Medium, color = if (focused) ZappColors.OnFocus else ZappColors.Text, maxLines = 1, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 if (query.trim().length < 2) item(key = "hint") { Text("Type with the keyboard: songs, artists, albums and playlists show here as you go.", color = ZappColors.Dim, fontSize = TextSize.Body) }
                                 val searchingNow = section == "search" && query.trim().length >= 2
                                 if (searchingNow && results.isEmpty && !searching) {
@@ -444,7 +472,7 @@ private fun MusicRow(content: androidx.compose.foundation.lazy.LazyListScope.() 
 
 /** Music's search keyboard: what's typed, the app's own keys, then suggestions (or recent searches). */
 @Composable
-private fun MusicKeys(query: String, onQuery: (String) -> Unit, suggestions: List<String>, firstKey: FocusRequester, onPick: (String) -> Unit) {
+private fun MusicKeys(query: String, onQuery: (String) -> Unit, firstKey: FocusRequester) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { res ->
         val text = res.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
@@ -485,40 +513,8 @@ private fun MusicKeys(query: String, onQuery: (String) -> Unit, suggestions: Lis
                 }
             },
         )
-        if (suggestions.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Text(if (query.isBlank()) "RECENT" else "SUGGESTIONS", color = ZappColors.Faint, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
-            Spacer(Modifier.height(6.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                suggestions.forEach { sug ->
-                    FocusSurface(onClick = { onPick(sug) }, modifier = Modifier.width(271.dp), shape = RoundedCornerShape(10.dp), focusScale = 1f) { focused ->
-                        Text(sug, fontSize = TextSize.Body, color = if (focused) ZappColors.OnFocus else ZappColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-                    }
-                }
-            }
-        }
     }
 }
-
-/** A row on a page: moving into it shows all of it (names under the covers too), not just the card. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun Modifier.showWholeOnFocus(): Modifier {
-    val r = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    return this
-        .then(Modifier.bringIntoViewRequester(r))
-        .onFocusChanged {
-            if (it.hasFocus) scope.launch {
-                androidx.compose.runtime.withFrameNanos { }
-                r.bringIntoView()
-            }
-        }
-}
-
-/** A page's header: coming up to it shows the whole page top, not just its buttons. */
-private fun Modifier.toTopOnFocus(state: androidx.compose.foundation.lazy.LazyListState, scope: kotlinx.coroutines.CoroutineScope): Modifier =
-    onFocusChanged { if (it.hasFocus && (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0)) scope.launch { state.animateScrollToItem(0) } }
 
 /** For the screen tests: made-up Home rows (no network), and where focus is. */
 internal object MusicTestHooks {

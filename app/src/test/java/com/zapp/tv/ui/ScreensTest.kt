@@ -324,13 +324,12 @@ class ScreensTest {
         rule.runOnUiThread { music.openArtist = "Test Artist" }
         settle(1500)
         save("artist-01-top")
-        repeat(11) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+        repeat(12) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
         settle(600)
         save("artist-02-albums")
         key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
         settle(600)
         save("artist-03-similar")
-        key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
         key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
         settle(1500)
         save("artist-04-opened-similar")
