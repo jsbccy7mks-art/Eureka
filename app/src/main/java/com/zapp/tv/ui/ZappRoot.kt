@@ -1091,7 +1091,6 @@ private fun Sidebar(
                     Row(Modifier.height(44.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(32.dp).clip(RoundedCornerShape(7.dp)).background(Color(0x22FFFFFF))) {
                             nowPlaying.artwork?.let { coil.compose.AsyncImage(model = it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-                            if (playing) Box(Modifier.align(Alignment.BottomEnd).padding(2.dp).size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(ZappColors.Brand2))
                         }
                         AnimatedVisibility(visible = open, enter = fadeIn(tween(200)), exit = fadeOut(tween(80))) {
                             Column(Modifier.padding(start = 12.dp)) {

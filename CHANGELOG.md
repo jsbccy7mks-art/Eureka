@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.78.0
+
+**New**
+- Now Playing has a Stop button: the music stops and Now Playing leaves the sidebar.
+
+**Fixed**
+- Opening an artist from Now Playing (OK on their name) no longer crashes the app. An artist,
+  album or search page listing the same album or artist twice could crash it.
+- Now Playing in the sidebar no longer has a dot on it that looked like a notification.
+- Music Home: going down from the tabs to Play on your mix no longer moves the page.
+- Moving down into a row of covers on Music pages always lands on its first cover (scrolling the row
+  back to the start if needed), instead of one somewhere along it.
+
 ## 0.77.0
 
 **New**

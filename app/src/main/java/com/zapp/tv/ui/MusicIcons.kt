@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Line icons for Music, drawn in the same thin-stroke style as the rest of the app. */
-enum class MusicIcon { PlayNext, AddToQueue, Radio, Artist, Album, Info, Lyrics, Heart, HeartOn, Playlist, Queue }
+enum class MusicIcon { PlayNext, AddToQueue, Radio, Artist, Album, Info, Lyrics, Heart, HeartOn, Playlist, Queue, Stop }
 
 @Composable
 fun MusicGlyph(icon: MusicIcon, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -94,6 +94,7 @@ fun MusicGlyph(icon: MusicIcon, color: Color, size: Dp, modifier: Modifier = Mod
                 line(0.77f, 0.76f, 0.77f, 0.3f)
                 line(0.77f, 0.3f, 0.9f, 0.36f)
             }
+            MusicIcon.Stop -> drawRoundRect(color, Offset(w * 0.24f, w * 0.24f), Size(w * 0.52f, w * 0.52f), androidx.compose.ui.geometry.CornerRadius(w * 0.08f))
             MusicIcon.Queue -> {
                 line(0.14f, 0.26f, 0.86f, 0.26f)
                 line(0.14f, 0.5f, 0.86f, 0.5f)

@@ -265,6 +265,12 @@ fun NowPlayingScreen(
                     MusicRoundButton(MusicIcon.Lyrics, 40.dp, on = music.showLyrics) { music.showLyrics = !music.showLyrics }
                     MusicRoundButton(MusicIcon.Radio, 40.dp) { music.startRadio(t) }
                     MusicRoundButton(MusicIcon.Info, 40.dp, on = info) { info = !info }
+                    // Stop: the music ends and Now Playing leaves the sidebar.
+                    MusicRoundButton(MusicIcon.Stop, 40.dp) {
+                        music.stop()
+                        music.fullScreen = false
+                        onClose()
+                    }
                 }
                 if (info) StreamInfo(music) { info = false }
                 if (queueOpen) QueuePanel(music) { queueOpen = false }

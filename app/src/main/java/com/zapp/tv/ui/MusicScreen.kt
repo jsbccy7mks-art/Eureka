@@ -196,7 +196,7 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                         )
                     }
                 }
-                null -> PivotScrolling(110.dp) { LazyColumn(
+                null -> PivotScrolling(110.dp, topSlack = 160.dp) { LazyColumn(
                     Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 110.dp),
@@ -249,17 +249,17 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                             "songs" -> itemsIndexed(results.tracks, key = { i, t -> "t$i:${t.id}" }) { i, t ->
                                 TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.playOrOpenRadio(t) }
                             }
-                            "artists" -> items(results.artists.chunked(6), key = { "ar:" + it.first().addonId + it.first().id }) { row ->
+                            "artists" -> itemsIndexed(results.artists.chunked(6), key = { i, r -> "ar$i:" + r.first().addonId + r.first().id }) { _, row ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     row.forEach { a -> ArtistCard(a, onLongClick = { artistMenuFor = a }) { pages += MusicPage.Artist(a) } }
                                 }
                             }
-                            "albums" -> items(results.albums.chunked(5), key = { "al:" + it.first().addonId + it.first().id }) { row ->
+                            "albums" -> itemsIndexed(results.albums.chunked(5), key = { i, r -> "al$i:" + r.first().addonId + r.first().id }) { _, row ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     row.forEach { a -> CoverCard(a.artwork, a.title, listOfNotNull(a.artist, a.year).joinToString("  ·  ")) { pages += MusicPage.Album(a) } }
                                 }
                             }
-                            else -> items(results.playlists.chunked(5), key = { "pl:" + it.first().addonId + it.first().id }) { row ->
+                            else -> itemsIndexed(results.playlists.chunked(5), key = { i, r -> "pl$i:" + r.first().addonId + r.first().id }) { _, row ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     row.forEach { p -> CoverCard(p.artwork, p.title, listOfNotNull(p.creator, p.trackCount?.let { "$it songs" }).joinToString("  ·  ")) { pages += MusicPage.Playlist(p) } }
                                 }
@@ -381,10 +381,13 @@ private fun ArtistMenu(a: MusicArtist, onOpen: () -> Unit, onRadio: () -> Unit, 
 @Composable
 private fun MusicRow(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     val rowFocus = remember { RowFocus() }
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     RowScrolling(40.dp, middle = 0f) {
         androidx.compose.runtime.CompositionLocalProvider(LocalRowFocus provides rowFocus) {
         LazyRow(
-            Modifier.extendLeft(40.dp).focusProperties { enter = { rowFocus.target() } },
+            Modifier.extendLeft(40.dp).focusProperties { enter = { rowFocus.target(state, scope) } },
+            state = state,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 8.dp, bottom = 8.dp),
             content = content,
@@ -393,14 +396,32 @@ private fun MusicRow(content: androidx.compose.foundation.lazy.LazyListScope.() 
     }
 }
 
-/** The cards on screen in one row, and the one you were last on, for coming back into the row. */
+/** The cards laid out in one row, so coming into the row always lands on its first card. */
 private class RowFocus {
     val cards = HashMap<FocusRequester, Float>()
     var last: FocusRequester? = null
-    fun target(): FocusRequester =
-        last?.takeIf { it in cards }?.orDefault()
-            ?: cards.entries.filter { it.value > -10f }.minByOrNull { it.value }?.key?.orDefault()
-            ?: FocusRequester.Default
+    private fun first(): FocusRequester? = cards.entries.minByOrNull { it.value }?.key
+
+    /**
+     * The row's first card. When the row has been scrolled along (or has only just appeared and its
+     * cards aren't placed yet), it goes back to the start first and the first card is chosen then.
+     */
+    fun target(state: androidx.compose.foundation.lazy.LazyListState, scope: kotlinx.coroutines.CoroutineScope): FocusRequester {
+        val atStart = state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
+        val f = first()
+        if (atStart && f != null) return f.orDefault()
+        scope.launch {
+            if (!atStart) state.scrollToItem(0)
+            repeat(4) {
+                androidx.compose.runtime.withFrameNanos { }
+                first()?.let { r ->
+                    r.tryRequest()
+                    return@launch
+                }
+            }
+        }
+        return FocusRequester.Cancel
+    }
 }
 
 private val LocalRowFocus = androidx.compose.runtime.staticCompositionLocalOf<RowFocus?> { null }
@@ -767,7 +788,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                     Column(Modifier.padding(top = 18.dp)) {
                         MusicLabel("Albums")
                         MusicRow {
-                            items(page.albums, key = { it.id }) { a -> CoverCard(a.artwork, a.title, a.year.orEmpty()) { open(MusicPage.Album(a)) } }
+                            itemsIndexed(page.albums, key = { i, a -> "$i:${a.id}" }) { _, a -> CoverCard(a.artwork, a.title, a.year.orEmpty()) { open(MusicPage.Album(a)) } }
                         }
                     }
                 }
@@ -777,7 +798,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                     Column(Modifier.padding(top = 18.dp)) {
                         MusicLabel("Artists like ${page.artist.name}")
                         MusicRow {
-                            items(similar, key = { it.id }) { a -> ArtistCard(a) { open(MusicPage.Artist(a)) } }
+                            itemsIndexed(similar, key = { i, a -> "$i:${a.id}" }) { _, a -> ArtistCard(a) { open(MusicPage.Artist(a)) } }
                         }
                     }
                 }
@@ -809,7 +830,7 @@ private fun libraryRows(
             MusicLabel("Your playlists")
             MusicRow {
                 item(key = "liked") { CoverCard(liked.firstOrNull()?.artwork, "Liked songs", "${liked.size} songs") { open(MusicPage.Liked) } }
-                items(own, key = { it.id }) { p -> CoverCard(p.tracks.firstOrNull()?.artwork, p.name, "${p.tracks.size} songs") { open(MusicPage.Own(p.id)) } }
+                itemsIndexed(own, key = { i, p -> "$i:${p.id}" }) { _, p -> CoverCard(p.tracks.firstOrNull()?.artwork, p.name, "${p.tracks.size} songs") { open(MusicPage.Own(p.id)) } }
                 item(key = "new") { CoverCard(null, "+ New playlist", "Make your own") { naming = true } }
             }
         }
@@ -819,21 +840,21 @@ private fun libraryRows(
     if (albums.isNotEmpty()) item(key = "lib:albums") {
         Column {
             MusicLabel("Saved albums")
-            MusicRow { items(albums, key = { it.addonId + it.id + it.title }) { a -> CoverCard(a.artwork, a.title, a.artist.orEmpty()) { open(MusicPage.Album(a)) } } }
+            MusicRow { itemsIndexed(albums, key = { i, a -> "$i:" + a.addonId + a.id }) { _, a -> CoverCard(a.artwork, a.title, a.artist.orEmpty()) { open(MusicPage.Album(a)) } } }
         }
     }
     val playlists = lib.playlists().also { version }
     if (playlists.isNotEmpty()) item(key = "lib:playlists") {
         Column {
             MusicLabel("Saved playlists")
-            MusicRow { items(playlists, key = { it.addonId + it.id }) { p -> CoverCard(p.artwork, p.title, p.creator.orEmpty()) { open(MusicPage.Playlist(p)) } } }
+            MusicRow { itemsIndexed(playlists, key = { i, p -> "$i:" + p.addonId + p.id }) { _, p -> CoverCard(p.artwork, p.title, p.creator.orEmpty()) { open(MusicPage.Playlist(p)) } } }
         }
     }
     val artists = lib.artists().also { version }
     if (artists.isNotEmpty()) item(key = "lib:artists") {
         Column {
             MusicLabel("Artists you follow")
-            MusicRow { items(artists, key = { it.name }) { a -> ArtistCard(a, onLongClick = { onArtistMenu(a) }) { open(MusicPage.Artist(a)) } } }
+            MusicRow { itemsIndexed(artists, key = { i, a -> "$i:" + a.name }) { _, a -> ArtistCard(a, onLongClick = { onArtistMenu(a) }) { open(MusicPage.Artist(a)) } } }
         }
     }
     item(key = "lib:yt") {
@@ -842,7 +863,7 @@ private fun libraryRows(
             val yt by produceState(emptyList<MusicPlaylist>(), vm.musicTick) { value = runCatching { y.myPlaylists() }.getOrDefault(emptyList()) }
             if (yt.isNotEmpty()) Column {
                 MusicLabel("Your YouTube playlists")
-                MusicRow { items(yt, key = { it.id }) { p -> CoverCard(p.artwork, p.title, p.trackCount?.let { "$it songs" }.orEmpty()) { open(MusicPage.Playlist(p)) } } }
+                MusicRow { itemsIndexed(yt, key = { i, p -> "$i:${p.id}" }) { _, p -> CoverCard(p.artwork, p.title, p.trackCount?.let { "$it songs" }.orEmpty()) { open(MusicPage.Playlist(p)) } } }
             }
         }
     }
