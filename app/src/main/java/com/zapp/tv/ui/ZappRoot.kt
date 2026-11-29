@@ -496,8 +496,8 @@ fun ZappRoot(vm: AppViewModel) {
                         transitionSpec = {
                             // A soft crossfade with a slight slide, the way the sidebar points (down the list: up).
                             val down = targetState.ordinal > initialState.ordinal
-                            (fadeIn(tween(300, delayMillis = 60)) + androidx.compose.animation.slideInVertically(tween(340, delayMillis = 60)) { h -> if (down) h / 28 else -h / 28 }) togetherWith
-                                (fadeOut(tween(150)) + androidx.compose.animation.slideOutVertically(tween(180)) { h -> if (down) -h / 40 else h / 40 })
+                            (fadeIn(tween(200, delayMillis = 30)) + androidx.compose.animation.slideInVertically(tween(220, delayMillis = 30)) { h -> if (down) h / 28 else -h / 28 }) togetherWith
+                                (fadeOut(tween(110)) + androidx.compose.animation.slideOutVertically(tween(130)) { h -> if (down) -h / 40 else h / 40 })
                         },
                         label = "page",
                     ) { shown ->
@@ -929,6 +929,8 @@ fun ZappRoot(vm: AppViewModel) {
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 28.dp),
         )
+        // The speed meter (Settings, Appearance), over everything.
+        if (mvm.settings.speedMeter) SpeedMeter(Modifier.align(Alignment.TopEnd))
     }
 }
 
@@ -987,14 +989,14 @@ private fun Sidebar(
     // which made the slide look slow); moving off it still slides.
     var snapShut by remember { mutableStateOf(false) }
     LaunchedEffect(open) { if (open) snapShut = false }
-    val width by animateDpAsState(if (open) RailOpenWidth else RailWidth, if (snapShut) androidx.compose.animation.core.snap() else tween(200), label = "rail")
+    val width by animateDpAsState(if (open) RailOpenWidth else RailWidth, if (snapShut) androidx.compose.animation.core.snap() else tween(140), label = "rail")
     // The selection bar follows the title's colour too, so the sidebar matches the page.
     val sideTint by androidx.compose.animation.animateColorAsState(
         (if (FocusStyle.artGlow && !FocusStyle.lite) ArtTint.color else null) ?: ZappColors.Brand1,
         tween(900),
         label = "sideTint",
     )
-    val scrim by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f, if (snapShut) androidx.compose.animation.core.snap() else tween(200), label = "scrim")
+    val scrim by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f, if (snapShut) androidx.compose.animation.core.snap() else tween(140), label = "scrim")
 
     // Closed: a slim column of icons floating over the page. Open: labels slide out over a soft fade.
     Box(
@@ -1051,7 +1053,7 @@ private fun Sidebar(
         ) {
             Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 LogoMark(24.dp)
-                AnimatedVisibility(visible = open, enter = fadeIn(tween(200)), exit = fadeOut(tween(80))) {
+                AnimatedVisibility(visible = open, enter = fadeIn(tween(120)), exit = fadeOut(tween(70))) {
                     WordMark(17.dp, Modifier.padding(start = 11.dp))
                 }
             }
@@ -1068,7 +1070,7 @@ private fun Sidebar(
                 ) { focused ->
                     Row(Modifier.height(44.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(profile, 28.dp)
-                        AnimatedVisibility(visible = open, enter = fadeIn(tween(200)), exit = fadeOut(tween(80))) {
+                        AnimatedVisibility(visible = open, enter = fadeIn(tween(120)), exit = fadeOut(tween(70))) {
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(profile.name, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, color = if (focused) ZappColors.OnFocus else ZappColors.Text, maxLines = 1)
                                 Text("Switch profile", fontSize = TextSize.Label, color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint, maxLines = 1)
@@ -1092,7 +1094,7 @@ private fun Sidebar(
                         Box(Modifier.size(32.dp).clip(RoundedCornerShape(7.dp)).background(Color(0x22FFFFFF))) {
                             nowPlaying.artwork?.let { coil3.compose.AsyncImage(model = it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                         }
-                        AnimatedVisibility(visible = open, enter = fadeIn(tween(200)), exit = fadeOut(tween(80))) {
+                        AnimatedVisibility(visible = open, enter = fadeIn(tween(120)), exit = fadeOut(tween(70))) {
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(nowPlaying.title, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, color = if (focused) ZappColors.OnFocus else ZappColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 Text(if (playing) "Now playing" else "Paused", fontSize = TextSize.Label, color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint, maxLines = 1)
@@ -1153,7 +1155,7 @@ private fun Sidebar(
                                     )
                                 }
                             }
-                            AnimatedVisibility(visible = open, enter = fadeIn(tween(200)), exit = fadeOut(tween(80))) {
+                            AnimatedVisibility(visible = open, enter = fadeIn(tween(120)), exit = fadeOut(tween(70))) {
                                 Text(
                                     d.label,
                                     color = when {

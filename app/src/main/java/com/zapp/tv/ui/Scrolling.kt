@@ -32,7 +32,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import kotlinx.coroutines.launch
 
-private val TvEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
+// Quick off the mark and settles without a long slow tail, so moving feels direct.
+private val TvEasing = CubicBezierEasing(0.25f, 0.9f, 0.3f, 1f)
 
 /**
  * TV-style scrolling: the focused item glides to a fixed spot ([pivot] from the start of the list)
@@ -41,7 +42,7 @@ private val TvEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
  */
 private class PivotSpec(private val pivotPx: Float, private val stillAtTop: (() -> Boolean)?) : BringIntoViewSpec {
     override val scrollAnimationSpec: AnimationSpec<Float>
-        get() = if (Motion.held) tween(durationMillis = 130, easing = androidx.compose.animation.core.LinearEasing) else tween(durationMillis = 230, easing = TvEasing)
+        get() = if (Motion.held) tween(durationMillis = 130, easing = androidx.compose.animation.core.LinearEasing) else tween(durationMillis = 170, easing = TvEasing)
 
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         // While the page is at its top, things already well in view (the header, its buttons) leave it still.
@@ -66,7 +67,7 @@ fun PivotScrolling(pivot: Dp, stillAtTop: (() -> Boolean)? = null, content: @Com
  */
 private class RowSpec(private val startPx: Float, private val middle: Float) : BringIntoViewSpec {
     override val scrollAnimationSpec: AnimationSpec<Float>
-        get() = if (Motion.held) tween(durationMillis = 130, easing = androidx.compose.animation.core.LinearEasing) else tween(durationMillis = 220, easing = TvEasing)
+        get() = if (Motion.held) tween(durationMillis = 130, easing = androidx.compose.animation.core.LinearEasing) else tween(durationMillis = 160, easing = TvEasing)
 
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val farthest = maxOf(startPx, containerSize * middle - size / 2f)
@@ -98,7 +99,7 @@ fun NoAutoScroll(content: @Composable () -> Unit) {
 
 /** Scroll only as far as needed to show the focused item (for short lists such as season tabs). */
 private object MinimalSpec : BringIntoViewSpec {
-    override val scrollAnimationSpec: AnimationSpec<Float> = tween(durationMillis = 220, easing = TvEasing)
+    override val scrollAnimationSpec: AnimationSpec<Float> = tween(durationMillis = 160, easing = TvEasing)
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         val end = offset + size
         return when {

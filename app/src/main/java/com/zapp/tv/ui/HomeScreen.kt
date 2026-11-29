@@ -194,17 +194,22 @@ fun HomeScreen(
         }
     }
 
-    var focused by remember { mutableStateOf<HeroItem?>(null) }
+    // Focus moves are kept out of this screen's own drawing (read only where they're used), so moving
+    // one card along doesn't rebuild every row on Home.
+    val focusedState = remember { mutableStateOf<HeroItem?>(null) }
+    var focused by focusedState
+    val hasFocused by remember { androidx.compose.runtime.derivedStateOf { focusedState.value != null } }
     // The opening animation (and the profile switching screen) waits for this: the first few rows
     // are filled and something on Home has focus.
     val settled = rows.size >= minOf(3, layout.count { it.on })
-    LaunchedEffect(focused != null, settled) {
-        if (focused != null && settled) {
+    LaunchedEffect(hasFocused, settled) {
+        if (hasFocused && settled) {
             delay(500)
             HomeReady.ready = true
         }
     }
-    var lastFocus by remember { mutableStateOf<HomeFocus?>(null) }
+    val lastFocusState = remember { mutableStateOf<HomeFocus?>(null) }
+    var lastFocus by lastFocusState
     var pending by remember { mutableStateOf<HomeFocus?>(null) }
     val focusScope = rememberCoroutineScope()
 
@@ -241,7 +246,9 @@ fun HomeScreen(
     // - first start, and whenever Continue watching shows up before you've moved: its first card,
     //   so the row is always in view at the top (it may load after the catalogues);
     // - back from a title or the player: the card you were on.
-    var moves by remember { mutableIntStateOf(0) }
+    val movesState = remember { mutableIntStateOf(0) }
+    var moves by movesState
+    val fresh by remember { androidx.compose.runtime.derivedStateOf { movesState.intValue <= 1 } }
     val firstRowId = rows.firstOrNull()?.id
     LaunchedEffect(focusTick, firstRowId, OverlayFocus.open) {
         val tickChanged = focusTick != handledTick
@@ -269,7 +276,8 @@ fun HomeScreen(
 
     // Back from further down first returns to the top row; Back again goes to the sidebar.
     var topTick by remember { mutableIntStateOf(0) }
-    val atTop = lastFocus == null || lastFocus?.rowKey == rows.firstOrNull()?.id
+    val firstRowKey = rows.firstOrNull()?.id
+    val atTop by remember(firstRowKey) { androidx.compose.runtime.derivedStateOf { lastFocusState.value == null || lastFocusState.value?.rowKey == firstRowKey } }
     androidx.activity.compose.BackHandler(enabled = !atTop && rows.isNotEmpty()) {
         val first = rows.firstOrNull() ?: return@BackHandler
         topTick++
@@ -278,13 +286,13 @@ fun HomeScreen(
 
     ImmersiveLayout(
         mvm = mvm,
-        focused = focused,
+        focused = { focusedState.value },
         header = when {
             rows.isNotEmpty() -> null
             kids -> ({ KidsEmptyHero(mvm.tmdb.enabled) })
             else -> ({ EmptyHero(emptyFocus, onOpenAddons) })
         },
-        scrollToTop = if (moves <= 1) firstRowId else null,
+        scrollToTop = if (fresh) firstRowId else null,
         topTick = topTick,
         topRight = { ClockAndAvatar(mvm) },
     ) {

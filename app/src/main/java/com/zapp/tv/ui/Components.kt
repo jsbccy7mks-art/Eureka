@@ -453,6 +453,9 @@ val LocalFocusPulse = androidx.compose.runtime.staticCompositionLocalOf<androidx
 private val glowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 private var glowBlur: android.graphics.BlurMaskFilter? = null
 private var glowBlurRadius = 0f
+private data class GlowKey(val corner: Int, val color: Int, val radius: Int)
+private val glowCache = LinkedHashMap<GlowKey, android.graphics.Bitmap>()
+private val glowDrawPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
 
 /** A soft, smooth halo in the theme colour behind the focused card, gently pulsing. */
 fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFocusGlow(corner: Float, pulse: Float, alpha: Float = 1f) {
@@ -466,10 +469,46 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFocusGlow(corner: Float
             glowBlurRadius = r
         }
         val g = 1.dp.toPx()
-        glowPaint.maskFilter = glowBlur
-        glowPaint.color = androidx.compose.ui.graphics.lerp(ZappColors.Brand1, ZappColors.Brand2, 0.35f).copy(alpha = a).toArgb()
+        // The blurred halo is drawn once (per corner size and colour) as a small stretchable picture:
+        // its corners are copied as they are and its edges stretched to fit any card, so no blur is
+        // worked out while you move around; only its strength changes as it pulses.
+        val color = androidx.compose.ui.graphics.lerp(ZappColors.Brand1, ZappColors.Brand2, 0.35f).toArgb()
+        val pad = (r * 3f + g).toInt()
+        val cut = pad + corner.toInt() + 2
+        if (size.width + 2 * pad < 2 * cut + 2 || size.height + 2 * pad < 2 * cut + 2) {
+            // Too small to stretch: drawn directly, as before.
+            glowPaint.maskFilter = glowBlur
+            glowPaint.color = androidx.compose.ui.graphics.Color(color).copy(alpha = a).toArgb()
+            drawIntoCanvas { c -> c.nativeCanvas.drawRoundRect(-g, -g, size.width + g, size.height + g, corner + g, corner + g, glowPaint) }
+            return
+        }
+        val key = GlowKey(corner.toInt(), color, r.toInt())
+        val bmp = glowCache.getOrPut(key) {
+            if (glowCache.size > 12) glowCache.remove(glowCache.keys.first())?.recycle()
+            val side = cut * 2 + 2
+            android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888).also { bm ->
+                glowPaint.maskFilter = glowBlur
+                glowPaint.color = color
+                android.graphics.Canvas(bm).drawRoundRect(pad - g, pad - g, side - pad + g, side - pad + g, corner + g, corner + g, glowPaint)
+            }
+        }
+        glowDrawPaint.alpha = (a.coerceIn(0f, 1f) * 255).toInt()
+        val side = bmp.width
+        val sx = intArrayOf(0, cut, side - cut, side)
+        val dl = -pad.toFloat()
+        val dr = size.width + pad
+        val dt = -pad.toFloat()
+        val db = size.height + pad
+        val dx = floatArrayOf(dl, dl + cut, dr - cut, dr)
+        val dy = floatArrayOf(dt, dt + cut, db - cut, db)
+        val src = android.graphics.Rect()
+        val dst = android.graphics.RectF()
         drawIntoCanvas { c ->
-            c.nativeCanvas.drawRoundRect(-g, -g, size.width + g, size.height + g, corner + g, corner + g, glowPaint)
+            for (i in 0..2) for (j in 0..2) {
+                src.set(sx[i], sx[j], sx[i + 1], sx[j + 1])
+                dst.set(dx[i], dy[j], dx[i + 1], dy[j + 1])
+                c.nativeCanvas.drawBitmap(bmp, src, dst, glowDrawPaint)
+            }
         }
     } else {
         // Older Android: many fine steps, which read as smooth.

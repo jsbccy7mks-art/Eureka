@@ -2,6 +2,7 @@
 
 package com.zapp.tv.ui
 
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
@@ -77,7 +78,11 @@ data class HeroItem(val meta: MetaPreview, val rowTitle: String, val progress: W
 @Composable
 fun ImmersiveLayout(
     mvm: MediaViewModel,
-    focused: HeroItem?,
+    /**
+     * The title with focus. A function, read only by the header: the page around it (all its rows)
+     * isn't rebuilt every time focus moves one card along.
+     */
+    focused: () -> HeroItem?,
     header: (@Composable BoxScope.() -> Unit)? = null,
     placeholder: (@Composable BoxScope.() -> Unit)? = null,
     /** Changing this scrolls back to the first row (e.g. when Continue watching appears). */
@@ -87,25 +92,29 @@ fun ImmersiveLayout(
     topRight: (@Composable () -> Unit)? = null,
     rows: LazyListScope.() -> Unit,
 ) {
-    // Scores for the title you're resting on (MDBList, when connected).
-    val heroRatings by produceState<Pair<String, List<com.zapp.tv.data.RatingBadge>>?>(null, focused?.meta?.id) {
-        val m = focused?.meta ?: return@produceState
-        if (!mvm.mdblist.enabled) return@produceState
-        delay(400)
-        value = m.id to mvm.ratings(m.id, m.type)
-    }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(scrollToTop) { if (scrollToTop != null) listState.scrollToItem(0) }
     LaunchedEffect(topTick) { if (topTick > 0) listState.animateScrollToItem(0) }
     var hero by remember { mutableStateOf<HeroItem?>(null) }
-    // The header follows focus after a short pause, so scrolling quickly along a row stays smooth.
-    LaunchedEffect(focused) {
-        if (hero != null) {
-            delay(220)
-            // Holding a direction: the header waits until you let go.
-            while (Motion.held) delay(60)
+    // The header follows focus once you pause on a card, so tapping along a row stays smooth (the
+    // backdrop, its colours and the glow aren't redone for every card you pass).
+    val focusedNow by androidx.compose.runtime.rememberUpdatedState(focused)
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { focusedNow() }.collectLatest { f ->
+            if (hero != null) {
+                delay(350)
+                // Holding a direction: the header waits until you let go.
+                while (Motion.held) delay(60)
+            }
+            hero = f
         }
-        hero = focused
+    }
+    // Scores for the title you're resting on (MDBList, when connected).
+    val heroRatings by produceState<Pair<String, List<com.zapp.tv.data.RatingBadge>>?>(null, hero?.meta?.id) {
+        val m = hero?.meta ?: return@produceState
+        if (!mvm.mdblist.enabled) return@produceState
+        delay(100)
+        value = m.id to mvm.ratings(m.id, m.type)
     }
     val detail by produceState<com.zapp.tv.addons.MetaDetail?>(null, hero?.meta?.id) {
         value = null

@@ -191,7 +191,7 @@ fun DiscoverScreen(mvm: MediaViewModel, focusTick: Int, onOpen: (MetaPreview) ->
 
     ImmersiveLayout(
         mvm = mvm,
-        focused = hero,
+        focused = { hero },
         topRight = { ClockAndAvatar(mvm) },
         placeholder = {
             Column(Modifier.align(Alignment.BottomStart).padding(start = RowInset, bottom = 24.dp)) {

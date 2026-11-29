@@ -334,6 +334,15 @@ class Settings(context: Context) {
             com.zapp.tv.ui.FocusStyle.artGlow = value
         }
 
+    private val speedMeterState = mutableStateOf(prefs.getBoolean("speedMeter", false))
+    /** A small readout of how smoothly the screen is drawing (frames, slow frames, the slowest). */
+    var speedMeter: Boolean
+        get() = speedMeterState.value
+        set(value) {
+            speedMeterState.value = value
+            prefs.edit().putBoolean("speedMeter", value).apply()
+        }
+
     private val performanceModeState = mutableStateOf(prefs.getBoolean("performanceMode", false))
     /**
      * Performance mode: the always-moving effects off (glows, blurs, drifting artwork, snow, colour

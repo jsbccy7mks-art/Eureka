@@ -1653,6 +1653,12 @@ private fun AppearancePane(vm: AppViewModel) {
             onClick = { s.performanceMode = !s.performanceMode },
         )
         SettingRow(
+            title = "Speed meter",
+            body = "A small readout in the corner while you move around: frames drawn in the last second, how many were slow (a stutter you might see), and the slowest one. Handy for comparing settings.",
+            value = SettingValue.Toggle(s.speedMeter),
+            onClick = { s.speedMeter = !s.speedMeter },
+        )
+        SettingRow(
             title = "Moving artwork",
             body = "A slow zoom and pan on the pictures behind Home and details. Turn off if your TV feels slow.",
             value = SettingValue.Toggle(s.drift),
