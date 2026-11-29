@@ -333,17 +333,20 @@ class ScreensTest {
             }
         }
         at("open")
-        repeat(14) { n ->
+        repeat(12) { n ->
             key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
             settle(300)
             at("down ${n + 1}")
         }
         File(File("build/screens").apply { mkdirs() }, "artist-focus.txt").writeText(alog.toString())
         settle(600)
-        save("artist-02-albums")
-        key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
-        settle(600)
         save("artist-03-similar")
+        // Down at the very end: back to the top.
+        key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        settle(800)
+        save("artist-02-end-to-top")
+        repeat(12) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+        settle(600)
         key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
         settle(1500)
         save("artist-04-opened-similar")

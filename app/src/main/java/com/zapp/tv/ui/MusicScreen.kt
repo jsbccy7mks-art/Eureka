@@ -1,5 +1,8 @@
 package com.zapp.tv.ui
 
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -532,6 +535,27 @@ private fun Modifier.showWholeOnFocus(): Modifier {
         }
 }
 
+/**
+ * Down at the very end of a page goes back to its top (the page's Play button), scrolling there
+ * first: the songs above aren't all laid out, so stepping up through them one by one can't work.
+ * Holding Down stops at the end.
+ */
+@Composable
+private fun Modifier.downAtEndToTop(state: androidx.compose.foundation.lazy.LazyListState, scope: kotlinx.coroutines.CoroutineScope, top: FocusRequester): Modifier {
+    val fm = androidx.compose.ui.platform.LocalFocusManager.current
+    return onKeyEvent { e ->
+        if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || e.key != androidx.compose.ui.input.key.Key.DirectionDown) return@onKeyEvent false
+        if (fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)) return@onKeyEvent true
+        if (e.nativeKeyEvent.repeatCount > 0) return@onKeyEvent true
+        scope.launch {
+            state.scrollToItem(0)
+            androidx.compose.runtime.withFrameNanos { }
+            top.tryRequest()
+        }
+        true
+    }
+}
+
 /** A page's header: coming up to it shows the whole page top, not just its buttons. */
 private fun Modifier.toTopOnFocus(state: androidx.compose.foundation.lazy.LazyListState, scope: kotlinx.coroutines.CoroutineScope): Modifier =
     onFocusChanged { if (it.hasFocus && (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0)) scope.launch { state.animateScrollToItem(0) } }
@@ -864,7 +888,7 @@ private fun TrackListPage(music: MusicPlayer, art: String?, round: Boolean, kick
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     MinimalScrolling { LazyColumn(
-        Modifier.fillMaxSize().wrapFocus(),
+        Modifier.fillMaxSize().downAtEndToTop(listState, scope, playFocus),
         state = listState,
         verticalArrangement = Arrangement.spacedBy(2.dp),
         contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 24.dp),
@@ -918,7 +942,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
         val listState = androidx.compose.foundation.lazy.rememberLazyListState().also { MusicTestHooks.list = it }
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         MinimalScrolling { LazyColumn(
-            Modifier.fillMaxSize().wrapFocus(),
+            Modifier.fillMaxSize().downAtEndToTop(listState, scope, playFocus),
             state = listState,
             verticalArrangement = Arrangement.spacedBy(2.dp),
             contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 48.dp),
