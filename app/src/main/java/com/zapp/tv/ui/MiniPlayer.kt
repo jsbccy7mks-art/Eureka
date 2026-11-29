@@ -55,14 +55,8 @@ object MiniPlayerState {
 fun MiniPlayer(music: MusicPlayer, interactive: Boolean, modifier: Modifier = Modifier) {
     val t = music.current ?: return
     var focused by remember { mutableStateOf(false) }
-    var idle by remember { mutableStateOf(true) }
-    val last = MiniPlayerState.lastKey
-    LaunchedEffect(last) {
-        idle = false
-        delay(if (interactive) 1_800 else 2_500)
-        idle = true
-    }
-    val show = focused || idle
+    // Out of sight until you go down to it.
+    val show = focused
     val shown by animateFloatAsState(if (show) 1f else 0f, tween(if (show) 320 else 220), label = "mini")
 
     var progress by remember { mutableFloatStateOf(0f) }

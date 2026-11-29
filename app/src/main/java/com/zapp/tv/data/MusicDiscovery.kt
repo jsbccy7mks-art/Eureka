@@ -34,6 +34,8 @@ class MusicDiscovery(private val http: OkHttpClient) {
     /** Songs and albums found here aren't from an add-on yet; they're matched when played or opened. */
     companion object {
         const val UNMATCHED = ""
+        /** Mixes Axon makes from your listening (opened like a playlist). */
+        const val MIX = "builtin.mix"
     }
 
     private val cache = HashMap<String, Pair<Long, Any>>()
@@ -161,6 +163,45 @@ class MusicDiscovery(private val http: OkHttpClient) {
         }
         a.forEachRemaining { mix += it }
         mix.distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }
+    }
+
+    // ---- Axon's own mixes, from what you play
+
+    /** The artists you play most (from Recently played), most first. */
+    fun topArtists(recent: List<MusicTrack>, n: Int = 5): List<String> =
+        recent.map { it.artist.split(" & ", ", ").first().trim() }.filter { it.isNotBlank() }
+            .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(n)
+
+    /** Mix cards for Home: Your Mix, Discover, and a mix for each artist you play most. */
+    fun mixes(recent: List<MusicTrack>): List<MusicPlaylist> {
+        val top = topArtists(recent, 4)
+        if (top.isEmpty()) return emptyList()
+        val art = { a: String -> recent.firstOrNull { it.artist.contains(a, true) && it.artwork != null }?.artwork }
+        return buildList {
+            add(MusicPlaylist("mix:you", "Your Mix", top.take(3).joinToString(", "), art(top[0]), null, MIX))
+            add(MusicPlaylist("mix:discover", "Discover", "New to you, from what you play", art(top.getOrElse(1) { top[0] }), null, MIX))
+            top.forEach { a -> add(MusicPlaylist("mix:artist:$a", "$a Mix", "$a and artists like them", art(a), null, MIX)) }
+        }
+    }
+
+    /** The songs in a mix. */
+    suspend fun mixTracks(id: String, recent: List<MusicTrack>): List<MusicTrack> = withContext(Dispatchers.IO) {
+        val top = topArtists(recent, 5)
+        val played = recent.map { it.artist.lowercase() }.toSet()
+        when {
+            id == "mix:you" -> {
+                // Some of what you play, woven with songs like it.
+                val lists = top.take(3).map { radio(it).take(12) }
+                val out = ArrayList<MusicTrack>()
+                for (i in 0 until 12) lists.forEach { l -> l.getOrNull(i)?.let { out += it } }
+                (recent.shuffled().take(8) + out).distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.shuffled()
+            }
+            id == "mix:discover" -> top.flatMap { similarSongs(it, perArtist = 2, artists = 6) }
+                .filterNot { t -> played.any { t.artist.lowercase().contains(it) } }
+                .distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.shuffled().take(40)
+            id.startsWith("mix:artist:") -> radio(id.removePrefix("mix:artist:")).take(40)
+            else -> emptyList()
+        }
     }
 
     private fun similarArtistsBlocking(name: String): List<String> {

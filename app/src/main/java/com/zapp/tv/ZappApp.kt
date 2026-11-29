@@ -49,6 +49,7 @@ class ZappApp : Application(), coil.ImageLoaderFactory {
     val ratings: com.zapp.tv.data.Ratings by lazy { com.zapp.tv.data.Ratings(settings) }
     val sports: com.zapp.tv.data.Sports by lazy { com.zapp.tv.data.Sports(httpClient, settings) }
     val musicDiscovery: com.zapp.tv.data.MusicDiscovery by lazy { com.zapp.tv.data.MusicDiscovery(httpClient) }
+    val musicLibrary: com.zapp.tv.data.MusicLibrary by lazy { com.zapp.tv.data.MusicLibrary(settings) }
     val musicHistory: com.zapp.tv.data.MusicHistory by lazy { com.zapp.tv.data.MusicHistory(settings) }
     val ytMusic: com.zapp.tv.data.YouTubeMusic by lazy { com.zapp.tv.data.YouTubeMusic(httpClient, settings, youtube) }
     val music: com.zapp.tv.data.MusicAddons by lazy { com.zapp.tv.data.MusicAddons(httpClient, settings).also { it.ytm = ytMusic } }

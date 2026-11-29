@@ -510,7 +510,13 @@ class Settings(context: Context) {
     /** Songs played lately in Music, this profile (newest first). */
     var musicHistoryJson: String
         get() = prefs.getString(acct("musicHistory"), "") ?: ""
-        set(value) { prefs.edit().putString(acct("musicHistory"), value).apply(); accountTick.intValue++ }
+        // Saved quietly: it changes every time a song starts, and must not redraw (and unfocus) the page.
+        set(value) { prefs.edit().putString(acct("musicHistory"), value).apply() }
+
+    /** Your music library in Axon (liked songs, saved albums and so on), this profile. */
+    var musicLibraryJson: String
+        get() = prefs.getString(acct("musicLibrary"), "") ?: ""
+        set(value) { prefs.edit().putString(acct("musicLibrary"), value).apply() }
 
     var sportsLeagues: String
         get() = prefs.getString(acct("sportsLeagues"), "") ?: ""

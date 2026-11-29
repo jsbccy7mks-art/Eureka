@@ -100,6 +100,32 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
         }
     }
 
+    /** Jumps to a song further along the queue. */
+    fun jumpTo(i: Int) {
+        if (i !in queue.indices || i == index) return
+        index = i
+        load()
+    }
+
+    /** Takes a song out of what's coming up. */
+    fun removeAt(i: Int) {
+        if (i !in queue.indices || i == index) return
+        queue = queue.toMutableList().also { it.removeAt(i) }
+        if (i < index) index--
+        queueTick++
+    }
+
+    /** Moves a song in the queue to straight after the current one. */
+    fun moveNext(i: Int) {
+        if (i !in queue.indices || i <= index + 1) return
+        val m = queue.toMutableList()
+        val t = m.removeAt(i)
+        m.add(index + 1, t)
+        queue = m
+        queueTick++
+        prepareNext()
+    }
+
     /** Plays [t] straight after the current song. */
     fun playNext(t: MusicTrack) {
         if (current == null) return play(listOf(t), 0)
@@ -148,6 +174,20 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
         val t = list.getOrNull(i) ?: return
         val now = current
         if (now != null && now.id == t.id && now.title == t.title) fullScreen = true else play(list, i)
+    }
+
+    /**
+     * OK on a single song (in search or a Home row): plays it, and similar songs follow (a radio
+     * from it). If it's the one playing already, opens Now Playing.
+     */
+    fun playOrOpenRadio(t: MusicTrack) {
+        val now = current
+        if (now != null && now.id == t.id && now.title == t.title) {
+            fullScreen = true
+            return
+        }
+        play(listOf(t), 0)
+        if (t.artist.isNotBlank()) startRadio(t)
     }
 
     /** Plays [list] from [start]. */

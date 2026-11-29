@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** Line icons for Music, drawn in the same thin-stroke style as the rest of the app. */
-enum class MusicIcon { PlayNext, AddToQueue, Radio, Artist, Album, Info, Lyrics }
+enum class MusicIcon { PlayNext, AddToQueue, Radio, Artist, Album, Info, Lyrics, Heart, HeartOn, Playlist, Queue }
 
 @Composable
 fun MusicGlyph(icon: MusicIcon, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -74,6 +74,30 @@ fun MusicGlyph(icon: MusicIcon, color: Color, size: Dp, modifier: Modifier = Mod
                 drawCircle(color, w * 0.4f, Offset(w * 0.5f, w * 0.5f), style = st)
                 drawCircle(color, w * 0.05f, Offset(w * 0.5f, w * 0.31f))
                 line(0.5f, 0.46f, 0.5f, 0.72f)
+            }
+            MusicIcon.Heart, MusicIcon.HeartOn -> {
+                val p = Path().apply {
+                    moveTo(w * 0.5f, w * 0.84f)
+                    cubicTo(w * 0.1f, w * 0.58f, w * 0.06f, w * 0.34f, w * 0.18f, w * 0.22f)
+                    cubicTo(w * 0.3f, w * 0.1f, w * 0.46f, w * 0.16f, w * 0.5f, w * 0.3f)
+                    cubicTo(w * 0.54f, w * 0.16f, w * 0.7f, w * 0.1f, w * 0.82f, w * 0.22f)
+                    cubicTo(w * 0.94f, w * 0.34f, w * 0.9f, w * 0.58f, w * 0.5f, w * 0.84f)
+                    close()
+                }
+                if (icon == MusicIcon.HeartOn) drawPath(p, color) else drawPath(p, color, style = st)
+            }
+            MusicIcon.Playlist -> {
+                line(0.12f, 0.24f, 0.62f, 0.24f)
+                line(0.12f, 0.44f, 0.62f, 0.44f)
+                line(0.12f, 0.64f, 0.42f, 0.64f)
+                drawCircle(color, w * 0.09f, Offset(w * 0.68f, w * 0.76f), style = st)
+                line(0.77f, 0.76f, 0.77f, 0.3f)
+                line(0.77f, 0.3f, 0.9f, 0.36f)
+            }
+            MusicIcon.Queue -> {
+                line(0.14f, 0.26f, 0.86f, 0.26f)
+                line(0.14f, 0.5f, 0.86f, 0.5f)
+                line(0.14f, 0.74f, 0.86f, 0.74f)
             }
             MusicIcon.Lyrics -> {
                 val p = Path().apply {

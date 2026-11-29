@@ -563,9 +563,7 @@ fun ZappRoot(vm: AppViewModel) {
                 }
 
                 // What's playing in Music, floating at the bottom (focusable on the Music page).
-                if (!vodOpen && !playerOpen && playRequest == null && detail == null && collectionOpen == null && !music.fullScreen) {
-                    MiniPlayer(music, interactive = dest == Dest.Music, modifier = Modifier.align(Alignment.BottomCenter))
-                }
+                // (Now Playing is reached from the sidebar and the Music page's header; nothing pops up.)
                 // Now Playing's artist name: over to their page in Music.
                 LaunchedEffect(music.openArtist) {
                     if (music.openArtist != null) {
@@ -595,13 +593,19 @@ fun ZappRoot(vm: AppViewModel) {
                     intended = { System.currentTimeMillis() - railIntentAt < 700 },
                     onStray = { requestContentFocus(0) },
                     onSelect = { open(it) },
+                    nowPlaying = music.current,
+                    playing = music.playing,
+                    onNowPlaying = {
+                        railFocused = false
+                        music.fullScreen = true
+                    },
                 )
             }
         }
 
         // Now Playing, over everything (opened from the music bar).
         if (music.fullScreen && music.current != null) {
-            NowPlayingScreen(music, lyricsOf = { t, d -> vm.musicDiscovery.lyrics(t, d) }) {
+            NowPlayingScreen(music, lyricsOf = { t, d -> vm.musicDiscovery.lyrics(t, d) }, library = vm.musicLibrary) {
                 music.fullScreen = false
                 requestContentFocus()
             }
@@ -961,6 +965,9 @@ private fun Sidebar(
     intended: () -> Boolean,
     onStray: () -> Unit,
     onSelect: (Dest) -> Unit,
+    nowPlaying: com.zapp.tv.data.MusicTrack? = null,
+    playing: Boolean = false,
+    onNowPlaying: () -> Unit = {},
 ) {
     var hasFocus by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -1054,6 +1061,31 @@ private fun Sidebar(
                             Column(Modifier.padding(start = 12.dp)) {
                                 Text(profile.name, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, color = if (focused) ZappColors.OnFocus else ZappColors.Text, maxLines = 1)
                                 Text("Switch profile", fontSize = TextSize.Label, color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+            // What's playing in Music: its cover, and OK opens Now Playing (from any page).
+            if (nowPlaying != null) {
+                Spacer(Modifier.height(10.dp))
+                FocusSurface(
+                    onClick = onNowPlaying,
+                    modifier = Modifier
+                        .focusProperties { canFocus = !locked }
+                        .width(if (open) RailOpenWidth - 28.dp else 44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    focusScale = 1f,
+                ) { focused ->
+                    Row(Modifier.height(44.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(32.dp).clip(RoundedCornerShape(7.dp)).background(Color(0x22FFFFFF))) {
+                            nowPlaying.artwork?.let { coil.compose.AsyncImage(model = it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                            if (playing) Box(Modifier.align(Alignment.BottomEnd).padding(2.dp).size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(ZappColors.Brand2))
+                        }
+                        AnimatedVisibility(visible = open, enter = fadeIn(tween(200)), exit = fadeOut(tween(80))) {
+                            Column(Modifier.padding(start = 12.dp)) {
+                                Text(nowPlaying.title, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, color = if (focused) ZappColors.OnFocus else ZappColors.Text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(if (playing) "Now playing" else "Paused", fontSize = TextSize.Label, color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint, maxLines = 1)
                             }
                         }
                     }

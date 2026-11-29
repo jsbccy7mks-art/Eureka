@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,7 +70,7 @@ import kotlinx.coroutines.withContext
 private val coverPalettes = java.util.concurrent.ConcurrentHashMap<String, List<Int>>()
 
 @Composable
-private fun rememberCoverColors(url: String?): List<Color>? {
+internal fun rememberCoverColors(url: String?): List<Color>? {
     val context = LocalContext.current
     var colors by remember(url) { mutableStateOf(url?.let { coverPalettes[it] }?.map { Color(it) }) }
     LaunchedEffect(url) {
@@ -97,7 +98,7 @@ private fun rememberCoverColors(url: String?): List<Color>? {
  * through a room. Drawn as plain gradients (no blur), so it's cheap even on a TV box.
  */
 @Composable
-private fun ColourWash(colors: List<Color>?, playing: Boolean) {
+internal fun ColourWash(colors: List<Color>?, playing: Boolean) {
     val base = colors ?: listOf(ZappColors.Brand1, ZappColors.Brand2, ZappColors.Brand1, ZappColors.Brand2)
     val c0 by animateColorAsState(base[0], tween(1600), label = "w0")
     val c1 by animateColorAsState(base.getOrElse(1) { base[0] }, tween(1600), label = "w1")
@@ -147,7 +148,12 @@ private fun clock(ms: Long): String {
  * own colours.
  */
 @Composable
-fun NowPlayingScreen(music: MusicPlayer, lyricsOf: suspend (com.zapp.tv.data.MusicTrack, Int?) -> com.zapp.tv.data.Lyrics? = { _, _ -> null }, onClose: () -> Unit) {
+fun NowPlayingScreen(
+    music: MusicPlayer,
+    lyricsOf: suspend (com.zapp.tv.data.MusicTrack, Int?) -> com.zapp.tv.data.Lyrics? = { _, _ -> null },
+    library: com.zapp.tv.data.MusicLibrary? = null,
+    onClose: () -> Unit,
+) {
     BackHandler(onBack = onClose)
     val t = music.current
     if (t == null) {
@@ -246,14 +252,22 @@ fun NowPlayingScreen(music: MusicPlayer, lyricsOf: suspend (com.zapp.tv.data.Mus
                 // Quality on the left; lyrics, radio and ⓘ (where it's playing from) on the right.
                 Spacer(Modifier.height(10.dp))
                 var info by remember { mutableStateOf(false) }
+                var queueOpen by remember { mutableStateOf(false) }
                 Row(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     music.stream?.quality?.let { QualityTag(it) }
                     Spacer(Modifier.weight(1f))
+                    library?.let { lib ->
+                        lib.version.intValue
+                        val liked = lib.isLiked(t)
+                        MusicRoundButton(if (liked) MusicIcon.HeartOn else MusicIcon.Heart, 40.dp, on = liked) { lib.setLiked(t, !liked) }
+                    }
+                    MusicRoundButton(MusicIcon.Queue, 40.dp, on = queueOpen) { queueOpen = true }
                     MusicRoundButton(MusicIcon.Lyrics, 40.dp, on = music.showLyrics) { music.showLyrics = !music.showLyrics }
                     MusicRoundButton(MusicIcon.Radio, 40.dp) { music.startRadio(t) }
                     MusicRoundButton(MusicIcon.Info, 40.dp, on = info) { info = !info }
                 }
                 if (info) StreamInfo(music) { info = false }
+                if (queueOpen) QueuePanel(music) { queueOpen = false }
                 Spacer(Modifier.height(if (music.showLyrics) 14.dp else 26.dp))
                 SeekBar(music, position, duration)
                 Spacer(Modifier.height(8.dp))
@@ -300,6 +314,65 @@ fun NowPlayingScreen(music: MusicPlayer, lyricsOf: suspend (com.zapp.tv.data.Mus
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** The queue: what's playing and what's next. OK plays a song; hold OK to play it next or remove it. */
+@Composable
+private fun QueuePanel(music: MusicPlayer, onClose: () -> Unit) {
+    music.queueTick
+    val start = music.index
+    val upcoming = music.queue.withIndex().drop(start).take(60)
+    val first = remember { FocusRequester() }
+    var menuFor by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) {
+        delay(60)
+        first.tryRequest()
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Column(Modifier.width(560.dp).heightIn(max = 520.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(18.dp)) {
+            Text("Queue", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp, bottom = 10.dp))
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                items(upcoming.size) { k ->
+                    val (i, t) = upcoming[k]
+                    val now = i == music.index
+                    FocusSurface(
+                        onClick = { music.jumpTo(i) },
+                        onLongClick = if (now) null else ({ menuFor = i }),
+                        modifier = Modifier.fillMaxWidth(),
+                        focusRequester = if (k == 0) first else null,
+                        shape = RoundedCornerShape(10.dp),
+                        focusScale = 1f,
+                        restColor = if (now) ZappColors.Glass else Color.Transparent,
+                    ) { f ->
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(38.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x22FFFFFF))) {
+                                t.artwork?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(t.title, fontSize = TextSize.Body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (f) ZappColors.OnFocus else ZappColors.Text)
+                                Text(if (now) "Playing now" else t.artist, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (f) ZappColors.OnFocusDim else ZappColors.Dim)
+                            }
+                        }
+                    }
+                }
+            }
+            Text("OK plays it  ·  hold OK to play next or remove", color = ZappColors.Faint, fontSize = TextSize.Small, modifier = Modifier.padding(start = 8.dp, top = 10.dp))
+        }
+    }
+    menuFor?.let { i ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { menuFor = null }) {
+            val f = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                delay(60)
+                f.tryRequest()
+            }
+            Column(Modifier.wrapFocus().width(360.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                IconMenuItem(MusicIcon.PlayNext, "Play next", f) { music.moveNext(i); menuFor = null }
+                IconMenuItem(MusicIcon.Queue, "Remove from the queue", null) { music.removeAt(i); menuFor = null }
             }
         }
     }

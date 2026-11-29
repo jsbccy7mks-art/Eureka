@@ -339,7 +339,27 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
     }
 
     /** The songs you've liked on YouTube. */
-    suspend fun liked(): List<MusicTrack> = withContext(Dispatchers.IO) { if (signedIn) playlistItems("LL") else emptyList() }
+    suspend fun liked(): List<MusicTrack> = withContext(Dispatchers.IO) {
+        if (!signedIn) return@withContext emptyList()
+        val all = playlistItems("LL")
+        // Only music: YouTube files everything you like in one list, so keep what it calls Music.
+        val music = HashSet<String>()
+        all.map { it.id }.chunked(50).forEach { ids ->
+            val o = api("videos", mapOf("id" to ids.joinToString(","), "part" to "snippet", "maxResults" to "50")) ?: return@forEach
+            val a = o.optJSONArray("items") ?: return@forEach
+            for (i in 0 until a.length()) {
+                val v = a.optJSONObject(i) ?: continue
+                if (v.optJSONObject("snippet")?.optString("categoryId") == "10") music += v.optString("id")
+            }
+        }
+        all.filter { it.id in music }.map { t ->
+            // "Artist - Song (Official Video)" titles: the song's own name where it's clear.
+            val dash = t.title.indexOf(" - ")
+            if (dash > 0 && t.artist.isNotBlank() && t.title.startsWith(t.artist, ignoreCase = true)) {
+                t.copy(title = t.title.substring(dash + 3).replace(Regex("\\s*[(\\[](official|lyric|audio|music|video|visuali)[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE), "").trim())
+            } else t
+        }
+    }
 
     private fun playlistItems(id: String): List<MusicTrack> {
         val out = ArrayList<MusicTrack>()

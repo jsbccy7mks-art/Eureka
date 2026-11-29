@@ -170,6 +170,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     val musicAddons get() = zapp.music
     val musicDiscovery get() = zapp.musicDiscovery
     val ytMusic get() = zapp.ytMusic
+    val musicLibrary get() = zapp.musicLibrary
     val musicHistory get() = zapp.musicHistory
 
     /** Bumped when music add-ons change, so the Music page re-reads them. */

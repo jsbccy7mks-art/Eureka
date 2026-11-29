@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.76.0
+
+**New**
+- Music has three tabs: Home, Search and Library.
+- Music Home: a big banner for your mix (or the UK's number one), Jump back in (albums and
+  playlists you opened lately), and "Made for you": Your Mix, Discover, and a mix for each artist
+  you play most, all made by Axon from your listening. Bigger covers and headings, and the page
+  takes on the colours of the cover you're on.
+- Library: Liked songs, playlists you make (New playlist), saved albums and playlists, artists you
+  follow, and your YouTube playlists when signed in. Save an album or playlist and follow an
+  artist from its page; hold OK on a song to like it or add it to a playlist.
+- Playing a song (from search or a Home row) carries on with similar songs.
+- Now Playing: a heart to like the song, and a Queue: see what's next, OK to jump to a song, hold
+  OK to play it next or remove it.
+- Now Playing is in the sidebar while music plays (its cover and title): one press away from any
+  page, no Play/Pause button needed.
+
+**Changed**
+- The bar at the bottom no longer pops up; Now Playing is in the sidebar instead.
+- Liked on YouTube shows only music (YouTube's Music category), not every video you've liked.
+
+**Fixed**
+- Focus jumping to the sidebar in Music: starting a song no longer redraws the page under you,
+  Home rows no longer vanish and come back while you're on them, and the hidden bar at the bottom
+  no longer catches the remote when you scroll down. If focus is ever lost on an album or artist
+  page, it comes back to the page's Play button.
+
 ## 0.75.0
 
 **New**
