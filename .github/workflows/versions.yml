@@ -1,0 +1,39 @@
+name: Versions
+on:
+  push:
+    branches: [ versions-probe ]
+jobs:
+  v:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          g() { curl -s "https://dl.google.com/android/maven2/$1/maven-metadata.xml" | grep -oE "<version>[^<]+</version>" | sed 's/<[^>]*>//g' | grep -vE "alpha|beta|rc|dev" | tail -3 | tr '\n' ' '; echo " <- $1"; }
+          c() { curl -s "https://repo1.maven.org/maven2/$1/maven-metadata.xml" | grep -oE "<version>[^<]+</version>" | sed 's/<[^>]*>//g' | grep -vE "alpha|beta|RC|rc|dev|Beta" | tail -3 | tr '\n' ' '; echo " <- $1"; }
+          g androidx/compose/compose-bom
+          g androidx/compose/ui/ui
+          g com/android/tools/build/gradle
+          g androidx/media3/media3-exoplayer
+          g androidx/activity/activity-compose
+          g androidx/lifecycle/lifecycle-runtime-compose
+          g androidx/profileinstaller/profileinstaller
+          g androidx/benchmark/benchmark-baseline-profile-gradle-plugin
+          g androidx/paging/paging-compose
+          g androidx/room/room-runtime
+          g androidx/core/core-ktx
+          g androidx/compose/material3/material3
+          c org/jetbrains/kotlin/kotlin-gradle-plugin
+          c org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin
+          c com/google/devtools/ksp/com.google.devtools.ksp.gradle.plugin
+          c io/coil-kt/coil3/coil-compose
+          c io/coil-kt/coil-compose
+          c org/jellyfin/media3/media3-ffmpeg-decoder
+          c org/robolectric/robolectric
+          c com/squareup/okhttp3/okhttp
+          c org/jetbrains/kotlinx/kotlinx-coroutines-android
+          curl -s https://services.gradle.org/versions/current | grep -oE '"version" : "[^"]+"'
+          echo "compose ui minCompileSdk:"; v=$(curl -s https://dl.google.com/android/maven2/androidx/compose/ui/ui/maven-metadata.xml | grep -oE "<release>[^<]+" | sed 's/<release>//'); echo $v
+          curl -s "https://dl.google.com/android/maven2/androidx/compose/ui/ui-android/$v/ui-android-$v.aar" -o ui.aar && unzip -p ui.aar META-INF/com/android/build/gradle/aar-metadata.properties
+          mv=$(curl -s https://dl.google.com/android/maven2/androidx/media3/media3-exoplayer/maven-metadata.xml | grep -oE "<release>[^<]+" | sed 's/<release>//'); echo media3 $mv
+          curl -s "https://dl.google.com/android/maven2/androidx/media3/media3-exoplayer/$mv/media3-exoplayer-$mv.aar" -o m.aar && unzip -p m.aar META-INF/com/android/build/gradle/aar-metadata.properties
+          grep -l "" /dev/null; cat build.gradle.kts 2>/dev/null || true
+          echo "build-gradle file:"; ls ${{ github.workspace }}
