@@ -64,14 +64,17 @@ class EspnScores(private val http: OkHttpClient) {
             e.home != null && e.away != null && !e.off && (e.liveAt(now) || (e.finished && now - e.start < 4 * DAY))
         }.mapNotNull { e -> slug(e.league)?.let { it to e } }
         if (wanted.isEmpty()) return@withContext emptyMap()
-        // One request per competition, covering the days its matches are on.
+        // One request per competition and day (ESPN won't take a range of days). Its days run on US
+        // time, so a match in the small hours (UK) is on the day before there too.
         val byLeague = wanted.groupBy({ it.first }, { it.second })
         coroutineScope {
             byLeague.map { (slug, list) ->
                 async {
-                    val from = day.format(list.minOf { it.start } - DAY)
-                    val to = day.format(list.maxOf { it.start } + DAY)
-                    val games = games(slug, from, to) ?: return@async emptyList<Pair<String, List<MatchGoal>>>()
+                    val days = list.flatMap { e ->
+                        listOfNotNull(day.format(e.start), if (hourUtc(e.start) < 8) day.format(e.start - DAY) else null)
+                    }.distinct()
+                    val games = days.map { d -> async { games(slug, d) } }.awaitAll().filterNotNull().flatten()
+                    if (games.isEmpty()) return@async emptyList<Pair<String, List<MatchGoal>>>()
                     list.mapNotNull { e ->
                         val g = games.firstOrNull { g ->
                             kotlin.math.abs(g.start - e.start) < 4 * 3_600_000L &&
@@ -84,20 +87,23 @@ class EspnScores(private val http: OkHttpClient) {
         }
     }
 
-    private fun games(slug: String, from: String, to: String): List<Game>? {
-        val key = "$slug|$from|$to"
+    private fun hourUtc(t: Long): Int = ((t / 3_600_000L) % 24).toInt()
+
+    private fun games(slug: String, date: String): List<Game>? {
+        val key = "$slug|$date"
         val now = System.currentTimeMillis()
         cache[key]?.let { (at, g) ->
-            val ttl = if (g.any { it.live }) 60_000L else 10 * 60_000L
+            // A minute while a match is on; finished days rarely change.
+            val ttl = if (g.any { it.live }) 60_000L else 15 * 60_000L
             if (now - at < ttl) return g
         }
-        val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/scoreboard?dates=$from-$to&limit=200"
+        val url = "https://site.api.espn.com/apis/site/v2/sports/soccer/$slug/scoreboard?dates=$date"
         val body = runCatching {
             http.newCall(Request.Builder().url(url).build()).execute().use { r -> if (r.isSuccessful) r.body?.string() else null }
         }.getOrNull() ?: return cache[key]?.second
         val games = runCatching { parse(JSONObject(body)) }.getOrNull() ?: return cache[key]?.second
         cache[key] = now to games
-        if (cache.size > 60) cache.keys.firstOrNull()?.let { cache.remove(it) }
+        if (cache.size > 120) cache.keys.firstOrNull()?.let { cache.remove(it) }
         return games
     }
 

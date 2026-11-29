@@ -130,6 +130,10 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
     // Loaded once per visit (and when add-ons or sign-in change). Rows already showing stay put while
     // the rest arrive, so nothing moves out from under the remote.
     val homeRows by produceState(emptyList<com.zapp.tv.data.MusicRow>(), vm.musicTick) {
+        MusicTestHooks.rows?.let {
+            value = it
+            return@produceState
+        }
         val d = vm.musicDiscovery
         val recent = vm.musicHistory.recent()
         val rows = java.util.concurrent.ConcurrentHashMap<String, com.zapp.tv.data.MusicRow>()
@@ -167,6 +171,7 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
     }
 
     var focusArt by remember { mutableStateOf<String?>(null) }
+    val homeState = androidx.compose.foundation.lazy.rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // The cover you're on tints the whole page, softly.
@@ -197,7 +202,8 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                     }
                 }
                 null -> PivotScrolling(110.dp, topSlack = 160.dp) { LazyColumn(
-                    Modifier.fillMaxSize(),
+                    state = homeState.also { MusicTestHooks.page = it },
+                    modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 110.dp),
                 ) {
@@ -381,13 +387,10 @@ private fun ArtistMenu(a: MusicArtist, onOpen: () -> Unit, onRadio: () -> Unit, 
 @Composable
 private fun MusicRow(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     val rowFocus = remember { RowFocus() }
-    val state = androidx.compose.foundation.lazy.rememberLazyListState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     RowScrolling(40.dp, middle = 0f) {
         androidx.compose.runtime.CompositionLocalProvider(LocalRowFocus provides rowFocus) {
         LazyRow(
-            Modifier.extendLeft(40.dp).focusProperties { enter = { rowFocus.target(state, scope) } },
-            state = state,
+            Modifier.extendLeft(40.dp).focusProperties { enter = { rowFocus.target() } },
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 8.dp, bottom = 8.dp),
             content = content,
@@ -396,33 +399,27 @@ private fun MusicRow(content: androidx.compose.foundation.lazy.LazyListScope.() 
     }
 }
 
+/** For the screen tests: made-up Home rows (no network), and where focus is. */
+internal object MusicTestHooks {
+    var rows: List<com.zapp.tv.data.MusicRow>? = null
+    /** The card with focus, and the page's scroll position. */
+    var focused: androidx.compose.ui.layout.LayoutCoordinates? = null
+    var focusedRow: Int = -1
+    var page: androidx.compose.foundation.lazy.LazyListState? = null
+}
+
 /** The cards laid out in one row, so coming into the row always lands on its first card. */
 private class RowFocus {
     val cards = HashMap<FocusRequester, Float>()
     var last: FocusRequester? = null
-    private fun first(): FocusRequester? = cards.entries.minByOrNull { it.value }?.key
-
     /**
-     * The row's first card. When the row has been scrolled along (or has only just appeared and its
-     * cards aren't placed yet), it goes back to the start first and the first card is chosen then.
+     * Coming into the row: its first card (a row you haven't moved along is always at its start), or,
+     * when you've moved this row along yourself, the first card in view. The row itself never moves
+     * when you come into it.
      */
-    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-    fun target(state: androidx.compose.foundation.lazy.LazyListState, scope: kotlinx.coroutines.CoroutineScope): FocusRequester {
-        val atStart = state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
-        val f = first()
-        if (atStart && f != null) return f.orDefault()
-        scope.launch {
-            if (!atStart) state.scrollToItem(0)
-            repeat(4) {
-                androidx.compose.runtime.withFrameNanos { }
-                first()?.let { r ->
-                    r.tryRequest()
-                    return@launch
-                }
-            }
-        }
-        return FocusRequester.Cancel
-    }
+    fun target(): FocusRequester =
+        cards.entries.filter { it.value > -10f }.minByOrNull { it.value }?.key?.orDefault()
+            ?: FocusRequester.Default
 }
 
 private val LocalRowFocus = androidx.compose.runtime.staticCompositionLocalOf<RowFocus?> { null }
@@ -438,10 +435,19 @@ private fun Modifier.inRow(): Modifier {
             if (rf.last === r) rf.last = null
         }
     }
+    var coords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     return this
         .trackedFocusRequester(r)
-        .onGloballyPositioned { rf.cards[r] = it.positionInParent().x }
-        .onFocusChanged { if (it.hasFocus) rf.last = r }
+        .onGloballyPositioned {
+            coords = it
+            rf.cards[r] = it.positionInParent().x
+        }
+        .onFocusChanged {
+            if (it.hasFocus) {
+                rf.last = r
+                MusicTestHooks.focused = coords
+            }
+        }
 }
 
 /** Hold OK on a song: play it next, add it to the queue, or go to its artist or album. */

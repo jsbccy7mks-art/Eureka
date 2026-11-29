@@ -242,6 +242,64 @@ class ScreensTest {
         save("card-marks")
     }
 
+    /**
+     * Music Home with made-up rows: Down through the page, along a row and back, writing where focus
+     * and the page are after each press (and every 50 ms while it moves) to music-focus.txt.
+     */
+    @Test fun musicHomeFocus() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        val vm = AppViewModel(app)
+        fun al(r: Int, c: Int) = com.zapp.tv.data.MusicAlbum("a$r-$c", "Row $r · $c", "Artist $c", null, null, null, "test")
+        fun pl(c: Int) = com.zapp.tv.data.MusicPlaylist("mix$c", "Mix $c", "Axon", null, null, "test")
+        MusicTestHooks.rows = listOf(com.zapp.tv.data.MusicRow("mixes", "Made for you", playlists = (1..6).map(::pl))) +
+            (1..6).map { r -> com.zapp.tv.data.MusicRow("r$r", "Row $r", albums = (1..14).map { c -> al(r, c) }) }
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            ZappTheme {
+                val scope = rememberCoroutineScope()
+                val music = remember { MusicPlayer(app, scope, app.music) }
+                Box(Modifier.fillMaxSize().background(ZappColors.Bg)) { MusicScreen(vm, music, 0) }
+            }
+        }
+        settle(2000)
+        val log = StringBuilder()
+        fun where(): String {
+            var out = ""
+            rule.runOnUiThread {
+                val pg = MusicTestHooks.page
+                val f = MusicTestHooks.focused?.takeIf { it.isAttached }
+                val pos = f?.let { val p = it.localToRoot(androidx.compose.ui.geometry.Offset.Zero); "card x=${p.x.toInt()} y=${p.y.toInt()}" } ?: "card -"
+                out = "page item=${pg?.firstVisibleItemIndex} off=${pg?.firstVisibleItemScrollOffset}  $pos"
+            }
+            return out
+        }
+        save("music-00-start")
+        log.append("start  ").append(where()).append('\n')
+        val D = android.view.KeyEvent.KEYCODE_DPAD_DOWN
+        val U = android.view.KeyEvent.KEYCODE_DPAD_UP
+        val R = android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+        val steps = listOf(D, D, D, D, R, R, R, R, R, D, U, U, D, D, D, D, U, U, U, U, U, U, U, U)
+        steps.forEachIndexed { i, k ->
+            rule.runOnUiThread {
+                send(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, k))
+                send(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, k))
+            }
+            val name = when (k) { D -> "Down"; U -> "Up"; else -> "Right" }
+            val frames = (1..10).map {
+                rule.mainClock.advanceTimeBy(50)
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                where()
+            }
+            settle(300)
+            log.append("%02d %-5s ".format(i + 1, name)).append(where()).append('\n')
+            frames.forEachIndexed { n, w -> log.append("        +${(n + 1) * 50}ms ").append(w).append('\n') }
+            save("music-%02d-%s".format(i + 1, name.lowercase()))
+        }
+        File(File("build/screens").apply { mkdirs() }, "music-focus.txt").writeText(log.toString())
+        MusicTestHooks.rows = null
+    }
+
     @Test fun app() {
         assumeTrue(System.getenv("SCREENS") == "1")
         val app = RuntimeEnvironment.getApplication() as ZappApp
