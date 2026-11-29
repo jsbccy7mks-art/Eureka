@@ -153,6 +153,25 @@ class ScreensTest {
         save("now-playing")
     }
 
+    @Test fun nowPlayingLyrics() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            ZappTheme {
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                val music = androidx.compose.runtime.remember { MusicPlayer(app, scope, app.music).also { it.showLyrics = true } }
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    music.play(listOf(com.zapp.tv.data.MusicTrack("t1", "Slow Light Over the Water", "Night Harbour", "Lanterns", 214, null, null, null, "test")), 0)
+                }
+                val words = listOf("", "Out where the harbour lights go dim", "I hear the water call your name", "Slow light over the water", "Carry me home again", "Every lantern on the shore", "Burns a little less than before")
+                NowPlayingScreen(music, lyricsOf = { _, _ -> com.zapp.tv.data.Lyrics(words.mapIndexed { i, w -> (i * 4000L) to w }, null) }) {}
+            }
+        }
+        rule.mainClock.advanceTimeBy(2500)
+        save("now-playing-lyrics")
+    }
+
     @Test fun wrapped() {
         assumeTrue(System.getenv("SCREENS") == "1")
         rule.mainClock.autoAdvance = false
