@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.82.0
+
+**Faster**
+- The player is updated (Media3 1.9). Holding Left or Right in a film or episode now scrubs: the
+  picture shows each new spot straight away instead of loading properly at every step.
+- Pictures load faster and use less memory (a newer image loader), and fade in quicker, so rows
+  don't feel slow while you scroll. Full-screen artwork while a film starts is a sensible size
+  instead of TMDB's originals (often 4K).
+
+**New**
+- Performance mode (Settings, Appearance, Motion and sound): for slower TV boxes. Turns off
+  everything that keeps moving or glowing: the focus glow, colour from artwork, blurred backdrops,
+  moving artwork, seasonal snow, Music's colour wash and picture fades.
+
 ## 0.81.0
 
 **Faster**
