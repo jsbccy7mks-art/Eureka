@@ -173,12 +173,18 @@ fun LiveScreen(
         categoryFocusWanted = false
     }
 
-    // Resting on a channel plays it in the preview window.
+    // The preview keeps playing the channel you chose while you move around the list; OK on another
+    // channel plays that one instead, and OK on the one playing opens it full screen. Coming in with
+    // nothing playing, the channel you land on starts.
+    var previewStarted by remember { mutableStateOf(false) }
     LaunchedEffect(focusedRow?.channel?.streamUrl, vm.settings.preview) {
         val row = focusedRow ?: return@LaunchedEffect
-        if (!vm.settings.preview) return@LaunchedEffect
-        delay(650)
-        playback.play(row.channel)
+        if (!vm.settings.preview || previewStarted) return@LaunchedEffect
+        previewStarted = true
+        if (playback.channel == null) {
+            delay(650)
+            playback.play(row.channel)
+        }
     }
 
     // Startup, or back from the player: land on the channel you were on.
@@ -421,7 +427,12 @@ fun LiveScreen(
                                     vm.lastChannelUrl = row.channel.streamUrl
                                 }
                             },
-                            onClick = { if (row != null) onWatch(row) },
+                            onClick = {
+                                if (row != null) {
+                                    // Previews on: the first OK plays it in the preview, the second goes full screen.
+                                    if (vm.settings.preview && !playback.isOn(row.channel)) playback.play(row.channel) else onWatch(row)
+                                }
+                            },
                             onLongClick = { if (row != null) menuFor = index to row },
                         )
                     }
@@ -679,7 +690,9 @@ private fun PreviewPane(
     timeFormat: java.text.DateFormat,
     modifier: Modifier = Modifier,
 ) {
-    val showingVideo = row != null && playback.isOn(row.channel)
+    val playingChannel = playback.channel
+    // The picture stays on the channel playing while you look through others.
+    val showingVideo = vm.settings.preview && playingChannel != null
     val current = programmes.firstOrNull { it.start <= now && it.stop > now }
     val later = programmes.filter { it.start > now }.take(3)
     val art = current?.icon
@@ -714,6 +727,23 @@ private fun PreviewPane(
                 playback.error?.let {
                     Text(it, color = Color.White, fontSize = TextSize.Small, modifier = Modifier.padding(16.dp))
                 }
+                // Looking at a different channel: which one is playing here.
+                if (playingChannel != null && row != null && !playback.isOn(row.channel)) {
+                    Text(
+                        "Playing: ${playingChannel.name}",
+                        color = Color.White,
+                        fontSize = TextSize.Tag,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                }
             }
         }
 
@@ -722,7 +752,7 @@ private fun PreviewPane(
         if (row == null) {
             Text("Pick a channel", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
-            Text("Rest on a channel to preview it here.", color = ZappColors.Dim, fontSize = TextSize.Small)
+            Text("OK on a channel to preview it here.", color = ZappColors.Dim, fontSize = TextSize.Small)
             return@Column
         }
 
@@ -791,7 +821,15 @@ private fun PreviewPane(
         }
 
         Spacer(Modifier.weight(1f))
-        Text("OK to watch  ·  Hold OK for options", color = ZappColors.Faint, fontSize = TextSize.Small)
+        Text(
+            when {
+                !vm.settings.preview -> "OK to watch  ·  Hold OK for options"
+                playback.isOn(row.channel) -> "OK for full screen  ·  Hold OK for options"
+                else -> "OK to preview  ·  OK again for full screen"
+            },
+            color = ZappColors.Faint,
+            fontSize = TextSize.Small,
+        )
     }
 }
 

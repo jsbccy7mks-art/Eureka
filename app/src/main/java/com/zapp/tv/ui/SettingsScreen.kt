@@ -311,7 +311,7 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
             )
             SettingRow(
                 title = "Channel previews",
-                body = "Plays the channel you rest on in the corner of Live TV and in the Home header.",
+                body = "Plays a channel in the corner of Live TV (OK to preview it, OK again for full screen; it keeps playing while you look through the list) and the channel you rest on in the Home header.",
                 value = SettingValue.Toggle(vm.settings.preview),
                 onClick = {
                     vm.settings.preview = !vm.settings.preview

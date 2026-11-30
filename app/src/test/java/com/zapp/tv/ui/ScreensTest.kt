@@ -552,6 +552,16 @@ class ScreensTest {
         key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
         settle(1500)
         save("live-catchup-group")
+        // Previews on: OK plays the channel in the preview; moving down the list keeps it playing there.
+        vm.settings.preview = true
+        key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        settle(600)
+        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        settle(1500)
+        save("live-preview-1-ok")
+        repeat(2) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+        settle(1500)
+        save("live-preview-2-kept")
     }
 
     @Test fun tvGuide() {
