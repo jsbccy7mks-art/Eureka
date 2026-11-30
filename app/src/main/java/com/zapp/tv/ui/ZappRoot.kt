@@ -257,7 +257,29 @@ fun ZappRoot(vm: AppViewModel) {
     var streamPickedAt by remember { mutableStateOf(0L) }
     var streamStartedAt by remember { mutableStateOf(0L) }
 
-    fun startStream(req: PlayRequest, stream: com.zapp.tv.addons.StreamItem, resolvedUrl: String? = null) {
+    // Each start of a film gets a number; backing out moves it on, so anything still on its way for an
+    // older start (a debrid link, the TV switching frame rate, subtitles) is dropped instead of
+    // opening the player after you've left.
+    val startGen = remember { intArrayOf(0) }
+    var startJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    /** Backing out while a film is starting: everything about that start stops. */
+    fun cancelStart() {
+        startGen[0]++
+        startJob?.cancel()
+        startJob = null
+        starting = false
+        mvm.cancelResolve()
+        mvm.showStarting(null)
+        // The TV may have been switched to the film's frame rate already: back to how it was.
+        if (DisplayMatch.matchedVideo != null) {
+            (context as? Activity)?.let { if (mvm.settings.frameRateMode == 2 || mvm.settings.matchResolution) DisplayMatch.reset(it) }
+            DisplayMatch.matchedVideo = null
+        }
+    }
+
+    fun startStream(req: PlayRequest, stream: com.zapp.tv.addons.StreamItem, resolvedUrl: String? = null, gen: Int = startGen[0]) {
+        if (gen != startGen[0]) return // backed out of this start already
         if (resolvedUrl == null) {
             currentStream = stream
             streamPickedAt = System.currentTimeMillis()
@@ -268,10 +290,12 @@ fun ZappRoot(vm: AppViewModel) {
             mvm.resolveTorrent(
                 stream = stream,
                 title = req.meta.name,
-                onReady = { url -> startStream(req, stream, url) },
+                onReady = { url -> startStream(req, stream, url, gen) },
                 onError = { msg ->
-                    mvm.sourceStats.failed(stream)
-                    vm.showToast(msg)
+                    if (gen == startGen[0]) {
+                        mvm.sourceStats.failed(stream)
+                        vm.showToast(msg)
+                    }
                 },
             )
             return
@@ -290,9 +314,11 @@ fun ZappRoot(vm: AppViewModel) {
             headers = stream.headers,
         )
         // Add-on subtitles were fetched while the sources loaded; wait a moment for them if needed.
-        if (starting) return
+        // A start still under way (it may have got stuck) gives way to this one.
+        startJob?.cancel()
         starting = true
-        coroutineScope.launch {
+        startJob = coroutineScope.launch {
+          try {
             val subsJob = async {
                 try {
                     mvm.subtitlesFor(req.meta.type, req.videoId)
@@ -317,11 +343,17 @@ fun ZappRoot(vm: AppViewModel) {
                 mvm.showStarting(null)
             }
             val subs = subsJob.await()
+            if (gen != startGen[0]) return@launch // backed out while it was getting ready
             playback.subtitlesOverride = req.subtitles
             playback.playMedia(info.copy(subtitles = subs), req.resumeMs, req.resumePercent)
             playRequest = req.copy(preferBingeGroup = stream.bingeGroup, autoPlay = false)
             vodOpen = true
+          } finally {
+            // Always cleared, however the start ended (before, one that failed half way blocked every
+            // film after it until the app was restarted).
             starting = false
+            if (gen != startGen[0] || mvm.resolving == "Matching your TV to the film…") mvm.showStarting(null)
+          }
         }
     }
 
@@ -848,6 +880,7 @@ fun ZappRoot(vm: AppViewModel) {
                 request = pr,
                 onPick = { stream -> startStream(pr, stream) },
                 onClose = {
+                    cancelStart()
                     lockRail()
                     playRequest = null
                     requestContentFocus()
@@ -907,6 +940,7 @@ fun ZappRoot(vm: AppViewModel) {
                     playRequest = pr.copy(video = next, resumeMs = 0, autoPlay = true)
                 },
                 onClose = {
+                    cancelStart()
                     vodOpen = false
                     playRequest = null
                     playback.stop()
@@ -917,7 +951,13 @@ fun ZappRoot(vm: AppViewModel) {
 
         mvm.busy?.let { BusyOverlay(it) }
         // While a film is starting, the sources screen shows this itself.
-        mvm.resolving?.let { if (playRequest == null || vodOpen) BusyOverlay(it) }
+        mvm.resolving?.let {
+            if (playRequest == null || vodOpen) {
+                // Back always gets you out (a slow debrid service used to leave this on screen until it answered).
+                BackHandler { cancelStart() }
+                BusyOverlay(it)
+            }
+        }
 
         if (playerOpen && playback.channel != null) {
             val rows = vm.channels.collectAsLazyPagingItems()

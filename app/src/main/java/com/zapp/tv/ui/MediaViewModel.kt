@@ -777,13 +777,23 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Turns a torrent source into a playable link through the connected debrid service(s). */
+    private var resolveJob: kotlinx.coroutines.Job? = null
+
+    /** Backing out while a debrid link is being fetched: stop waiting for it (it won't start the film). */
+    fun cancelResolve() {
+        resolveJob?.cancel()
+        resolveJob = null
+        resolving = null
+    }
+
     fun resolveTorrent(stream: com.zapp.tv.addons.StreamItem, title: String, onReady: (String) -> Unit, onError: (String) -> Unit) {
         val hash = stream.infoHash ?: return onError("This source has no torrent to fetch.")
         // Got ready earlier (from the details page): straight to the player.
         readyLinks[linkKey(stream)]?.takeIf { System.currentTimeMillis() - it.second < 10 * 60_000L }?.let { return onReady(it.first) }
-        if (resolving != null) return
+        // A newer request replaces one still waiting (it may never answer).
+        resolveJob?.cancel()
         resolving = "Getting it from ${debrid.order(stream.resolveService).firstOrNull()?.name ?: "your debrid service"}…"
-        viewModelScope.launch {
+        resolveJob = viewModelScope.launch {
             try {
                 val (_, url) = debrid.resolve(com.zapp.tv.data.TorrentRef(hash.lowercase(), stream.fileIdx, stream.filename, title, stream.trackers, stream.resolveService))
                 readyLinks[linkKey(stream)] = url to System.currentTimeMillis()

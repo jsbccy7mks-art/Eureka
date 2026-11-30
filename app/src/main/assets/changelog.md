@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.86.1
+
+**Fixed**
+- Backing out of a film or episode while it's still starting (getting the link from your debrid
+  service, or the TV switching frame rate) now stops it properly. Before, it carried on in the
+  background, the "Getting it from…" screen ignored Back until the service answered (a dark screen
+  you couldn't leave), and a start that went wrong half way could stop every film after it from
+  playing until the app was restarted.
+
 ## 0.86.0
 
 **Changed**
