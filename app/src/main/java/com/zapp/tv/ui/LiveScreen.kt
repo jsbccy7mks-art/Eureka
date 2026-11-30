@@ -814,7 +814,6 @@ fun heightBadge(h: Int): String = when {
     else -> "SD"
 }
 
-@Composable
 /** Catch-up on this channel: a replay mark and how many days back it goes ("↺ 7d"). */
 @Composable
 fun CatchupMark(days: Int, onLight: Boolean) {
