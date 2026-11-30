@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.86.0
+
+**Changed**
+- Live TV: the preview no longer changes channel as you scroll. OK on a channel plays it in the
+  preview, and it keeps playing while you look through the list (with "Playing: …" on the picture
+  when you're on another channel). OK on the channel that's playing opens it full screen.
+
 ## 0.85.0
 
 **Catch-up, done properly**
