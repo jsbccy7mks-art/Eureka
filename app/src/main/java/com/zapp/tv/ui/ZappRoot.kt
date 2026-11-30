@@ -325,30 +325,39 @@ fun ZappRoot(vm: AppViewModel) {
         }
     }
 
-    /** Replays a past programme (catch-up) in the film player, from its start. */
-    /** Replays a past programme on [channel] from its start (from the guide, or "Watch from the start"). */
-    fun playCatchUpOn(channel: com.zapp.tv.data.Channel, p: com.zapp.tv.data.Programme) {
-        val row = object { val channel = channel }
-        val url = vm.catchupUrl(channel, p.start, p.stop)
-        if (url == null) {
-            vm.showToast("This programme can't be replayed")
-            return
-        }
+    fun watchChannel(channel: com.zapp.tv.data.Channel) {
+        vm.lastChannelUrl = channel.streamUrl
+        playback.play(channel)
+        playerOpen = true
+    }
+
+    // What follows a replay (set just below; the two call each other).
+    var afterReplayFn: ((com.zapp.tv.data.Channel, com.zapp.tv.data.Programme, Boolean) -> Unit)? = null
+
+    /**
+     * Replays a programme on [channel] from the provider's archive (catch-up), from [at] (wall-clock)
+     * or its start. Starts a little early and runs a little late (Settings), as guides are often out.
+     */
+    fun playCatchUpOn(channel: com.zapp.tv.data.Channel, p: com.zapp.tv.data.Programme, at: Long? = null) {
+        val early = vm.settings.catchupEarly * 60_000L
+        val late = vm.settings.catchupLate * 60_000L
         val fmt = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
         val day = java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()).format(p.start)
         val info = MediaInfo(
-            videoId = "catchup:${row.channel.id}:${p.start}",
+            videoId = "catchup:${channel.id}:${p.start}",
             metaId = "catchup",
             type = "tv",
             title = p.title,
-            episodeLabel = "${row.channel.name}, $day ${fmt.format(p.start)}",
-            poster = p.icon ?: row.channel.logo,
+            episodeLabel = "${channel.name}, $day ${fmt.format(p.start)}",
+            poster = p.icon ?: channel.logo,
             background = p.icon,
-            url = url,
+            url = "",
             headers = emptyMap(),
         )
+        val replay = Playback.Replay(channel, p.start - early, p.stop + late) { a, b -> vm.catchupLinks(channel, a, b) }
         playback.stop()
-        playback.playMedia(info, 0)
+        playback.onReplayEnd = { reachedLive -> afterReplayFn?.invoke(channel, p, reachedLive) }
+        playback.playReplay(info, replay, at ?: replay.from)
         playRequest = PlayRequest(
             meta = com.zapp.tv.addons.MetaPreview("catchup", "tv", p.title, p.icon, "landscape", p.icon, null, p.description, null, null, emptyList()),
             video = null,
@@ -359,13 +368,54 @@ fun ZappRoot(vm: AppViewModel) {
         vodOpen = true
     }
 
+    /**
+     * A replay ended: the next programme on the channel follows on (from where this one stopped), until
+     * it catches up with live TV, which is where it ends up (and where moving to the present goes).
+     */
+    fun afterReplay(channel: com.zapp.tv.data.Channel, p: com.zapp.tv.data.Programme, reachedLive: Boolean) {
+        coroutineScope.launch {
+            val now = System.currentTimeMillis()
+            val next = if (reachedLive) null else vm.programmeAfter(channel, p)
+            if (next != null && next.start < now - 2 * 60_000 && vm.canCatchUp(channel, next.start, next.stop)) {
+                val carryOn = (p.stop + vm.settings.catchupLate * 60_000L).coerceAtLeast(next.start - vm.settings.catchupEarly * 60_000L)
+                playCatchUpOn(channel, next, at = carryOn.coerceAtMost(now - 60_000))
+                vm.showToast("Next: ${next.title}")
+                return@launch
+            }
+            vodOpen = false
+            playRequest = null
+            playback.stop()
+            watchChannel(channel)
+            vm.showToast("Back to live on ${channel.name}")
+        }
+    }
+    afterReplayFn = ::afterReplay
+
+    // Rewinding live TV past what Axon has kept: the provider's catch-up takes over where the channel
+    // has it; otherwise a word on why it stops (now and then, not at every press).
+    var noCatchupSaidAt by remember { mutableStateOf(0L) }
+    playback.onRewindPast = { channel, wall ->
+        val now = System.currentTimeMillis()
+        if (channel.catchupDays > 0 && wall > now - channel.catchupDays * 86_400_000L && (channel.streamUrl.startsWith("xt:") || channel.catchupSource != null)) {
+            coroutineScope.launch {
+                val p = vm.programmeAt(channel, wall)
+                    ?: com.zapp.tv.data.Programme(playlistId = channel.playlistId, channelEpgId = channel.epgId.orEmpty(), start = wall - 30 * 60_000L, stop = now, title = channel.name, description = null)
+                // Straight to the moment you rewound to (not the programme's early start).
+                playCatchUpOn(channel, p, at = wall)
+                vm.showToast("Rewinding with catch-up")
+            }
+            true
+        } else {
+            if (now - noCatchupSaidAt > 8_000) {
+                noCatchupSaidAt = now
+                vm.showToast("This channel doesn't have catch-up, so you can only rewind what you've watched.", 4_000)
+            }
+            false
+        }
+    }
+
     fun playCatchUp(row: ChannelRow, p: com.zapp.tv.data.Programme) = playCatchUpOn(row.channel, p)
 
-    fun watchChannel(channel: com.zapp.tv.data.Channel) {
-        vm.lastChannelUrl = channel.streamUrl
-        playback.play(channel)
-        playerOpen = true
-    }
 
     DisposableEffect(Unit) { onDispose { playback.release() } }
 

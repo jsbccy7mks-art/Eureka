@@ -135,6 +135,12 @@ class Playback(
 
     /** Moves through the last five minutes; back to live when it reaches the present. */
     fun seekLive(deltaMs: Long) {
+        // Further back than Axon has kept (or with Pause live TV off): the provider's catch-up, if any.
+        val c = channel
+        if (deltaMs < 0 && c != null) {
+            val wanted = (if (timeshiftOn) liveWatching() else System.currentTimeMillis()) + deltaMs
+            if ((!timeshiftOn || wanted < timeshift.oldest) && onRewindPast?.invoke(c, wanted) == true) return
+        }
         if (!timeshiftOn) return
         val target = (liveWatching() + deltaMs).coerceAtLeast(timeshift.oldest)
         if (target >= System.currentTimeMillis() - 5_000) {
@@ -154,6 +160,103 @@ class Playback(
         player.setMediaItem(MediaItem.Builder().setUri(timeshift.liveUrl(-1)).setMimeType(MimeTypes.VIDEO_MP2T).build())
         player.prepare()
         player.playWhenReady = true
+    }
+
+    // ---- catch-up replays (past programmes from the provider's archive)
+
+    /** A programme being replayed: its channel, the stretch of time it covers, and how to get links into it. */
+    class Replay(
+        val channel: Channel,
+        /** Wall-clock start and end of the replay (the programme, plus a little either side). */
+        val from: Long,
+        val to: Long,
+        /** Replay links from a moment to the end (Axon's catch-up rules for this channel). */
+        val links: suspend (from: Long, to: Long) -> com.zapp.tv.data.CatchupLink?,
+    )
+
+    /** The replay playing, or null. Its whole programme is the timeline; moving re-asks the provider. */
+    var replay by mutableStateOf<Replay?>(null)
+        private set
+    /** Wall-clock moment the current replay stream starts at. */
+    private var replayBase = 0L
+    /** Where you've moved to in the replay, while the stream from there is being fetched. */
+    private var replayPending by mutableStateOf<Long?>(null)
+    /** The provider's other replay links, tried in turn if one won't play. */
+    private var replayOthers: List<String> = emptyList()
+    private var replayJob: Job? = null
+    /**
+     * The replay reached its end ([reachedLive] false), or you moved it up to the present (true):
+     * what comes next is the app's call.
+     */
+    var onReplayEnd: ((reachedLive: Boolean) -> Unit)? = null
+
+    /**
+     * Rewinding live TV further back than Axon has kept: the app can take over from the provider's
+     * catch-up and return true, or return false to stop at the oldest moment kept.
+     */
+    var onRewindPast: ((channel: Channel, wallClock: Long) -> Boolean)? = null
+
+    /** Starts replaying [r] from wall-clock [at]. [info] describes it for the player. */
+    fun playReplay(info: MediaInfo, r: Replay, at: Long) {
+        replayJob?.cancel()
+        replay = r
+        replayPending = null
+        media = info
+        buffering = true
+        error = null
+        replayJob = scope.launch { loadReplay(info, r, at) }
+    }
+
+    private suspend fun loadReplay(info: MediaInfo, r: Replay, at: Long) {
+        val link = runCatching { r.links(at.coerceIn(r.from, r.to), r.to) }.getOrNull()
+        if (replay !== r) return
+        if (link == null || link.urls.isEmpty()) {
+            buffering = false
+            error = "This programme can't be replayed."
+            return
+        }
+        replayBase = link.start
+        replayOthers = link.urls.drop(1)
+        playMedia(info.copy(url = link.urls.first()), 0, keepReplay = true)
+        replayPending = null
+    }
+
+    /** Where the replay is, from the start of its programme (ms). */
+    private fun replayPosition(r: Replay): Long =
+        (replayPending ?: (replayBase - r.from + player.currentPosition)).coerceIn(0, r.to - r.from)
+
+    /**
+     * Moves the replay to [pos] from its start. Waits until you stop pressing, then asks the provider
+     * for the stream from there (replay streams can't be moved through like a file). Reaching the
+     * present ends the replay (the app goes back to live).
+     */
+    private fun replaySeek(r: Replay, pos: Long) {
+        val info = media ?: return
+        val target = pos.coerceIn(0, (r.to - r.from - 5_000).coerceAtLeast(0))
+        replayPending = target
+        replayJob?.cancel()
+        replayJob = scope.launch {
+            delay(700)
+            val wall = r.from + target
+            if (wall >= System.currentTimeMillis() - 60_000) {
+                replayPending = null
+                onReplayEnd?.invoke(true)
+                return@launch
+            }
+            loadReplay(info, r, wall)
+        }
+    }
+
+    /** Where playback is (ms): in a replay, from the start of its programme. */
+    fun positionMs(): Long = replay?.let { replayPosition(it) } ?: player.currentPosition
+
+    /** How long what's playing is (ms): a replay is as long as its programme. */
+    fun lengthMs(): Long = replay?.let { it.to - it.from } ?: player.duration
+
+    /** Moves playback to [ms] (in a replay, from the start of its programme). */
+    fun seekToMs(ms: Long) {
+        val r = replay
+        if (r != null) replaySeek(r, ms) else player.seekTo(ms)
     }
 
     /** The film or episode playing, or null for live TV. */
@@ -351,6 +454,8 @@ class Playback(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             buffering = playbackState == Player.STATE_BUFFERING
+            // A replay played to its end: on to whatever comes next.
+            if (playbackState == Player.STATE_ENDED && replay != null && replayPending == null) onReplayEnd?.invoke(false)
             if (playbackState == Player.STATE_READY) {
                 retries = 0
                 error = null
@@ -376,6 +481,14 @@ class Playback(
         }
 
         override fun onPlayerError(e: PlaybackException) {
+            // A replay link that won't play: the provider's other form, if it has one.
+            val m = media
+            if (replay != null && m != null && replayOthers.isNotEmpty()) {
+                val next = replayOthers.first()
+                replayOthers = replayOthers.drop(1)
+                playMedia(m.copy(url = next), 0, keepReplay = true)
+                return
+            }
             if (retries < 3) {
                 retries += 1
                 val attempt = retries
@@ -469,6 +582,9 @@ class Playback(
             return
         }
         retryJob?.cancel()
+        replayJob?.cancel()
+        replay = null
+        replayPending = null
         retries = 0
         error = null
         buffering = true
@@ -483,7 +599,12 @@ class Playback(
     }
 
     /** Plays a film or episode, optionally from where it was left. */
-    fun playMedia(info: MediaInfo, startMs: Long, startPercent: Double? = null) {
+    fun playMedia(info: MediaInfo, startMs: Long, startPercent: Double? = null, keepReplay: Boolean = false) {
+        if (!keepReplay) {
+            replayJob?.cancel()
+            replay = null
+            replayPending = null
+        }
         FilmStartBuffer.film = true
         pendingPercent = if (startMs <= 0 && startPercent != null && startPercent > 1 && startPercent < 95) startPercent else null
         retryJob?.cancel()
@@ -633,6 +754,9 @@ class Playback(
 
     fun stop() {
         retryJob?.cancel()
+        replayJob?.cancel()
+        replay = null
+        replayPending = null
         timeshift.stop()
         timeshiftOn = false
         player.stop()

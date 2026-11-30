@@ -19,6 +19,8 @@ import java.util.zip.GZIPInputStream
 
 const val FAVORITES = -2L
 const val RECENT = -3L
+/** The channels you can replay past programmes on (catch-up). */
+const val CATCHUP = -5L
 
 private const val KIND_CATEGORY = "cat"
 private const val KIND_CHANNEL = "ch"
@@ -39,7 +41,13 @@ data class CategoryView(val category: Category, val hidden: Boolean)
 data class Scope(val playlistId: Long, val categoryId: Long?) {
     val favorites: Boolean get() = categoryId == FAVORITES
     val recent: Boolean get() = categoryId == RECENT
+    val catchup: Boolean get() = categoryId == CATCHUP
+    /** A list Axon makes up (not one of the provider's categories): can't be reordered. */
+    val special: Boolean get() = favorites || recent || catchup
 }
+
+/** A replay link and the moment it actually starts from (some providers only take whole minutes). */
+data class CatchupLink(val urls: List<String>, val start: Long)
 
 private data class XtreamLogin(val server: String, val user: String, val pass: String)
 
@@ -76,6 +84,8 @@ class PlaylistRepository(
 
     fun favoriteCount(playlistId: Long): Flow<Int> = db.favoriteDao().observeCount(playlistId)
 
+    fun catchupCount(playlistId: Long): Flow<Int> = db.channelDao().observeCatchupCount(playlistId)
+
     suspend fun channelCount(playlistId: Long): Int = db.channelDao().count(playlistId)
 
     // ------------------------------------------------------------------ channel lists
@@ -95,6 +105,7 @@ class PlaylistRepository(
             val source = when {
                 scope.favorites -> dao.pagedFavoriteRows(scope.playlistId, now)
                 scope.recent -> dao.pagedRecentRows(scope.playlistId, now)
+                scope.catchup -> dao.pagedCatchupRows(scope.playlistId, now)
                 else -> dao.pagedRows(scope.playlistId, scope.categoryId, now, sort)
             }
             activeSource = source
@@ -109,8 +120,12 @@ class PlaylistRepository(
     suspend fun neighbor(scope: Scope, current: Channel, forward: Boolean, sort: Int = ChannelSort.NUMBER): Channel? {
         val dao = db.channelDao()
         val step = if (forward) 1 else -1
-        if (scope.favorites || scope.recent) {
-            val list = if (scope.favorites) dao.favoriteChannels(scope.playlistId) else dao.recentChannels(scope.playlistId)
+        if (scope.special) {
+            val list = when {
+                scope.favorites -> dao.favoriteChannels(scope.playlistId)
+                scope.recent -> dao.recentChannels(scope.playlistId)
+                else -> dao.catchupChannels(scope.playlistId)
+            }
             if (list.isEmpty()) return null
             val i = list.indexOfFirst { it.streamUrl == current.streamUrl }
             if (i < 0) return list.first()
@@ -138,6 +153,7 @@ class PlaylistRepository(
         val dao = db.channelDao()
         if (scope.favorites) return dao.favoriteChannels(scope.playlistId).indexOfFirst { it.streamUrl == streamUrl }
         if (scope.recent) return dao.recentChannels(scope.playlistId).indexOfFirst { it.streamUrl == streamUrl }
+        if (scope.catchup) return dao.catchupChannels(scope.playlistId).indexOfFirst { it.streamUrl == streamUrl }
         return dao.order(scope.playlistId, scope.categoryId, sort).indexOfFirst { it.streamUrl == streamUrl }
     }
 
@@ -217,7 +233,7 @@ class PlaylistRepository(
 
     /** Moves a channel up or down one place in your own order, within the list it's in. */
     suspend fun moveChannel(scope: Scope, channel: Channel, by: Int): Boolean {
-        if (scope.favorites || scope.recent) return false
+        if (scope.special) return false
         orderCache = null
         val order = db.channelDao().order(scope.playlistId, scope.categoryId, ChannelSort.OWN)
         val i = order.indexOfFirst { it.streamUrl == channel.streamUrl }
@@ -238,7 +254,7 @@ class PlaylistRepository(
 
     /** Moves a channel to the top or the bottom of your own order, within the list it's in. */
     suspend fun moveChannelToEnd(scope: Scope, channel: Channel, top: Boolean): Boolean {
-        if (scope.favorites || scope.recent) return false
+        if (scope.special) return false
         orderCache = null
         val order = db.channelDao().order(scope.playlistId, scope.categoryId, ChannelSort.OWN)
         val others = order.filter { it.streamUrl != channel.streamUrl }.map { it.position ?: it.number.toDouble() }
@@ -281,7 +297,7 @@ class PlaylistRepository(
 
     /** Guide channels: everything in the list, or only channels with a programme on now. */
     fun guideChannels(scope: Scope, liveOnly: Boolean, sort: Int = ChannelSort.NUMBER): Flow<PagingData<ChannelRow>> {
-        if (!liveOnly || scope.favorites || scope.recent) return channels(scope, sort)
+        if (!liveOnly || scope.special) return channels(scope, sort)
         return Pager(
             PagingConfig(pageSize = 50, prefetchDistance = 50, initialLoadSize = 100, enablePlaceholders = true, jumpThreshold = 150),
         ) {
@@ -349,46 +365,140 @@ class PlaylistRepository(
         return xtream.livePrefix(login.server, login.user, login.pass) + url.removePrefix("xt:")
     }
 
-    /** Whether this past programme can be replayed on its channel. */
+    /**
+     * Whether this programme can be replayed on its channel: it has started (so the one on now can be
+     * watched from its start) and is within the days the provider keeps.
+     */
     fun canCatchUp(channel: Channel, start: Long, stop: Long, now: Long = System.currentTimeMillis()): Boolean =
-        channel.catchupDays > 0 && stop <= now && start >= now - channel.catchupDays * 86_400_000L &&
+        channel.catchupDays > 0 && start < now - 60_000 && stop > now - channel.catchupDays * 86_400_000L &&
             (channel.streamUrl.startsWith("xt:") || channel.catchupSource != null)
 
-    /** The replay link for a past programme, or null when the channel has no catch-up. */
-    fun catchupUrl(channel: Channel, start: Long, stop: Long): String? {
-        val minutes = ((stop - start) / 60_000).coerceAtLeast(1)
+    // The provider's time zone, per Xtream login (catch-up links are written in it).
+    private val serverZones = ConcurrentHashMap<Long, java.util.TimeZone>()
+
+    private suspend fun serverZone(playlistId: Long): java.util.TimeZone = serverZones[playlistId] ?: withContext(Dispatchers.IO) {
+        val login = logins[playlistId]
+        val tz = login?.let { runCatching { xtream.serverTimeZone(it.server, it.user, it.pass) }.getOrNull() } ?: java.util.TimeZone.getDefault()
+        if (login != null) serverZones[playlistId] = tz
+        tz
+    }
+
+    /**
+     * The replay links for [channel] from [start] to [stop] (wall-clock): the usual one first, then
+     * the provider's other form where there is one, tried in turn if the first won't play.
+     */
+    suspend fun catchupLinks(channel: Channel, start: Long, stop: Long): CatchupLink? {
         val url = channel.streamUrl
-        if (url.startsWith("xt:")) {
-            val login = logins[channel.playlistId] ?: return null
-            val id = url.removePrefix("xt:").substringBefore('.')
-            val at = java.text.SimpleDateFormat("yyyy-MM-dd:HH-mm", java.util.Locale.US).format(start)
-            return "${login.server}/timeshift/${android.net.Uri.encode(login.user)}/${android.net.Uri.encode(login.pass)}/$minutes/$at/$id.ts"
+        val source = channel.catchupSource
+        if (url.startsWith("xt:") || source == "xc") {
+            // Xtream: whole minutes, written in the provider's own time zone.
+            val at = start / 60_000 * 60_000
+            val minutes = ((stop - at + 59_999) / 60_000).coerceAtLeast(1)
+            val (server, user, pass, id) = if (url.startsWith("xt:")) {
+                val login = logins[channel.playlistId] ?: return null
+                listOf(login.server, login.user, login.pass, url.removePrefix("xt:").substringBefore('.'))
+            } else {
+                xtreamParts(url) ?: return null
+            }
+            val zone = if (url.startsWith("xt:")) serverZone(channel.playlistId) else java.util.TimeZone.getDefault()
+            val stamp = java.text.SimpleDateFormat("yyyy-MM-dd:HH-mm", java.util.Locale.US).apply { timeZone = zone }.format(at)
+            val u = android.net.Uri.encode(user)
+            val p = android.net.Uri.encode(pass)
+            return CatchupLink(
+                listOf(
+                    "$server/timeshift/$u/$p/$minutes/$stamp/$id.ts",
+                    "$server/streaming/timeshift.php?username=$u&password=$p&stream=$id&start=$stamp&duration=$minutes",
+                ),
+                at,
+            )
         }
-        val source = channel.catchupSource ?: return null
+        source ?: return null
         if (source == "flussonic") {
+            val s = start / 1000
+            val d = ((stop - start) / 1000).coerceAtLeast(60)
             val base = url.substringBeforeLast('/')
-            return "$base/archive-${start / 1000}-${(stop - start) / 1000}.m3u8"
+            val last = url.substringAfterLast('/').substringBefore('?')
+            val links = when {
+                last == "mpegts" -> listOf("$base/timeshift_abs-$s.ts")
+                last.endsWith(".m3u8") -> listOf("$base/${last.removeSuffix(".m3u8")}-$s-$d.m3u8", "$base/archive-$s-$d.m3u8")
+                else -> listOf("$base/archive-$s-$d.m3u8")
+            }
+            return CatchupLink(links, start)
         }
-        val template = if (source.startsWith("append:")) url + source.removePrefix("append:") else source
-        val cal = java.util.Calendar.getInstance().apply { timeInMillis = start }
-        fun two(n: Int) = n.toString().padStart(2, '0')
-        return template
-            .replace("{utc}", (start / 1000).toString())
-            .replace("\${start}", (start / 1000).toString())
-            .replace("{start}", (start / 1000).toString())
-            .replace("{utcend}", (stop / 1000).toString())
-            .replace("\${end}", (stop / 1000).toString())
-            .replace("{end}", (stop / 1000).toString())
-            .replace("{lutc}", (System.currentTimeMillis() / 1000).toString())
-            .replace("\${timestamp}", (System.currentTimeMillis() / 1000).toString())
-            .replace("{duration}", ((stop - start) / 1000).toString())
-            .replace("\${duration}", ((stop - start) / 1000).toString())
-            .replace("{Y}", cal.get(java.util.Calendar.YEAR).toString())
-            .replace("{m}", two(cal.get(java.util.Calendar.MONTH) + 1))
-            .replace("{d}", two(cal.get(java.util.Calendar.DAY_OF_MONTH)))
-            .replace("{H}", two(cal.get(java.util.Calendar.HOUR_OF_DAY)))
-            .replace("{M}", two(cal.get(java.util.Calendar.MINUTE)))
-            .replace("{S}", two(cal.get(java.util.Calendar.SECOND)))
+        val template = if (source.startsWith("append:")) {
+            // "?utc=…" added to a link that already has a "?" joins with "&".
+            val add = source.removePrefix("append:")
+            url + if (add.startsWith("?") && url.contains('?')) "&" + add.drop(1) else add
+        } else {
+            source
+        }
+        return CatchupLink(listOf(fillCatchup(template, start, stop)), start)
+    }
+
+    /** Server, user, password and stream id from an Xtream-style live link in an M3U playlist. */
+    private fun xtreamParts(url: String): List<String>? {
+        val m = Regex("""^(https?://[^/]+)/(?:live/)?([^/]+)/([^/]+)/(\d+)(?:\.\w+)?$""").find(url) ?: return null
+        return listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
+    }
+
+    /**
+     * Fills a catch-up link template's time placeholders: {utc} {start} \${start} {utcend} {end}
+     * {lutc} {duration} {offset} and the date parts {Y} {m} {d} {H} {M} {S}, plus Kodi's formatted
+     * forms like {utc:Y-m-d H:M:S}, \${start:...}, {utcend:...} and {duration:60} (in minutes).
+     */
+    private fun fillCatchup(template: String, start: Long, stop: Long): String {
+        val now = System.currentTimeMillis()
+        fun parts(t: Long, fmt: String): String {
+            val c = java.util.Calendar.getInstance().apply { timeInMillis = t }
+            fun two(n: Int) = n.toString().padStart(2, '0')
+            val b = StringBuilder()
+            for (ch in fmt) b.append(
+                when (ch) {
+                    'Y' -> c.get(java.util.Calendar.YEAR).toString()
+                    'm' -> two(c.get(java.util.Calendar.MONTH) + 1)
+                    'd' -> two(c.get(java.util.Calendar.DAY_OF_MONTH))
+                    'H' -> two(c.get(java.util.Calendar.HOUR_OF_DAY))
+                    'M' -> two(c.get(java.util.Calendar.MINUTE))
+                    'S' -> two(c.get(java.util.Calendar.SECOND))
+                    else -> ch.toString()
+                },
+            )
+            return b.toString()
+        }
+        var out = template
+        // Formatted forms first: {utc:fmt}, ${start:fmt}, {utcend:fmt}, ${end:fmt}, {lutc:fmt}, {duration:n}.
+        out = Regex("""\$?\{(utc|start|utcend|end|lutc|timestamp|now):([^}]+)}""").replace(out) { m ->
+            val t = when (m.groupValues[1]) {
+                "utc", "start" -> start
+                "utcend", "end" -> stop
+                else -> now
+            }
+            parts(t, m.groupValues[2])
+        }
+        out = Regex("""\$?\{duration:(\d+)}""").replace(out) { m -> ((stop - start) / 1000 / (m.groupValues[1].toLongOrNull() ?: 1).coerceAtLeast(1)).toString() }
+        val s = (start / 1000).toString()
+        val e = (stop / 1000).toString()
+        val n = (now / 1000).toString()
+        return out
+            .replace("\${start}", s).replace("{utc}", s).replace("{start}", s)
+            .replace("\${end}", e).replace("{utcend}", e).replace("{end}", e)
+            .replace("\${timestamp}", n).replace("{lutc}", n).replace("{now}", n)
+            .replace("\${duration}", ((stop - start) / 1000).toString()).replace("{duration}", ((stop - start) / 1000).toString())
+            .replace("\${offset}", ((now - start) / 1000).toString()).replace("{offset}", ((now - start) / 1000).toString())
+            .replace("{Y}", parts(start, "Y")).replace("{m}", parts(start, "m")).replace("{d}", parts(start, "d"))
+            .replace("{H}", parts(start, "H")).replace("{M}", parts(start, "M")).replace("{S}", parts(start, "S"))
+    }
+
+    /** The programme on [channel] at [at] (wall-clock), from the guide. */
+    suspend fun programmeAt(channel: Channel, at: Long): Programme? {
+        val epgId = channel.epgId?.takeIf { it.isNotBlank() } ?: return null
+        return db.programmeDao().range(channel.playlistId, epgId, at - 6 * 3_600_000L, at + 1).lastOrNull { it.start <= at && it.stop > at }
+    }
+
+    /** The programme after [p] on [channel], from the guide. */
+    suspend fun programmeAfter(channel: Channel, p: Programme): Programme? {
+        val epgId = channel.epgId?.takeIf { it.isNotBlank() } ?: return null
+        return db.programmeDao().range(channel.playlistId, epgId, p.stop - 60_000, p.stop + 12 * 3_600_000L).firstOrNull { it.start >= p.stop - 60_000 && it.start > p.start }
     }
 
     /** Keeps the in-memory login cache in step with the database. */
@@ -541,6 +651,7 @@ class PlaylistRepository(
         val pass = Secrets.decrypt(p.password).orEmpty()
         if (user.isEmpty() || pass.isEmpty()) error("The saved login can't be read. Remove this playlist and add it again.")
         logins[p.id] = XtreamLogin(server, user, pass)
+        serverZones.remove(p.id) // read again (the provider may have moved)
 
         // Download first, replace afterwards, so a failed refresh never wipes a working playlist.
         val cats = xtream.liveCategories(server, user, pass)

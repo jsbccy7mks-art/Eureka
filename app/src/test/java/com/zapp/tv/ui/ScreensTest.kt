@@ -484,7 +484,9 @@ class ScreensTest {
         )
         val shows = listOf("The Morning Show", "Premier Football: Live", "Evening News", "Bake Off", "Nature's Edge", "Quiz Night", "Late Film: The Long Road", "Weather")
         val channels = names.mapIndexed { i, n ->
-            com.zapp.tv.data.Channel(playlistId = pid, categoryId = ids[(i / 2).coerceAtMost(ids.size - 1)], number = i + 1, name = n, logo = null, streamUrl = "http://example.invalid/$i", epgId = "ch$i")
+            com.zapp.tv.data.Channel(playlistId = pid, categoryId = ids[(i / 2).coerceAtMost(ids.size - 1)], number = i + 1, name = n, logo = null, streamUrl = "http://example.invalid/$i", epgId = "ch$i",
+                // Some channels keep a week of catch-up (a flussonic-style archive).
+                catchupDays = if (i % 3 == 0) 7 else 0, catchupSource = if (i % 3 == 0) "flussonic" else null)
         }
         db.channelDao().insertAll(channels)
         val slot = 30 * 60_000L
@@ -544,6 +546,12 @@ class ScreensTest {
         save("live-category-menu")
         key(android.view.KeyEvent.KEYCODE_BACK)
         settle(600)
+        // The Catch-up group (third, after Recently watched and Favourites): only channels with catch-up.
+        repeat(10) { key(android.view.KeyEvent.KEYCODE_DPAD_UP) }
+        repeat(2) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        settle(1500)
+        save("live-catchup-group")
     }
 
     @Test fun tvGuide() {

@@ -298,6 +298,18 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                 onClick = { vm.settings.liveRewind = !vm.settings.liveRewind },
             )
             SettingRow(
+                title = "Catch-up: start early",
+                body = "Replays of past programmes (on channels with catch-up) start this much before the guide's time, as guides are often a little out.",
+                value = SettingValue.Choice(if (vm.settings.catchupEarly == 0) "On time" else "${vm.settings.catchupEarly} min early"),
+                onClick = { vm.settings.catchupEarly = listOf(0, 1, 2, 5, 10).let { o -> o[(o.indexOf(vm.settings.catchupEarly) + 1).mod(o.size)] } },
+            )
+            SettingRow(
+                title = "Catch-up: run late",
+                body = "Replays carry on this long after the guide says the programme ends, in case it overran.",
+                value = SettingValue.Choice(if (vm.settings.catchupLate == 0) "No" else "${vm.settings.catchupLate} min"),
+                onClick = { vm.settings.catchupLate = listOf(0, 2, 5, 10, 15).let { o -> o[(o.indexOf(vm.settings.catchupLate) + 1).mod(o.size)] } },
+            )
+            SettingRow(
                 title = "Channel previews",
                 body = "Plays the channel you rest on in the corner of Live TV and in the Home header.",
                 value = SettingValue.Toggle(vm.settings.preview),

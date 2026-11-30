@@ -28,6 +28,10 @@ object M3uParser {
         var catchupDays = 0
         var catchupSource: String? = null
         var extGroup: String? = null
+        // Catch-up set once for the whole playlist (on the #EXTM3U line), used where a channel has none.
+        var allCatchup: String? = null
+        var allCatchupSource: String? = null
+        var allCatchupDays: String? = null
 
         while (true) {
             val raw = reader.readLine() ?: break
@@ -40,6 +44,9 @@ object M3uParser {
                         ?.substringBefore(',')
                         ?.trim()
                         ?.takeIf { it.isNotEmpty() }
+                    allCatchup = attrs["catchup"]?.takeIf { it.isNotBlank() }
+                    allCatchupSource = attrs["catchup-source"]?.takeIf { it.isNotBlank() }
+                    allCatchupDays = (attrs["catchup-days"] ?: attrs["timeshift"])?.takeIf { it.isNotBlank() }
                 }
 
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
@@ -50,15 +57,18 @@ object M3uParser {
                     logo = attrs["tvg-logo"]?.takeIf { it.isNotBlank() }
                     group = attrs["group-title"]?.takeIf { it.isNotBlank() }
                     epgId = attrs["tvg-id"]?.takeIf { it.isNotBlank() }
-                    // Catch-up: "catchup" (default, append, shift, flussonic), "catchup-days", "catchup-source".
-                    val type = attrs["catchup"]?.lowercase()
-                    catchupDays = (attrs["catchup-days"] ?: attrs["timeshift"])?.trim()?.toIntOrNull() ?: if (type != null) 7 else 0
+                    // Catch-up: "catchup" (default, append, shift, flussonic, xc), "catchup-days",
+                    // "catchup-source"; the playlist's own settings when the channel has none.
+                    val type = (attrs["catchup"] ?: allCatchup)?.lowercase()
+                    val src = attrs["catchup-source"]?.takeIf { it.isNotBlank() } ?: allCatchupSource
+                    catchupDays = (attrs["catchup-days"] ?: attrs["timeshift"] ?: allCatchupDays)?.trim()?.toIntOrNull() ?: if (type != null) 7 else 0
                     catchupSource = when (type) {
-                        null -> attrs["catchup-source"]?.takeIf { it.isNotBlank() }?.let { if (it.startsWith("http")) it else "append:$it" }
-                        "append" -> attrs["catchup-source"]?.let { "append:$it" }
+                        null -> src?.let { if (it.startsWith("http")) it else "append:$it" }
+                        "append" -> src?.let { "append:$it" }
                         "shift", "timeshift" -> "append:?utc={utc}&lutc={lutc}"
-                        "flussonic", "fs" -> "flussonic"
-                        else -> attrs["catchup-source"]?.let { if (it.startsWith("http")) it else "append:$it" }
+                        "flussonic", "flussonic-hls", "flussonic-ts", "fs" -> "flussonic"
+                        "xc" -> "xc"
+                        else -> src?.let { if (it.startsWith("http")) it else "append:$it" }
                     }
                     if (catchupSource == null) catchupDays = 0
                     hasInfo = true

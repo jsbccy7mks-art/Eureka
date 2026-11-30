@@ -52,6 +52,27 @@ class XtreamClient(private val http: OkHttpClient) {
         }
     }
 
+    /**
+     * The provider's own time zone (catch-up links are written in it, not the TV's). From the
+     * server's own setting, or worked out from its clock when that's missing; null if neither.
+     */
+    fun serverTimeZone(server: String, user: String, pass: String): java.util.TimeZone? {
+        val info = runCatching { JSONObject(getString(apiUrl(server, user, pass, null))).optJSONObject("server_info") }.getOrNull() ?: return null
+        info.optString("timezone").takeIf { it.isNotBlank() }?.let { id ->
+            val tz = java.util.TimeZone.getTimeZone(id)
+            // getTimeZone gives GMT for names it doesn't know; only trust it if the name matched.
+            if (tz.id == id || id.equals("GMT", true) || id.equals("UTC", true)) return tz
+        }
+        // Its clock ("2026-11-30 01:00:00") against the real time: the difference is its offset.
+        val local = info.optString("time_now").takeIf { it.isNotBlank() } ?: return null
+        val utcSecs = info.optString("timestamp_now").toLongOrNull() ?: return null
+        val asUtc = runCatching {
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(local)?.time
+        }.getOrNull() ?: return null
+        val offsetMin = Math.round((asUtc / 1000 - utcSecs) / 60.0 / 15.0) * 15 // to the nearest quarter hour
+        return java.util.SimpleTimeZone((offsetMin * 60_000).toInt(), "Server")
+    }
+
     fun liveCategories(server: String, user: String, pass: String): List<XtreamCategory> =
         readArray<XtreamCategory>(apiUrl(server, user, pass, "get_live_categories")) { r ->
             var id: String? = null

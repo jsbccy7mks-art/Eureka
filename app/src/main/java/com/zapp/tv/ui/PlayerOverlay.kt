@@ -597,12 +597,13 @@ internal fun SeekBar(
     // While you seek: quicker updates, and a moment's memory that you're seeking.
     var seekingUntil by remember { mutableLongStateOf(0L) }
     val state by produceState(Triple(0L, 0L, false), active) {
-        var last = player.currentPosition
+        var last = playback.positionMs()
         while (true) {
-            val p = player.currentPosition
+            val p = playback.positionMs()
             if (kotlin.math.abs(p - last) > 3_000) seekingUntil = System.currentTimeMillis() + 1_600
             last = p
-            value = Triple(p, player.duration, player.isCurrentMediaItemSeekable)
+            // A catch-up replay always has a bar: its whole programme, moved through by re-asking the provider.
+            value = Triple(p, playback.lengthMs(), playback.replay != null || player.isCurrentMediaItemSeekable)
             delay(if (barFocused || System.currentTimeMillis() < seekingUntil) 150 else 500)
         }
     }
@@ -667,11 +668,11 @@ internal fun SeekBar(
                     when (e.key) {
                         Key.DirectionRight -> {
                             // A second short of the end, so holding Right never finishes the film by accident.
-                            player.seekTo((player.currentPosition + step).coerceAtMost((player.duration - 1_000).coerceAtLeast(0)))
+                            playback.seekToMs((playback.positionMs() + step).coerceAtMost((playback.lengthMs() - 1_000).coerceAtLeast(0)))
                             true
                         }
                         Key.DirectionLeft -> {
-                            player.seekTo((player.currentPosition - step).coerceAtLeast(0))
+                            playback.seekToMs((playback.positionMs() - step).coerceAtLeast(0))
                             true
                         }
                         else -> false
@@ -956,6 +957,10 @@ private fun InfoBar(
                         Spacer(Modifier.width(8.dp))
                         StarGlyph(ZappColors.Star, 13.dp)
                     }
+                    if (channel.catchupDays > 0) {
+                        Spacer(Modifier.width(8.dp))
+                        CatchupMark(channel.catchupDays, false)
+                    }
                     Spacer(Modifier.width(10.dp))
                     // Live, or how far behind after pausing or rewinding.
                     val behindMs = if (playback?.timeshiftOn == true) playback.behindLive() else 0L
@@ -1122,6 +1127,10 @@ private fun ChannelListPanel(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                            }
+                            if (row.channel.catchupDays > 0) {
+                                Spacer(Modifier.width(6.dp))
+                                CatchupMark(row.channel.catchupDays, focused)
                             }
                             if (row.isFavorite) {
                                 Spacer(Modifier.width(6.dp))

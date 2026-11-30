@@ -227,7 +227,7 @@ fun LiveScreen(
         value = focusedRow?.let { vm.nowNext(it.channel) } ?: emptyList()
     }
     val currentArt = programmes.firstOrNull { it.start <= now && it.stop > now }?.icon
-    val canMove = !scope.favorites && !scope.recent
+    val canMove = !scope.special
     // A Box, so the backdrop sits behind the page instead of taking up room above it.
     Box(Modifier.fillMaxSize()) {
     SoftBackdrop(currentArt, strength = 0.45f)
@@ -432,6 +432,7 @@ fun LiveScreen(
                         text = when (scope.categoryId) {
                             FAVORITES -> "No favourites yet. Hold OK on any channel and choose Add to favourites."
                             RECENT -> "Channels you watch will appear here."
+                            com.zapp.tv.data.CATCHUP -> "None of this playlist's channels have catch-up."
                             else -> "No channels here."
                         },
                         color = ZappColors.Dim,
@@ -586,6 +587,10 @@ private fun ChannelName(row: ChannelRow, focused: Boolean, playing: Boolean, mod
         Spacer(Modifier.width(6.dp))
         QualityPill(q, focused)
     }
+    if (row.channel.catchupDays > 0) {
+        Spacer(Modifier.width(6.dp))
+        CatchupMark(row.channel.catchupDays, focused)
+    }
     if (row.isFavorite) {
         Spacer(Modifier.width(6.dp))
         StarGlyph(ZappColors.Star, 10.dp)
@@ -739,6 +744,10 @@ private fun PreviewPane(
                 Spacer(Modifier.width(8.dp))
                 QualityPill(q, false)
             }
+            if (row.channel.catchupDays > 0) {
+                Spacer(Modifier.width(7.dp))
+                CatchupMark(row.channel.catchupDays, false)
+            }
             if (row.isFavorite) {
                 Spacer(Modifier.width(7.dp))
                 StarGlyph(ZappColors.Star, 11.dp)
@@ -803,6 +812,25 @@ fun heightBadge(h: Int): String = when {
     h >= 1000 -> "FHD"
     h >= 700 -> "HD"
     else -> "SD"
+}
+
+@Composable
+/** Catch-up on this channel: a replay mark and how many days back it goes ("↺ 7d"). */
+@Composable
+fun CatchupMark(days: Int, onLight: Boolean) {
+    if (days <= 0) return
+    Text(
+        "↺ ${days}d",
+        fontSize = TextSize.Tag,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.4.sp,
+        color = if (onLight) ZappColors.OnFocus else ZappColors.Brand2,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .border(1.dp, if (onLight) Color(0x55000000) else ZappColors.Brand2.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+    )
 }
 
 @Composable

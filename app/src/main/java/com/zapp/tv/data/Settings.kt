@@ -559,6 +559,18 @@ class Settings(context: Context) {
         get() = postPlaySuggestState.value
         set(value) { postPlaySuggestState.value = value; prefs.edit().putBoolean("postPlaySuggest", value).apply() }
 
+    private val catchupEarlyState = androidx.compose.runtime.mutableIntStateOf(prefs.getInt("catchupEarly", 2))
+    /** Minutes a replay starts before the guide says the programme does (guides are often a little out). */
+    var catchupEarly: Int
+        get() = catchupEarlyState.intValue
+        set(value) { catchupEarlyState.intValue = value; prefs.edit().putInt("catchupEarly", value).apply() }
+
+    private val catchupLateState = androidx.compose.runtime.mutableIntStateOf(prefs.getInt("catchupLate", 5))
+    /** Minutes a replay carries on after the guide says the programme ends (programmes often overrun). */
+    var catchupLate: Int
+        get() = catchupLateState.intValue
+        set(value) { catchupLateState.intValue = value; prefs.edit().putInt("catchupLate", value).apply() }
+
     private val liveRewindState = mutableStateOf(prefs.getBoolean("liveRewind", true))
     /** Keep the last five minutes of the channel you're watching, to pause and rewind. */
     var liveRewind: Boolean

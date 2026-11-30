@@ -330,13 +330,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             if (pid == null) {
                 flowOf(emptyList())
             } else {
-                combine(repo.categoryViews(pid), repo.categoryCounts(pid), repo.favoriteCount(pid)) { cats, counts, favs ->
+                combine(repo.categoryViews(pid), repo.categoryCounts(pid), repo.favoriteCount(pid), repo.catchupCount(pid)) { cats, counts, favs, catchups ->
                     val byCategory = counts.associate { it.categoryId to it.total }
                     val (hidden, shown) = cats.partition { it.hidden }
                     fun item(v: CategoryView) = CategoryItem(v.category.id, v.category.name, byCategory[v.category.id] ?: 0, v.category.remoteId, v.hidden)
                     buildList {
                         add(CategoryItem(RECENT, "Recently watched", -1))
                         add(CategoryItem(FAVORITES, "Favourites", favs))
+                        // Only when some channels have it.
+                        if (catchups > 0) add(CategoryItem(com.zapp.tv.data.CATCHUP, "Catch-up", catchups))
                         // All channels leaves out hidden categories, so its count does too.
                         add(CategoryItem(null, "All channels", shown.sumOf { byCategory[it.category.id] ?: 0 } + (byCategory[null] ?: 0)))
                         shown.forEach { add(item(it)) }
@@ -472,7 +474,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
 
     fun canCatchUp(channel: Channel, start: Long, stop: Long): Boolean = repo.canCatchUp(channel, start, stop)
 
-    fun catchupUrl(channel: Channel, start: Long, stop: Long): String? = repo.catchupUrl(channel, start, stop)
+    suspend fun catchupLinks(channel: Channel, start: Long, stop: Long): com.zapp.tv.data.CatchupLink? = repo.catchupLinks(channel, start, stop)
+
+    suspend fun programmeAt(channel: Channel, at: Long): com.zapp.tv.data.Programme? = repo.programmeAt(channel, at)
+
+    suspend fun programmeAfter(channel: Channel, p: com.zapp.tv.data.Programme): com.zapp.tv.data.Programme? = repo.programmeAfter(channel, p)
 
     fun recordWatched(channel: Channel) {
         viewModelScope.launch { repo.recordWatched(channel) }

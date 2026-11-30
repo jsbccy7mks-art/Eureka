@@ -215,6 +215,20 @@ interface ChannelDao {
     )
     suspend fun favoriteChannels(playlistId: Long): List<Channel>
 
+    /** Channels with catch-up (past programmes can be replayed), in channel order, hidden ones left out. */
+    @Query(
+        "SELECT c.*, " + NOW_COLUMNS + ", " +
+            "EXISTS(SELECT 1 FROM favorites f WHERE f.playlistId = c.playlistId AND f.streamUrl = c.streamUrl) AS isFavorite " +
+            "FROM channels c WHERE c.playlistId = :playlistId AND c.catchupDays > 0 AND " + NOT_HIDDEN_ANYWHERE + "ORDER BY c.number, c.id",
+    )
+    fun pagedCatchupRows(playlistId: Long, now: Long): PagingSource<Int, ChannelRow>
+
+    @Query("SELECT c.* FROM channels c WHERE c.playlistId = :playlistId AND c.catchupDays > 0 AND " + NOT_HIDDEN_ANYWHERE + "ORDER BY c.number, c.id")
+    suspend fun catchupChannels(playlistId: Long): List<Channel>
+
+    @Query("SELECT COUNT(*) FROM channels c WHERE c.playlistId = :playlistId AND c.catchupDays > 0 AND " + NOT_HIDDEN_ANYWHERE)
+    fun observeCatchupCount(playlistId: Long): Flow<Int>
+
     @Query("SELECT * FROM channels WHERE id = :id")
     suspend fun get(id: Long): Channel?
 

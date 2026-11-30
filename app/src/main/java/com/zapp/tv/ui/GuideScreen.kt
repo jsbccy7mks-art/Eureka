@@ -615,7 +615,12 @@ private fun GuideRow(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (channel.catchupDays > 0) {
+                    Spacer(Modifier.width(5.dp))
+                    CatchupMark(channel.catchupDays, focused)
+                }
             }
         }
 

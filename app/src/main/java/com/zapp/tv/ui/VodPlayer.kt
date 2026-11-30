@@ -295,7 +295,7 @@ fun VodPlayer(
     // Read only where needed (and through derived states below), so the player isn't rebuilt every 0.4 s.
     val position = produceState(0L, info.videoId) {
         while (true) {
-            value = player.currentPosition
+            value = playback.positionMs()
             delay(400)
         }
     }
@@ -396,9 +396,9 @@ fun VodPlayer(
     DisposableEffect(Unit) { onDispose { if (scrubbing) player.setScrubbingModeEnabled(false) } }
 
     fun seekBy(ms: Long) {
-        val d = player.duration
-        val target = (player.currentPosition + ms).coerceAtLeast(0)
-        player.seekTo(if (d > 0 && d != C.TIME_UNSET) target.coerceAtMost(d - 1_000) else target)
+        val d = playback.lengthMs()
+        val target = (playback.positionMs() + ms).coerceAtLeast(0)
+        playback.seekToMs(if (d > 0 && d != C.TIME_UNSET) target.coerceAtMost(d - 1_000) else target)
         barTick++
     }
 
@@ -634,7 +634,7 @@ fun VodPlayer(
                 playback = playback,
                 segments = segments,
                 onSeek = { ms ->
-                    player.seekTo(ms)
+                    playback.seekToMs(ms)
                     panel = VodPanel.None
                 },
                 onAudio = { panel = VodPanel.Audio },
@@ -809,8 +809,8 @@ private fun VodTopBar(playback: Playback) {
     val timeFormat = rememberTimeFormat()
     val remaining by produceState(0L) {
         while (true) {
-            val d = playback.player.duration
-            value = if (d > 0 && d != C.TIME_UNSET) (d - playback.player.currentPosition).coerceAtLeast(0) else 0
+            val d = playback.lengthMs()
+            value = if (d > 0 && d != C.TIME_UNSET) (d - playback.positionMs()).coerceAtLeast(0) else 0
             delay(1_000)
         }
     }
@@ -1127,6 +1127,7 @@ internal fun Modifier.upCloses(onUp: (() -> Unit)?, now: () -> Boolean = { true 
 
 /** Whether the seek bar is showing (it hides for streams that can't be moved through). */
 internal fun Playback.hasSeekBar(): Boolean {
+    if (replay != null) return true
     val d = player.duration
     return player.isCurrentMediaItemSeekable && d > 0 && d != C.TIME_UNSET
 }
@@ -1221,10 +1222,9 @@ private fun VodControls(
     }
 
     fun seekBy(ms: Long) {
-        val p = playback.player
-        val d = p.duration
-        val target = (p.currentPosition + ms).coerceAtLeast(0)
-        p.seekTo(if (d > 0 && d != C.TIME_UNSET) target.coerceAtMost(d - 1_000) else target)
+        val d = playback.lengthMs()
+        val target = (playback.positionMs() + ms).coerceAtLeast(0)
+        playback.seekToMs(if (d > 0 && d != C.TIME_UNSET) target.coerceAtMost(d - 1_000) else target)
     }
 
     Column(Modifier.onFocusChanged { inside = it.hasFocus }) {
