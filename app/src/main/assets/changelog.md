@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.85.0
+
+**Catch-up, done properly**
+- You can see which channels have catch-up: a small "↺ 7d" mark (how many days back) beside them in
+  the channel list, the guide and the player, and a new Catch-up group in the categories with just
+  those channels.
+- Rewinding live TV further back than you've watched now carries on with the channel's catch-up
+  (back to the start of the programme and beyond). On a channel without catch-up, Axon says so,
+  so you know why it stops.
+- Start over: the programme on now can be watched from its start (the button in the player), then
+  catches up to live.
+- Replays can be skipped through properly: the bar covers the whole programme, and moving re-asks
+  the provider for the stream from that point (as TiviMate does), instead of a stream that can't be
+  moved through.
+- Replays start a couple of minutes early and run a few minutes late, as guides are often out
+  (Settings, Live TV: Catch-up start early / run late).
+- When a replay finishes, the next programme on the channel follows on, until it catches up with
+  live TV.
+- Xtream: replay times are sent in the provider's own time zone (wrong times were the usual reason
+  for replays playing the wrong part or failing), and the provider's second replay link form is
+  tried if the first won't play.
+- M3U playlists: catch-up set once for the whole playlist, the "xc" catch-up type, Kodi-style time
+  placeholders and Flussonic's other link forms are understood.
+
 ## 0.84.0
 
 **Faster**

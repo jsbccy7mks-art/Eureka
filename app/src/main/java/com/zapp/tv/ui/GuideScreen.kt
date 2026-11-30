@@ -183,7 +183,7 @@ fun GuideScreen(
             val selP = sel?.programme
             val okLabel = when {
                 sel == null || selP == null -> "Watch"
-                vm.canCatchUp(sel.row.channel, selP.start, selP.stop) -> "Replay"
+                selP.stop <= now && vm.canCatchUp(sel.row.channel, selP.start, selP.stop) -> "Replay"
                 selP.start > now -> if (vm.hasReminder(sel.row.channel, selP)) "Cancel reminder" else "Remind me"
                 else -> "Watch"
             }
@@ -734,13 +734,14 @@ private fun GuideRow(
                                     }
                                 },
                             onFocus = { onSelect(GuideSelection(row, p)) },
-                            replay = vm.canCatchUp(channel, p.start, p.stop),
+                            // Finished programmes only: OK on the one on now watches it live (Start over is in the player).
+                            replay = p.stop <= System.currentTimeMillis() && vm.canCatchUp(channel, p.start, p.stop),
                             reminder = vm.hasReminder(channel, p),
                             // Past programmes on catch-up channels play from the start; ones still to come set
                             // a reminder; anything else tunes in.
                             onClick = {
                                 when {
-                                    vm.canCatchUp(channel, p.start, p.stop) -> onCatchUp(row, p)
+                                    p.stop <= System.currentTimeMillis() && vm.canCatchUp(channel, p.start, p.stop) -> onCatchUp(row, p)
                                     p.start > System.currentTimeMillis() -> vm.toggleReminder(channel, p)
                                     else -> onWatch(row)
                                 }
