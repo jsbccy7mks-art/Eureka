@@ -84,38 +84,47 @@ async function idbGet(k) { try { const db = await idb(); return await new Promis
 async function idbSet(k, v) { try { const db = await idb(); await new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; }); } catch (e) {} }
 async function idbClear() { try { const db = await idb(); await new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = res; t.onerror = res; }); } catch (e) {} }
 
-async function vaultRow() {
-  const rows = await rest('GET', 'sync_items?kind=eq.secret&key=eq.torbox&select=data,deleted');
-  const row = rows && rows[0];
-  return row && !row.deleted && row.data && row.data.ct ? row.data : null;
+let userAddons = [];       // your own Stremio add-ons (their links hold your keys): kept encrypted like the TorBox key
+const hasSources = () => !!tbKey || userAddons.length > 0;
+
+async function secretRows() {
+  const rows = await rest('GET', 'sync_items?kind=eq.secret&deleted=eq.false&select=key,data');
+  return (rows || []).filter((r) => r.data && r.data.ct);
 }
 /** Unlocks with the key this browser keeps, or with [pass] (making and keeping that key). */
 async function unlock(pass) {
-  const row = await vaultRow();
+  const rows = await secretRows();
+  const base = rows.find((r) => r.key === 'torbox') || rows[0];
   let stored = await idbGet('vault:' + session.user.id);
   if (pass) {
-    const salt = row ? unb64(row.salt) : crypto.getRandomValues(new Uint8Array(16));
+    const salt = base ? unb64(base.data.salt) : crypto.getRandomValues(new Uint8Array(16));
     stored = { key: await deriveKey(pass, salt), salt: b64(salt) };
     await idbSet('vault:' + session.user.id, stored);
   }
-  if (!row) return stored ? 'empty' : 'locked';
-  if (!stored || stored.salt !== row.salt) return 'locked';
-  try {
-    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(row.iv) }, stored.key, unb64(row.ct));
-    tbKey = new TextDecoder().decode(plain);
-    return 'open';
-  } catch (e) { return 'locked'; }
+  if (!base) return stored ? 'empty' : 'locked';
+  if (!stored || stored.salt !== base.data.salt) return 'locked';
+  let opened = false;
+  for (const r of rows) {
+    try {
+      const plain = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(r.data.iv) }, stored.key, unb64(r.data.ct)));
+      if (r.key === 'torbox') tbKey = plain;
+      if (r.key === 'addons') userAddons = JSON.parse(plain);
+      opened = true;
+    } catch (e) {}
+  }
+  return opened ? (tbKey || userAddons.length ? 'open' : 'empty') : 'locked';
 }
-async function saveTorBox(key) {
+async function saveSecret(name, value) {
   const stored = await idbGet('vault:' + session.user.id);
   if (!stored) throw new Error('locked');
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, stored.key, new TextEncoder().encode(key));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, stored.key, new TextEncoder().encode(value));
   await rest('POST', 'sync_items?on_conflict=user_id,kind,key',
-    { user_id: session.user.id, kind: 'secret', key: 'torbox', device: 'web', deleted: false, data: { v: 1, salt: stored.salt, iv: b64(iv), ct: b64(ct) } },
+    { user_id: session.user.id, kind: 'secret', key: name, device: 'web', deleted: false, data: { v: 1, salt: stored.salt, iv: b64(iv), ct: b64(ct) } },
     'resolution=merge-duplicates,return=minimal');
-  tbKey = key;
 }
+async function saveTorBox(key) { await saveSecret('torbox', key); tbKey = key; }
+async function saveAddons(list) { await saveSecret('addons', JSON.stringify(list)); userAddons = list; }
 
 /** Asks TorBox whether the key works. null: couldn't ask (offline, or the browser was blocked). */
 async function checkTorBox(key) {
@@ -222,9 +231,10 @@ function setupView(fromSettings = false) {
       <button class="btn primary block" id="go">${fromSettings ? 'Save' : 'Link TorBox'}</button>
       <div class="msg" id="sm"></div>
     </form>
-    ${fromSettings ? '' : '<button class="btn block" style="margin-top:10px" id="skip">Later</button>'}
+    ${fromSettings ? '' : '<button class="btn block" style="margin-top:10px" id="useAddon">Use my Stremio add-on instead (like Debridio)</button><button class="btn block" style="margin-top:10px" id="skip">Later</button>'}
   </div></div>`;
   const skip = $('skip'); if (skip) skip.onclick = () => start();
+  const ua = $('useAddon'); if (ua) ua.onclick = () => addonSheet(() => start());
   $('sf').onsubmit = async (e) => {
     e.preventDefault();
     const key = $('tb').value.trim().replace(/\s+/g, '');
@@ -530,7 +540,7 @@ function upNextFor(m) {
 
 /** Plays a title straight from a card or the big header: films start, series carry on where you are. */
 async function playTitle(type, id) {
-  if (!tbKey) return needTorBox();
+  if (!hasSources()) return needTorBox();
   const m = await meta(type, id);
   if (!m) { toast("Couldn't load that title."); return; }
   if (!kidsOk(m)) { toast('That one isn\'t in Kids.'); return; }
@@ -792,6 +802,10 @@ function settingsView() {
     ${kids ? '' : `
     <h2>Theme</h2>
     <div class="themes">${THEMES.map((t) => `<button class="theme" data-t="${t.id}" style="background:${t.bg}"><i style="background:linear-gradient(135deg,${t.a},${t.b})"></i><span>${t.name}</span></button>`).join('')}</div>
+    <h2>Sources</h2>
+    <div class="card list">${userAddons.map((a, i) => `<div class="li"><div class="grow"><b>${esc(a.name)}</b><small>${esc(a.host)}</small></div><button class="iconbtn" data-rma="${i}" aria-label="Remove ${esc(a.name)}">×</button></div>`).join('')}
+      ${userAddons.length ? '' : `<div class="li"><div class="grow"><b>Torrentio</b><small>${tbKey ? 'Built in, with your TorBox key. Add your own add-on to use that instead.' : 'Needs your TorBox key, or add your own add-on.'}</small></div></div>`}
+      <button class="li add" id="adda">${icon.plus}<span>Add a Stremio add-on</span></button></div>
     <h2>Playback</h2>
     <div class="card"><div class="seg" id="seg">${[['lenna', 'Lenna'], ['browser', 'Browser']].map(([k, n]) => `<button data-pl="${k}" class="${playerChoice() === k ? 'on' : ''}">${n}</button>`).join('')}</div>
       <div class="faint small" style="margin-top:10px">Lenna plays every version (4K, HDR, cinema sound) and Axon saves where you stopped when you close it. The browser only plays some versions.</div></div>
@@ -818,10 +832,46 @@ function settingsView() {
   view.querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => profileEditor(profiles[Number(b.dataset.ed)]));
   const add = $('addp'); if (add) add.onclick = () => profileEditor(null);
   const out = $('out'); if (out) out.onclick = signOut;
+  const adda = $('adda'); if (adda) adda.onclick = () => addonSheet(() => route());
+  view.querySelectorAll('[data-rma]').forEach((b) => b.onclick = async () => {
+    const a = userAddons[Number(b.dataset.rma)];
+    if (!confirm(`Remove ${a.name}?`)) return;
+    try { await saveAddons(userAddons.filter((x) => x !== a)); toast('Removed'); route(); } catch (e) { toast("Couldn't save. Try again."); }
+  });
   view.querySelectorAll('[data-pl]').forEach((b) => b.onclick = () => {
     setPlayerChoice(b.dataset.pl);
     view.querySelectorAll('[data-pl]').forEach((x) => x.classList.toggle('on', x === b));
   });
+}
+
+/** Adding your own Stremio add-on: paste its link (from its "Configure" page), we check it has sources. */
+function addonSheet(done) {
+  openSheet(`<h2 style="margin-top:0">Add a Stremio add-on</h2>
+    <p class="dim small">Paste the add-on's install link: on Debridio's (or any add-on's) configure page, copy the link instead of installing it. It holds your key, so it's encrypted before it's saved to your account.</p>
+    <div class="field"><label for="aurl">Add-on link</label><input id="aurl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/manifest.json"></div>
+    <button class="btn primary block" id="ago">Add</button><div class="msg" id="amsg"></div>`);
+  setTimeout(() => $('aurl') && $('aurl').focus(), 250);
+  $('ago').onclick = async () => {
+    let link = $('aurl').value.trim().replace(/^stremio:\/\//i, 'https://');
+    if (!/^https?:\/\//i.test(link)) { msg($('amsg'), 'err', 'That doesn\'t look like a link. It starts with https:// or stremio://'); return; }
+    const base = link.replace(/\/manifest\.json.*$/i, '').replace(/\/+$/, '');
+    $('ago').disabled = true;
+    msg($('amsg'), 'work', 'Checking the add-on…');
+    try {
+      const m = await fetch(base + '/manifest.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+      const res = (m.resources || []).map((r) => typeof r === 'string' ? r : r.name);
+      if (!res.includes('stream')) throw new Error("That add-on doesn't give sources to play.");
+      if (!(await idbGet('vault:' + session.user.id))) { closeSheet(); unlockView(); return; }
+      if (userAddons.some((a) => a.base === base)) throw new Error("That add-on's already added.");
+      await saveAddons([...userAddons, { name: m.name || 'Add-on', base, host: new URL(base).host }]);
+      closeSheet();
+      toast(`${m.name || 'Add-on'} added: Axon gets sources from it now`);
+      if (done) done();
+    } catch (e) {
+      msg($('amsg'), 'err', /Failed to fetch|NetworkError|^\d+$/.test(e.message) ? "Couldn't reach that add-on. Check the link and your connection." : e.message);
+      $('ago').disabled = false;
+    }
+  };
 }
 
 // ------------------------------------------------------------------ title pages
@@ -920,29 +970,39 @@ const icon = {
 };
 
 // ------------------------------------------------------------------ sources (TorBox via Torrentio)
-function parseStream(s) {
+/** One source, from what add-ons put in its name and description (Torrentio, Debridio, Comet and the like). */
+function parseStream(s, source = '') {
   const name = s.name || '', title = s.title || s.description || '';
-  const tag = (name.split('\n')[1] || name).toLowerCase();
-  const lines = title.split('\n');
-  const text = lines.filter((l) => !/👤|💾|⚙️/.test(l)).join(' ');
-  const all = (name + ' ' + title).toLowerCase();
+  const hints = s.behaviorHints || {};
+  const filename = hints.filename || '';
+  const tag = (name.split('\n').slice(1).join(' ') || name).toLowerCase();
+  const lines = title.split('\n').map((l) => l.trim()).filter(Boolean);
+  const stats = /👤|💾|⚙️|📦|🔗|💿|⏱|seeders|size:/i;
+  const text = [filename, ...lines.filter((l) => !stats.test(l))].join(' ');
+  const all = (name + ' ' + title + ' ' + filename).toLowerCase();
   const low = (tag + ' ' + text).toLowerCase();
   let res = 0;
-  if (/2160|4k|uhd/.test(tag)) res = 2160; else if (/1080/.test(tag)) res = 1080; else if (/720/.test(tag)) res = 720; else if (/480|576|360|sd/.test(tag)) res = 480;
-  if (!res) { if (/2160p|\b4k\b/.test(all)) res = 2160; else if (/1080p/.test(all)) res = 1080; else if (/720p/.test(all)) res = 720; else if (/480p/.test(all)) res = 480; }
-  const sz = title.match(/💾\s*([\d.,]+)\s*(TB|GB|MB)/i);
-  const gb = sz ? parseFloat(sz[1].replace(',', '.')) * ({ tb: 1024, gb: 1, mb: 1 / 1024 })[sz[2].toLowerCase()] : 0;
+  if (/2160|4k|uhd/.test(tag)) res = 2160; else if (/1080/.test(tag)) res = 1080; else if (/720/.test(tag)) res = 720; else if (/480|576|360|\bsd\b/.test(tag)) res = 480;
+  if (!res) { if (/2160p|\b4k\b|\buhd\b/.test(all)) res = 2160; else if (/1080p|\b1080\b/.test(all)) res = 1080; else if (/720p|\b720\b/.test(all)) res = 720; else if (/480p|576p/.test(all)) res = 480; }
+  let gb = 0;
+  if (typeof hints.videoSize === 'number' && hints.videoSize > 0) gb = hints.videoSize / 1073741824;
+  else {
+    const sz = (title + ' ' + name).match(/(?:💾\s*)?(\d+(?:[.,]\d+)?)\s?(TB|TiB|GB|GiB|MB|MiB)\b/i);
+    if (sz) gb = parseFloat(sz[1].replace(',', '.')) * ({ t: 1024, g: 1, m: 1 / 1024 })[sz[2][0].toLowerCase()];
+  }
   const seeds = parseInt((title.match(/👤\s*(\d+)/) || [])[1] || '0', 10);
-  const release = lines[0].trim();
+  const release = filename || lines.find((l) => !stats.test(l)) || name.replace(/\n/g, ' ');
   const junk = /\b(cam|hdcam|camrip|ts|hdts|telesync|tc|telecine|scr|screener)\b/i.test(tag + ' ' + release);
-  // What's inside, from the names (usually accurate, not always: playback checks too).
+  // Ready on the debrid service? Add-ons mark it: "[TB+]" or ⚡ for ready, "download" or ⏳ for not yet.
+  const mark = name + ' ' + title, lm = mark.toLowerCase();
+  const ready = /download\]|⏳|uncached|not cached/.test(lm) ? false : (/\+\]|⚡|instant|cached/.test(lm) ? true : null);
   const exts = text.match(/\.(mkv|mp4|m4v|mov|avi|webm|wmv|ts|m2ts|iso)\b/gi);
   const ext = exts ? exts[exts.length - 1].slice(1).toLowerCase() : null;
   const video = /x\.?265|h\.?265|hevc/.test(low) ? 'hevc' : /\bav1\b/.test(low) ? 'av1' : /x\.?264|h\.?264|\bavc\b/.test(low) ? 'h264' : null;
   const audio = /truehd/.test(low) ? 'truehd' : /\bdts/.test(low) ? 'dts' : /ddp|dd\+|e-?ac-?3/.test(low) ? 'eac3'
     : /\bdd[ .]?[25]|\bac-?3\b|\bdd\b|dolby ?digital/.test(low) ? 'ac3' : /\baac/.test(low) ? 'aac' : /\bopus\b/.test(low) ? 'opus' : /\bflac\b/.test(low) ? 'flac' : /\bmp3\b/.test(low) ? 'mp3' : null;
-  return { url: s.url, cached: /\[TB\+\]/i.test(name) || /\+\]/.test(name), res, gb, seeds, release, junk, hash: s.infoHash || s.url,
-    ext, video, audio, remux: /remux|bdmv|full.?disc/.test(low), tenbit: /10.?bit|hi10/.test(low) };
+  return { url: s.url, cached: ready !== false, readyKnown: ready !== null, res, gb, seeds, release, junk, hash: s.infoHash ? s.infoHash + ':' + (s.fileIdx ?? '') : s.url,
+    ext, video, audio, remux: /remux|bdmv|full.?disc/.test(low), tenbit: /10.?bit|hi10/.test(low), source };
 }
 
 /** What this browser can play, asked of the browser itself. */
@@ -983,10 +1043,17 @@ function playable(s) {
   return sure;
 }
 
+/** Sources from your own add-ons; Torrentio with your TorBox key when you haven't added any. */
 async function fetchStreams(item) {
-  const url = `${TORRENTIO}/torbox=${encodeURIComponent(tbKey)}/stream/${item.type}/${encodeURIComponent(item.id)}.json`;
-  const d = await fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
-  return (d.streams || []).map(parseStream);
+  const list = userAddons.length ? userAddons : (tbKey ? [{ name: 'Torrentio', base: `${TORRENTIO}/torbox=${encodeURIComponent(tbKey)}` }] : []);
+  const results = await Promise.allSettled(list.map((a) =>
+    fetch(`${a.base}/stream/${item.type}/${encodeURIComponent(item.id)}.json`)
+      .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then((d) => (d.streams || []).map((x) => parseStream(x, a.name)))));
+  const ok = results.filter((r) => r.status === 'fulfilled');
+  if (!ok.length) throw new Error('no sources');
+  const seen = new Set();
+  return ok.flatMap((r) => r.value).filter((x) => x.url && !seen.has(x.url) && seen.add(x.url));
 }
 
 /** Best first for watching on a phone: sure-to-play, then 1080p at a streamable size, then the rest. */
@@ -1015,13 +1082,15 @@ $('sheetBg').onclick = closeSheet;
 $('sheetClose').onclick = closeSheet;
 
 function needTorBox() {
-  openSheet(`<h2 style="margin-top:0">Link TorBox first</h2><p class="dim small">Watching and downloads come from your TorBox account.</p><a class="btn primary block" href="#/torbox" id="lk">Link TorBox</a>`);
+  openSheet(`<h2 style="margin-top:0">Add a source first</h2><p class="dim small">Watching and downloads come from your Stremio add-on (like Debridio) or your TorBox account.</p>
+    <button class="btn primary block" id="lka">Add your add-on</button><a class="btn block" style="margin-top:8px" href="#/torbox" id="lk">Link TorBox</a>`);
   $('lk').onclick = closeSheet;
+  $('lka').onclick = () => addonSheet();
 }
 
 // ------------------------------------------------------------------ playing in the browser
 async function play(item) {
-  if (!tbKey) return needTorBox();
+  if (!hasSources()) return needTorBox();
   clearInterval(upNextTimer);
   const old = $('vid'); if (old) { old.pause(); old.removeAttribute('src'); old.load(); }
   await progress.load();
@@ -1142,7 +1211,7 @@ function runtimeSecs(r) {
 }
 
 async function playExternal(item) {
-  if (!tbKey) return needTorBox();
+  if (!hasSources()) return needTorBox();
   clearInterval(upNextTimer);
   await progress.load();
   const saved = progress.get(item.id);
@@ -1160,7 +1229,7 @@ async function playExternal(item) {
     if (!t.best) return `<div class="empty"><b>${t.q}</b> · nothing ready</div>`;
     const b = t.best, k = t.backup;
     return `<div class="tier"><div class="head"><div class="q">${t.q}</div><div class="size">${fmtSize(b.gb)}</div></div>
-      <div class="rel">${esc(b.release)}</div>
+      <div class="rel">${b.source ? `<b>${esc(b.source)}</b> · ` : ''}${esc(b.release)}</div>
       <div class="btns"><button class="btn primary" data-t="${i}" data-w="best">${icon.play} Play</button>
         ${k ? `<button class="btn" data-t="${i}" data-w="backup">Backup · ${fmtSize(k.gb)}</button>` : '<button class="btn" disabled>No backup</button>'}</div></div>`;
   };
@@ -1359,7 +1428,7 @@ function pickTiers(list, episode) {
 }
 
 async function downloads(item) {
-  if (!tbKey) return needTorBox();
+  if (!hasSources()) return needTorBox();
   openSheet(`<h2 style="margin-top:0">Download · ${esc(item.label)}</h2><div class="spin"></div>`);
   let streams = [];
   try { streams = await fetchStreams(item); }
@@ -1369,13 +1438,13 @@ async function downloads(item) {
     return;
   }
   const tiers = pickTiers(streams, !!item.episodeFile);
-  const badge = (s) => s.cached ? '<span class="badge ready">Ready</span>' : '<span class="badge wait">Not ready</span>';
+  const badge = (s) => !s.cached ? '<span class="badge wait">Not ready</span>' : s.readyKnown ? '<span class="badge ready">Ready</span>' : '';
   const card = (t, i) => {
     if (!t.best) return `<div class="empty"><b>${t.q}</b> · none found</div>`;
     const b = t.best, k = t.backup;
     return `<div class="tier">
       <div class="head"><div class="q">${t.q}${badge(b)}</div><div class="size">${fmtSize(b.gb)}</div></div>
-      <div class="rel">${esc(b.release)}</div>
+      <div class="rel">${b.source ? `<b>${esc(b.source)}</b> · ` : ''}${esc(b.release)}</div>
       <div class="btns">
         <button class="btn primary" data-t="${i}" data-w="best">Download</button>
         ${k ? `<button class="btn" data-t="${i}" data-w="backup">Backup · ${fmtSize(k.gb)}${k.cached ? '' : ' ⏳'}</button>` : '<button class="btn" disabled>No backup</button>'}
