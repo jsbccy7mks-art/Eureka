@@ -3,6 +3,8 @@ name: Build APK
 on:
   push:
     branches: [ main, master, dev ]
+    # The web version and database scripts don't change the app: no build or release for them alone.
+    paths-ignore: [ 'web/**', 'supabase/**', '.github/workflows/web.yml' ]
   workflow_dispatch:
 
 permissions:

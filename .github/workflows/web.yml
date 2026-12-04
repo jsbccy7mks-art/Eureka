@@ -1,9 +1,9 @@
 name: Web
 
-# Publishes the web version (the web/ folder) to GitHub Pages whenever it changes on dev.
+# Publishes the web version (the web/ folder) to GitHub Pages whenever it changes on main.
 on:
   push:
-    branches: [ dev ]
+    branches: [ main ]
     paths: [ 'web/**', '.github/workflows/web.yml' ]
   workflow_dispatch:
 
