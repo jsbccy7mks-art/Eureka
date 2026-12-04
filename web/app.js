@@ -356,6 +356,7 @@ async function useProfile(p) {
 async function start() {
   await profilesStore.load();
   setTimeout(checkExternal, 400);
+  setTimeout(() => announceFetches().catch(() => {}), 2500);
   let last = null;
   try { last = localStorage.getItem(lastProfileKey()); } catch (e) {}
   const p = profiles.find((x) => x.id === last) || (profiles.length === 1 ? profiles[0] : null);
@@ -872,10 +873,12 @@ function searchView(q = '') {
 async function libraryView() {
   setTab('library');
   view.innerHTML = `<div class="page"><h1 class="pagetitle">Library</h1>
+    <div data-fetches=""></div>
     <section id="lcw" hidden><h2>Continue watching</h2><div class="row" id="lr0">${skeletonRow(3, true)}</div></section>
     <section><h2>Watchlist</h2><div class="grid" id="wl">${skeletonRow(6)}</div></section>
     <section id="wdbox"><h2>Watched</h2><div class="grid" id="wd"></div></section></div>`;
   drawContinue('lr0', 'lcw');
+  drawFetches();
   const [lib, rows] = await Promise.all([library.load(true), progress.load(true)]);
   const wl = [...lib.entries()].map(([id, d]) => ({ id, ...d }));
   if ($('wl')) $('wl').innerHTML = wl.length ? wl.map(posterHtml).join('') : '<p class="faint small empty">Tap + on any film or series to save it here.</p>';
@@ -1047,6 +1050,7 @@ async function drawTitle(m, type, id) {
         <button class="iconbtn lg" id="dl" aria-label="Download">${icon.download}</button>
         <button class="iconbtn lg" id="add" aria-label="Watchlist">${library.has(m.id) ? icon.check : icon.plus}</button></div>
       <div id="resumeNote" class="faint small"></div>
+      <div data-fetches="${esc(m.id)}"></div>
       ${showAllSources() ? '<div id="srcs"></div>' : ''}
       <p class="desc clamp" id="desc">${esc(m.description || '')}</p>
       ${director.length || cast.length ? `<div class="people">${director.length ? `<div><span class="faint">Director</span> ${esc(director.join(', '))}</div>` : ''}${cast.length ? `<div><span class="faint">Starring</span> ${esc(cast.slice(0, 5).join(', '))}</div>` : ''}</div>` : ''}
@@ -1056,6 +1060,7 @@ async function drawTitle(m, type, id) {
       <div id="more"></div>
     </div>`;
   $('desc').onclick = () => $('desc').classList.toggle('clamp');
+  drawFetches();
   $('add').onclick = async () => { const on = await library.toggle(m); $('add').innerHTML = on ? icon.check : icon.plus; };
   const t = $('trailer');
   if (t) t.onclick = () => { t.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(t.dataset.yt)}?autoplay=1&playsinline=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Trailer"></iframe>`; };
@@ -1126,20 +1131,24 @@ async function sourcesList(item) {
   let all;
   try { all = await fetchStreams(item); }
   catch (e) { if ($('srcs')) $('srcs').innerHTML = `<h2>Sources</h2><p class="faint small">${esc(e && e.friendly ? e.message : "Couldn't get sources right now.")}</p>`; return; }
-  const list = all.filter((x) => x.cached && !x.junk).sort((a, b) => (b.res - a.res) || (b.gb - a.gb));
+  const recs = await fetches.load();
+  const ready = all.filter((x) => x.cached && !x.junk).sort((a, b) => (b.res - a.res) || (b.gb - a.gb));
+  const later = all.filter((x) => !x.cached && x.torrent && !x.junk).sort((a, b) => (b.seeds - a.seeds) || (b.res - a.res));
+  const list = [...ready, ...later];
   const el = $('srcs'); if (!el) return;
   if (!list.length) { el.innerHTML = `<h2>Sources</h2><p class="faint small">Nothing ready right now.</p>`; return; }
   const LIMIT = 15;
   const draw = (n) => {
-    el.innerHTML = `<h2>Sources${item.episodeFile ? ' · ' + esc(epCode(item.season, item.episode)) : ''} <span class="faint small">${list.length} ready</span></h2>
+    el.innerHTML = `<h2>Sources${item.episodeFile ? ' · ' + esc(epCode(item.season, item.episode)) : ''} <span class="faint small">${ready.length} ready${later.length ? ` · ${later.length} to fetch` : ''}</span></h2>
       <div class="srclist">${list.slice(0, n).map((x, i) => `<div class="src" data-i="${i}">
         <span class="q q${x.res || 0}">${qLabel(x.res)}</span>
-        <div class="sinfo"><div class="l1">${x.readyKnown ? `<span class="ico ready">${icon.bolt}</span>` : ''}${x.gb ? `<b>${fmtSize(x.gb)}</b>` : ''}${codecLabel(x) ? `<span>${esc(codecLabel(x))}</span>` : ''}${playable(x) === 2 ? `<span class="ico" title="Plays in the browser">${icon.phone}</span>` : ''}</div>
+        <div class="sinfo"><div class="l1">${!x.cached ? `<span class="ico wait">${icon.wait}</span>` : x.readyKnown ? `<span class="ico ready">${icon.bolt}</span>` : ''}${x.gb ? `<b>${fmtSize(x.gb)}</b>` : ''}${codecLabel(x) ? `<span>${esc(codecLabel(x))}</span>` : ''}${playable(x) === 2 ? `<span class="ico" title="Plays in the browser">${icon.phone}</span>` : ''}</div>
           <div class="rel">${x.source ? `<b>${esc(x.source)}</b> · ` : ''}${esc(x.release)}</div></div>
-        <button class="iconbtn sdl" aria-label="Download this one">${icon.download}</button></div>`).join('')}</div>
+        ${x.cached ? `<button class="iconbtn sdl" aria-label="Download this one">${icon.download}</button>` : recs.has(x.torrent.hash) ? '<span class="pill">In TorBox ↑</span>' : `<button class="pill go sfetch">Fetch${x.seeds ? ` · ${x.seeds} 👤` : ''}</button>`}</div>`).join('')}</div>
       ${list.length > n ? `<button class="btn block" id="srcMore" style="margin-top:8px">Show all ${list.length}</button>` : ''}`;
     el.querySelectorAll('.src').forEach((row) => row.onclick = (ev) => {
       const x = list[Number(row.dataset.i)];
+      if (!x.cached) { if (!recs.has(x.torrent.hash)) startFetch(item, x).then(() => sourcesList(item)); return; }
       if (ev.target.closest('.sdl')) return downloadOne(item, x);
       playChosen(item, x);
     });
@@ -1326,6 +1335,8 @@ async function urlOf(s, item) {
   if (s.url) return s.url;
   if (!s.torrent) throw new Error('No link');
   if (!tbKey) throw Object.assign(new Error('These are torrents: add your TorBox key in Settings to play them.'), { friendly: true });
+  const mine = await fetches.load().then((m) => m.get(s.torrent.hash)).catch(() => null);
+  if (mine && mine.torrentId) { try { return await linkFromTorrent(mine.torrentId, s, item); } catch (e) { if (e.friendly) throw e; } }
   const form = new FormData();
   form.append('magnet', 'magnet:?xt=urn:btih:' + s.torrent.hash);
   form.append('add_only_if_cached', 'true');
@@ -1335,11 +1346,16 @@ async function urlOf(s, item) {
   catch (e) { if (e.friendly) throw e; throw Object.assign(new Error("TorBox doesn't have this one ready. Pick another."), { friendly: true }); }
   const id = created && created.torrent_id;
   if (!id) throw Object.assign(new Error("TorBox doesn't have this one ready. Pick another."), { friendly: true });
+  return linkFromTorrent(id, s, item);
+}
+/** The link to the right video file in a torrent that's in your TorBox account. */
+async function linkFromTorrent(id, s, item) {
   let files = [];
   for (let i = 0; i < 8; i++) {
     const d = await tb(`/torrents/mylist?id=${id}&bypass_cache=true`).catch(() => null);
     files = (d && d.files) || [];
     if (d && (d.download_finished || d.cached) && files.length) break;
+    if (d && !d.download_finished && !d.cached && i >= 2) throw Object.assign(new Error('TorBox is still fetching this one.'), { friendly: true });
     await new Promise((r) => setTimeout(r, 700));
   }
   const vids = files.filter((f) => isVideo(f.name || f.short_name));
@@ -1355,6 +1371,125 @@ async function urlOf(s, item) {
   s.url = `${TB}/torrents/requestdl?token=${encodeURIComponent(tbKey)}&torrent_id=${id}&file_id=${f.id}&redirect=true`;
   if (!s.gb && f.size) s.gb = f.size / 1073741824;
   return s.url;
+}
+
+// ------------------------------------------------------------------ fetching with TorBox
+// A torrent TorBox doesn't have yet can be fetched into your account: we keep a note of it (per
+// profile, on the account) and show its progress until it's ready to play.
+const fetches = {
+  rows: null,
+  async load(force = false) {
+    if (this.rows && !force) return this.rows;
+    try {
+      const list = await rest('GET', `sync_items?kind=eq.fetch&deleted=eq.false&${mine()}&select=key,data,updated_at&order=updated_at.desc&limit=100`);
+      this.rows = new Map((list || []).map((r) => [unpk(r.key), r.data]));
+    } catch (e) { this.rows = this.rows || new Map(); }
+    return this.rows;
+  },
+  async save(rec) {
+    (await this.load()).set(rec.hash, rec);
+    await rest('POST', 'sync_items?on_conflict=user_id,kind,key', { user_id: session.user.id, kind: 'fetch', key: pk(rec.hash), device: 'web', deleted: false, data: rec }, 'resolution=merge-duplicates,return=minimal');
+  },
+  async forget(hash) {
+    if (this.rows) this.rows.delete(hash);
+    await rest('PATCH', `sync_items?kind=eq.fetch&key=eq.${encodeURIComponent(pk(hash))}`, { deleted: true }, 'return=minimal').catch(() => {});
+  },
+};
+let tbStatus = new Map(), tbStatusAt = 0;
+/** Your TorBox torrents' progress, by id (asked at most every few seconds). */
+async function torboxStatus(force = false) {
+  if (!tbKey) return tbStatus;
+  if (!force && Date.now() - tbStatusAt < 4000) return tbStatus;
+  try {
+    const list = await tb('/torrents/mylist?bypass_cache=true');
+    tbStatus = new Map((Array.isArray(list) ? list : []).map((t) => [t.id, t]));
+    tbStatusAt = Date.now();
+  } catch (e) {}
+  return tbStatus;
+}
+const itemFor = (rec) => ({ ...rec.item });
+const sourceFor = (rec) => ({ url: null, torrent: { hash: rec.hash, fileIdx: rec.fileIdx ?? null }, cached: true, readyKnown: true, res: rec.res || 0, gb: rec.gb || 0, seeds: 0, release: rec.release, source: rec.source, hash: rec.hash + ':', ext: null, video: null, audio: null });
+
+async function startFetch(item, s) {
+  if (!tbKey) { toast('Add your TorBox key in Settings to fetch torrents.'); return; }
+  const have = (await fetches.load()).get(s.torrent.hash);
+  if (have) { toast('Already fetching. See its progress on the title page or in Library.'); return; }
+  const form = new FormData();
+  form.append('magnet', 'magnet:?xt=urn:btih:' + s.torrent.hash);
+  form.append('allow_zip', 'false');
+  let created;
+  try { created = await tb('/torrents/createtorrent', { method: 'POST', body: form }); }
+  catch (e) { toast(e.friendly ? e.message : `TorBox wouldn't fetch it${e.message && e.message !== 'TorBox refused that.' ? ': ' + e.message : ''}.`); return; }
+  const id = created && (created.torrent_id || created.id);
+  if (!id) { toast("TorBox wouldn't fetch it. Try another version."); return; }
+  const it = { type: item.type, id: item.id, metaId: item.metaId, aid: item.aid || null, name: item.name, poster: item.poster || '', background: item.background || '', season: item.season ?? null, episode: item.episode ?? null, epName: item.epName || '', label: item.label, episodeFile: !!item.episodeFile };
+  await fetches.save({ hash: s.torrent.hash, torrentId: id, fileIdx: s.torrent.fileIdx, release: s.release, source: s.source, res: s.res, gb: s.gb, item: it, startedAt: Date.now(), notified: false }).catch(() => {});
+  toast('TorBox is fetching it. Progress shows on this page and in Library.');
+  drawFetches();
+}
+
+const speed = (b) => !b ? '' : b > 1048576 ? (b / 1048576).toFixed(1) + ' MB/s' : Math.round(b / 1024) + ' KB/s';
+const etaText = (s) => !s || s > 864000 ? '' : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m left` : s >= 60 ? `${Math.round(s / 60)} min left` : 'under a minute left';
+function fetchState(rec, st) {
+  if (!st) return { done: false, gone: true, text: 'Not in your TorBox any more' };
+  const done = !!(st.download_finished || st.download_present) && (st.progress == null || st.progress >= 0.999);
+  const pct = Math.round((st.progress || 0) * 100);
+  const state = String(st.download_state || '').toLowerCase();
+  const stalled = /stalled|no seeds|error|failed/.test(state);
+  const text = done ? 'Ready' : stalled ? `Stuck at ${pct}%: hardly anyone is sharing it` : /meta/.test(state) ? 'Finding the files…' : [`${pct}%`, speed(st.download_speed), etaText(st.eta)].filter(Boolean).join(' · ');
+  return { done, pct: done ? 100 : pct, stalled, text, gone: false };
+}
+function fetchCard(rec, st) {
+  const f = fetchState(rec, st);
+  return `<div class="fetch${f.done ? ' done' : ''}" data-h="${esc(rec.hash)}">
+    <div class="fhead"><div class="grow"><b>${esc(rec.item.label || rec.item.name)}</b><div class="rel">${rec.source ? `<b>${esc(rec.source)}</b> · ` : ''}${esc(rec.release || '')}</div></div>
+      <span class="ico ${f.done ? 'ready' : 'wait'}">${f.done ? icon.bolt : icon.wait}</span></div>
+    ${f.done || f.gone ? '' : `<div class="fbar"><i style="width:${f.pct}%"></i></div>`}
+    <div class="fstate ${f.stalled ? 'warn' : ''}">${esc(f.text)}</div>
+    <div class="btns">${f.done ? `<button class="btn primary" data-fa="play">${icon.play} Play</button><button class="btn" data-fa="dl">${icon.download}</button>` : ''}<button class="btn" data-fa="rm">${f.done || f.gone ? 'Remove' : 'Cancel'}</button></div>
+  </div>`;
+}
+let fetchTimer = 0;
+/** Fills any "fetching" boxes on the page (title page: this title's; Library: all), and keeps them current. */
+async function drawFetches() {
+  const boxes = [...document.querySelectorAll('[data-fetches]')];
+  clearTimeout(fetchTimer);
+  if (!boxes.length || !tbKey) return;
+  const recs = [...(await fetches.load()).values()];
+  const st = await torboxStatus();
+  let running = false;
+  for (const box of boxes) {
+    const only = box.dataset.fetches;
+    const mineRecs = recs.filter((r) => !only || r.item.metaId === only);
+    if (!mineRecs.length) { box.innerHTML = ''; continue; }
+    box.innerHTML = `<h2>Fetching on TorBox</h2>${mineRecs.map((r) => fetchCard(r, st.get(r.torrentId))).join('')}`;
+    for (const r of mineRecs) if (!fetchState(r, st.get(r.torrentId)).done && st.get(r.torrentId)) running = true;
+    box.querySelectorAll('.fetch').forEach((el) => el.querySelectorAll('[data-fa]').forEach((b) => b.onclick = async () => {
+      const rec = recs.find((r) => r.hash === el.dataset.h); if (!rec) return;
+      const what = b.dataset.fa;
+      if (what === 'play') return playChosen(itemFor(rec), sourceFor(rec));
+      if (what === 'dl') return downloadOne(itemFor(rec), sourceFor(rec));
+      if (what === 'rm') {
+        if (!confirm('Remove it from your TorBox?')) return;
+        try { await tb('/torrents/controltorrent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ torrent_id: rec.torrentId, operation: 'delete' }) }); } catch (e) {}
+        await fetches.forget(rec.hash);
+        streamCache.clear();
+        drawFetches();
+      }
+    }));
+  }
+  if (running) fetchTimer = setTimeout(() => { if (!document.hidden) { tbStatusAt = 0; drawFetches(); } }, 5000);
+}
+/** When Axon opens: say which fetches finished while you were away. */
+async function announceFetches() {
+  if (!tbKey) return;
+  const recs = [...(await fetches.load(true)).values()].filter((r) => !r.notified);
+  if (!recs.length) return;
+  const st = await torboxStatus(true);
+  const done = recs.filter((r) => fetchState(r, st.get(r.torrentId)).done);
+  if (!done.length) return;
+  toast(done.length === 1 ? `Ready to watch: ${done[0].item.label || done[0].item.name}` : `${done.length} fetched videos are ready (Library)`);
+  for (const r of done) fetches.save({ ...r, notified: true }).catch(() => {});
 }
 
 /** Best first for watching on a phone: sure-to-play, then 1080p at a streamable size, then the rest. */
@@ -1547,6 +1682,7 @@ async function playExternal(item) {
     ${same ? `<div class="tier"><div class="head"><div class="q">Carry on</div><div class="size">${fmtSize(same.gb)}</div></div><div class="rel">${esc(same.release)}</div>
       <div class="btns"><button class="btn primary" id="same">${icon.play} Play the same version</button></div></div>` : ''}
     ${tiers.map(card).join('')}
+    ${streams.some((x) => !x.cached && x.torrent) ? `<p class="faint small">${streams.filter((x) => !x.cached && x.torrent).length} more aren't ready on TorBox yet: fetch them from Sources on the title page, or from Download.</p>` : ''}
     <button class="btn block" id="inBrowser" style="margin-top:4px">Play in the browser instead</button>
     <p class="faint small">Axon saves where you stop when you close the video in Lenna.</p>`;
   const from = () => ($('fromStart') && $('fromStart').checked) ? 0 : startAt;
@@ -1769,6 +1905,7 @@ async function downloads(item) {
     const t = tiers[Number(btn.dataset.t)];
     const s = btn.dataset.w === 'best' ? t.best : t.backup;
     if (!s) return;
+    if (!s.cached && s.torrent) { startFetch(item, s); return; }
     if (!s.url && s.torrent) {
       // Open the tab now (while it's still your tap), then send it to the file once TorBox answers.
       const w = window.open('', '_blank');
@@ -1796,6 +1933,7 @@ async function route() {
   if (!session) { authView('in'); return; }
   closeSheet();
   clearInterval(heroTimer);
+  clearTimeout(fetchTimer);
   const h = location.hash.replace(/^#/, '') || '/';
   const parts = h.split('/').filter(Boolean);
   if (parts[0] === 'profiles') { if (!profiles.length) await profilesStore.load(); return whoView(); }
@@ -1818,7 +1956,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 13;
+const VERSION = 14;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
