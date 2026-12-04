@@ -81,6 +81,23 @@
   .ep .when { font-size: 12px; color: var(--faint); }
   .ep .iconbtn { width: 44px; height: 44px; }
 
+  .cw { flex: none; width: 200px; scroll-snap-align: start; cursor: pointer; }
+  .cw .img { position: relative; width: 100%; aspect-ratio: 16/9; border-radius: 10px; background: var(--panel) center/cover no-repeat; border: 1px solid var(--line); overflow: hidden; }
+  .cw .t { font-size: 13px; margin-top: 6px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cw .s { font-size: 12px; color: var(--faint); }
+  .cw .x { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: rgba(0,0,0,.6); color: #fff; font-size: 16px; line-height: 1; cursor: pointer; }
+  .playmark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 38px; height: 38px; border-radius: 50%; background: rgba(0,0,0,.55); display: grid; place-items: center; font-size: 13px; color: #fff; padding-left: 3px; }
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.2); }
+  .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--a), var(--b)); }
+  .ep .thumb { position: relative; overflow: hidden; }
+  .ep.tap { cursor: pointer; }
+  .ep .playmark { width: 30px; height: 30px; font-size: 11px; }
+  .now { color: var(--faint); margin: 8px 0 0; word-break: break-all; }
+  .ver { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 10px 12px; margin-bottom: 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); cursor: pointer; font-size: 14px; }
+  .ver.on { border-color: var(--a); }
+  .ver:disabled { opacity: .45; }
+  .ver .rel { font-size: 11.5px; color: var(--faint); word-break: break-all; }
+  @media (min-width: 700px) { .cw { width: 260px; } }
   .sheet-bg { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.55); display: none; }
   .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; max-height: 88vh; overflow-y: auto; background: var(--panel); border-radius: 20px 20px 0 0; padding: 10px 16px calc(20px + var(--safe-b)); transform: translateY(100%); transition: transform .22s ease; max-width: 640px; margin: 0 auto; }
   .sheet.open { transform: none; }
@@ -403,7 +420,8 @@ async function getJson(url) {
 const posterHtml = (m) => `<a class="poster" href="#/title/${m.type}/${encodeURIComponent(m.id)}"><div class="img" style="background-image:url('${esc(m.poster || '')}')"></div><div class="t">${esc(m.name)}</div></a>`;
 
 async function homeView() {
-  view.innerHTML = `<h2>Popular films</h2><div class="row" id="r1"><div class="spin"></div></div><h2>Popular series</h2><div class="row" id="r2"><div class="spin"></div></div><h2>Featured films</h2><div class="row" id="r3"></div>`;
+  view.innerHTML = `<div id="cw" hidden><h2>Continue watching</h2><div class="row" id="r0"></div></div><h2>Popular films</h2><div class="row" id="r1"><div class="spin"></div></div><h2>Popular series</h2><div class="row" id="r2"><div class="spin"></div></div><h2>Featured films</h2><div class="row" id="r3"></div>`;
+  drawContinue();
   const fill = async (id, url) => {
     try { const d = await getJson(url); $(id).innerHTML = (d.metas || []).filter((m) => m.id && m.id.startsWith('tt')).slice(0, 30).map(posterHtml).join(''); }
     catch (e) { if ($(id)) $(id).innerHTML = '<div class="faint small">Couldn\'t load this row.</div>'; }
@@ -411,6 +429,24 @@ async function homeView() {
   fill('r1', `${CINEMETA}/catalog/movie/top.json`);
   fill('r2', `${CINEMETA}/catalog/series/top.json`);
   fill('r3', `${CINEMETA}/catalog/movie/imdbRating.json`);
+}
+
+async function drawContinue() {
+  const items = await continueItems().catch(() => []);
+  const row = $('r0'); if (!row) return;
+  $('cw').hidden = !items.length;
+  row.innerHTML = items.map((c, i) => {
+    const r = c.r, pct = r && r.dur ? Math.min(100, Math.round((r.pos / r.dur) * 100)) : 0;
+    const sub = c.item.type === 'series' ? (c.next ? 'Next · ' : '') + epCode(c.item.season, c.item.episode) : (r ? minsLeft(r.dur - r.pos) : '');
+    return `<div class="cw" data-i="${i}"><div class="img" style="background-image:url('${esc(c.item.background || c.item.poster || '')}')">
+      <span class="playmark">▶</span><button class="x" data-x="${i}" aria-label="Remove from Continue watching">×</button>${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
+      <div class="t">${esc(c.item.name)}</div><div class="s">${esc(sub)}</div></div>`;
+  }).join('');
+  row.querySelectorAll('.cw').forEach((el) => el.onclick = (ev) => {
+    const c = items[Number(el.dataset.i)];
+    if (ev.target.closest('.x')) { ev.stopPropagation(); progress.remove(c.item.metaId); el.remove(); if (!row.children.length) $('cw').hidden = true; return; }
+    play(c.item);
+  });
 }
 
 async function searchView(q) {
@@ -424,6 +460,84 @@ async function searchView(q) {
   if ($('res')) $('res').innerHTML = all.length ? all.map(posterHtml).join('') : '<div class="faint">Nothing found.</div>';
 }
 
+// ------------------------------------------------------------------ continue watching (saved to the account)
+// One row per film or episode: kind 'progress', key = the video id (tt123, or tt123:1:2 for an episode).
+const progress = {
+  rows: null,
+  async load(force = false) {
+    if (this.rows && !force) return this.rows;
+    try {
+      const list = await rest('GET', 'sync_items?kind=eq.progress&deleted=eq.false&select=key,data,updated_at&order=updated_at.desc&limit=200');
+      this.rows = new Map((list || []).map((r) => [r.key, { ...r.data, at: Date.parse(r.updated_at) }]));
+    } catch (e) { this.rows = this.rows || new Map(); }
+    return this.rows;
+  },
+  get(id) { return this.rows && this.rows.get(id); },
+  body(item, pos, dur, release) {
+    const watched = dur > 0 && pos / dur >= 0.9;
+    return { user_id: session.user.id, kind: 'progress', key: item.id, device: 'web', deleted: false,
+      data: { type: item.type, metaId: item.metaId, name: item.name, poster: item.poster || '', background: item.background || '',
+        season: item.season ?? null, episode: item.episode ?? null, epName: item.epName || '', pos: Math.floor(pos), dur: Math.floor(dur), release: release || '', watched } };
+  },
+  async save(item, pos, dur, release, leaving = false) {
+    if (!session || !(dur > 0) || pos < 5) return;
+    const b = this.body(item, pos, dur, release);
+    if (this.rows) this.rows.set(item.id, { ...b.data, at: Date.now() });
+    const url = `${SUPABASE_URL}/rest/v1/sync_items?on_conflict=user_id,kind,key`;
+    if (leaving) {
+      // The page is closing: no time to renew the sign-in, so send with what we have and let it go.
+      try {
+        fetch(url, { method: 'POST', keepalive: true, headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(b) });
+      } catch (e) {}
+      return;
+    }
+    try { await rest('POST', 'sync_items?on_conflict=user_id,kind,key', b, 'resolution=merge-duplicates,return=minimal'); } catch (e) {}
+  },
+  async remove(metaId) {
+    if (this.rows) for (const [k, v] of this.rows) if (v.metaId === metaId) this.rows.delete(k);
+    try { await rest('PATCH', `sync_items?kind=eq.progress&or=(key.eq.${metaId},key.like.${metaId}:*)`, { deleted: true }, 'return=minimal'); } catch (e) {}
+  },
+};
+const clock = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`; };
+const minsLeft = (s) => { const m = Math.round(Math.max(0, s) / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m left` : m < 1 ? 'almost done' : `${m}m left`; };
+const epCode = (s, e) => `S${s}E${e}`;
+
+/** The episode after [s]x[e] that has aired, from the series' episode list. */
+function nextEpisode(meta, s, e) {
+  const now = Date.now();
+  const eps = (meta.videos || []).filter((v) => v.season > 0 && v.episode != null).sort((a, b) => a.season - b.season || a.episode - b.episode);
+  return eps.find((v) => (v.season > s || (v.season === s && v.episode > e)) && (!v.released || Date.parse(v.released) <= now)) || null;
+}
+function episodeItem(meta, v) {
+  return { type: 'series', id: `${meta.id}:${v.season}:${v.episode}`, metaId: meta.id, name: meta.name, poster: meta.poster, background: meta.background,
+    season: v.season, episode: v.episode, epName: v.name || v.title || '', label: `${meta.name} · ${epCode(v.season, v.episode)}`, episodeFile: true };
+}
+const movieItem = (meta) => ({ type: 'movie', id: meta.id, metaId: meta.id, name: meta.name, poster: meta.poster, background: meta.background, label: meta.name });
+
+/** What the Continue watching row shows: the latest thing per title, or the next episode once one is finished. */
+async function continueItems() {
+  const rows = await progress.load(true);
+  const seen = new Set(), out = [];
+  for (const [, r] of [...rows.entries()].sort((a, b) => b[1].at - a[1].at)) {
+    if (!r.metaId || seen.has(r.metaId)) continue;
+    seen.add(r.metaId);
+    if (!r.watched) {
+      out.push({ item: r.type === 'series'
+        ? { type: 'series', id: `${r.metaId}:${r.season}:${r.episode}`, metaId: r.metaId, name: r.name, poster: r.poster, background: r.background, season: r.season, episode: r.episode, epName: r.epName, label: `${r.name} · ${epCode(r.season, r.episode)}`, episodeFile: true }
+        : { type: 'movie', id: r.metaId, metaId: r.metaId, name: r.name, poster: r.poster, background: r.background, label: r.name }, r });
+    } else if (r.type === 'series') {
+      try {
+        const meta = (await getJson(`${CINEMETA}/meta/series/${encodeURIComponent(r.metaId)}.json`)).meta;
+        const n = meta && nextEpisode(meta, r.season, r.episode);
+        if (n && !(rows.get(`${r.metaId}:${n.season}:${n.episode}`) || {}).watched) out.push({ item: episodeItem(meta, n), r: null, next: true });
+      } catch (e) {}
+    }
+    if (out.length >= 15) break;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ title pages
 let current = null;
 async function titleView(type, id) {
   view.innerHTML = '<div class="spin" style="margin-top:20vh"></div>';
@@ -431,6 +545,7 @@ async function titleView(type, id) {
   try { m = (await getJson(`${CINEMETA}/meta/${type}/${encodeURIComponent(id)}.json`)).meta; } catch (e) {}
   if (!m) { view.innerHTML = '<p class="dim" style="margin-top:20vh;text-align:center">Couldn\'t load this title.</p>'; return; }
   current = m;
+  await progress.load();
   const year = m.releaseInfo || m.year || '';
   view.innerHTML = `
     <div class="hero" style="background-image:url('${esc(m.background || m.poster || '')}')"></div>
@@ -439,17 +554,30 @@ async function titleView(type, id) {
       <div style="min-width:0"><h1>${esc(m.name)}</h1>
         <div class="meta">${[year, m.runtime, (m.genres || []).slice(0, 3).join(' · '), m.imdbRating ? '★ ' + m.imdbRating : ''].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</div></div>
     </div>
-    ${type === 'movie' ? `<div class="actions"><button class="btn primary" id="dl">Download</button><button class="btn" id="play">Play</button></div>` : ''}
+    <div class="actions"><button class="btn primary" id="play">Play</button><button class="btn" id="dl">Download</button></div>
     <p class="desc">${esc(m.description || '')}</p>
     ${type === 'series' ? '<h2>Episodes</h2><div class="chips" id="seasons"></div><div id="eps"></div>' : ''}`;
   if (type === 'movie') {
-    $('dl').onclick = () => downloads({ type, id, label: m.name });
-    $('play').onclick = () => downloads({ type, id, label: m.name }, true);
+    const item = movieItem(m), p = progress.get(id);
+    if (p && !p.watched && p.pos > 30) $('play').textContent = `Resume · ${clock(p.pos)}`;
+    $('play').onclick = () => play(item);
+    $('dl').onclick = () => downloads(item);
     return;
   }
   const eps = (m.videos || []).filter((v) => v.season != null && v.episode != null);
   const seasons = [...new Set(eps.map((v) => v.season))].sort((a, b) => (a || 99) - (b || 99));
-  let pick = seasons.find((s) => s > 0) ?? seasons[0];
+  // Where to carry on: the episode you're part-way through, else the one after the last you finished, else the first.
+  const mine = [...(progress.rows || new Map()).values()].filter((r) => r.metaId === m.id).sort((a, b) => b.at - a.at)[0];
+  let upNext = null, resumeAt = 0;
+  if (mine && !mine.watched) { upNext = eps.find((v) => v.season === mine.season && v.episode === mine.episode); resumeAt = mine.pos; }
+  else if (mine) upNext = nextEpisode(m, mine.season, mine.episode);
+  if (!upNext) upNext = eps.filter((v) => v.season > 0).sort((a, b) => a.season - b.season || a.episode - b.episode)[0];
+  if (upNext) {
+    $('play').textContent = (resumeAt > 30 ? 'Resume ' : mine ? 'Next: ' : 'Play ') + epCode(upNext.season, upNext.episode);
+    $('play').onclick = () => play(episodeItem(m, upNext));
+    $('dl').onclick = () => downloads(episodeItem(m, upNext));
+  } else { $('play').disabled = true; $('dl').disabled = true; }
+  let pick = (upNext && upNext.season) ?? seasons.find((s) => s > 0) ?? seasons[0];
   const drawSeason = () => {
     $('seasons').innerHTML = seasons.map((s) => `<button data-s="${s}" aria-pressed="${s === pick}">${s === 0 ? 'Specials' : 'Season ' + s}</button>`).join('');
     $('seasons').querySelectorAll('button').forEach((b) => b.onclick = () => { pick = Number(b.dataset.s); drawSeason(); });
@@ -457,37 +585,196 @@ async function titleView(type, id) {
     const now = Date.now();
     $('eps').innerHTML = list.map((v) => {
       const aired = !v.released || new Date(v.released).getTime() <= now;
-      return `<div class="ep">
-        <div class="thumb" style="background-image:url('${esc(v.thumbnail || '')}')"></div>
-        <div class="info"><div class="name">${v.episode}. ${esc(v.name || v.title || 'Episode ' + v.episode)}</div>
-          <div class="when">${v.released ? new Date(v.released).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}${aired ? '' : ' · not out yet'}</div></div>
-        ${aired ? `<button class="iconbtn" data-e="${v.episode}" aria-label="Download episode ${v.episode}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>` : ''}
+      const p = progress.get(`${m.id}:${v.season}:${v.episode}`);
+      const bar = p ? `<div class="bar"><i style="width:${p.watched ? 100 : Math.min(100, Math.round((p.pos / (p.dur || 1)) * 100))}%"></i></div>` : '';
+      return `<div class="ep${aired ? ' tap' : ''}" data-e="${v.episode}">
+        <div class="thumb" style="background-image:url('${esc(v.thumbnail || '')}')">${bar}${aired ? '<span class="playmark">▶</span>' : ''}</div>
+        <div class="info"><div class="name">${v.episode}. ${esc(v.name || v.title || 'Episode ' + v.episode)}${p && p.watched ? ' <span class="badge ready">✓</span>' : ''}</div>
+          <div class="when">${v.released ? new Date(v.released).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}${aired ? '' : ' · not out yet'}${p && !p.watched && p.pos > 30 ? ' · stopped at ' + clock(p.pos) : ''}</div></div>
+        ${aired ? `<button class="iconbtn dl" data-e="${v.episode}" aria-label="Download episode ${v.episode}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>` : ''}
       </div>`;
     }).join('') || '<p class="faint">No episodes listed.</p>';
-    $('eps').querySelectorAll('button[data-e]').forEach((b) => b.onclick = () => {
-      const e = Number(b.dataset.e);
-      downloads({ type, id: `${id}:${pick}:${e}`, label: `${m.name} · S${pick}E${e}`, episode: true });
+    const byNum = (n) => list.find((v) => v.episode === n);
+    $('eps').querySelectorAll('.ep.tap').forEach((row) => row.onclick = (ev) => {
+      const v = byNum(Number(row.dataset.e));
+      if (ev.target.closest('.dl')) downloads(episodeItem(m, v)); else play(episodeItem(m, v));
     });
   };
   if (seasons.length) drawSeason(); else $('eps').innerHTML = '<p class="faint">No episodes listed.</p>';
 }
 
-// ------------------------------------------------------------------ downloads (TorBox via Torrentio)
+// ------------------------------------------------------------------ sources (TorBox via Torrentio)
 function parseStream(s) {
   const name = s.name || '', title = s.title || s.description || '';
   const tag = (name.split('\n')[1] || name).toLowerCase();
+  const lines = title.split('\n');
+  const text = lines.filter((l) => !/👤|💾|⚙️/.test(l)).join(' ');
   const all = (name + ' ' + title).toLowerCase();
+  const low = (tag + ' ' + text).toLowerCase();
   let res = 0;
   if (/2160|4k|uhd/.test(tag)) res = 2160; else if (/1080/.test(tag)) res = 1080; else if (/720/.test(tag)) res = 720; else if (/480|576|360|sd/.test(tag)) res = 480;
   if (!res) { if (/2160p|\b4k\b/.test(all)) res = 2160; else if (/1080p/.test(all)) res = 1080; else if (/720p/.test(all)) res = 720; else if (/480p/.test(all)) res = 480; }
   const sz = title.match(/💾\s*([\d.,]+)\s*(TB|GB|MB)/i);
   const gb = sz ? parseFloat(sz[1].replace(',', '.')) * ({ tb: 1024, gb: 1, mb: 1 / 1024 })[sz[2].toLowerCase()] : 0;
   const seeds = parseInt((title.match(/👤\s*(\d+)/) || [])[1] || '0', 10);
-  const release = title.split('\n')[0].trim();
+  const release = lines[0].trim();
   const junk = /\b(cam|hdcam|camrip|ts|hdts|telesync|tc|telecine|scr|screener)\b/i.test(tag + ' ' + release);
-  return { url: s.url, cached: /\[TB\+\]/i.test(name) || /\+\]/.test(name), res, gb, seeds, release, junk, hash: s.infoHash || s.url };
+  // What's inside, from the names (usually accurate, not always: playback checks too).
+  const exts = text.match(/\.(mkv|mp4|m4v|mov|avi|webm|wmv|ts|m2ts|iso)\b/gi);
+  const ext = exts ? exts[exts.length - 1].slice(1).toLowerCase() : null;
+  const video = /x\.?265|h\.?265|hevc/.test(low) ? 'hevc' : /\bav1\b/.test(low) ? 'av1' : /x\.?264|h\.?264|\bavc\b/.test(low) ? 'h264' : null;
+  const audio = /truehd/.test(low) ? 'truehd' : /\bdts/.test(low) ? 'dts' : /ddp|dd\+|e-?ac-?3/.test(low) ? 'eac3'
+    : /\bdd[ .]?[25]|\bac-?3\b|\bdd\b|dolby ?digital/.test(low) ? 'ac3' : /\baac/.test(low) ? 'aac' : /\bopus\b/.test(low) ? 'opus' : /\bflac\b/.test(low) ? 'flac' : /\bmp3\b/.test(low) ? 'mp3' : null;
+  return { url: s.url, cached: /\[TB\+\]/i.test(name) || /\+\]/.test(name), res, gb, seeds, release, junk, hash: s.infoHash || s.url,
+    ext, video, audio, remux: /remux|bdmv|full.?disc/.test(low), tenbit: /10.?bit|hi10/.test(low) };
 }
 
+/** What this browser can play, asked of the browser itself. */
+const caps = (() => {
+  const v = document.createElement('video'), c = (t) => { try { return !!v.canPlayType(t); } catch (e) { return false; } };
+  const ua = navigator.userAgent;
+  const apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox/.test(ua));
+  return {
+    apple,
+    mkv: !apple && (c('video/x-matroska') || /Chrome|Chromium|Edg/.test(ua)),
+    webm: c('video/webm'),
+    hevc: c('video/mp4; codecs="hvc1.1.6.L93.B0"'),
+    av1: c('video/mp4; codecs="av01.0.05M.08"'),
+    ac3: c('audio/mp4; codecs="ac-3"'),
+    eac3: c('audio/mp4; codecs="ec-3"'),
+    flac: c('audio/mp4; codecs="flac"'),
+    opus: c('audio/mp4; codecs="opus"') || c('audio/webm; codecs="opus"'),
+  };
+})();
+
+/** 2: should play; 1: might (the name doesn't say enough); 0: won't play in this browser. */
+function playable(s) {
+  if (!s.url || !s.cached || s.junk || s.remux) return 0;
+  let sure = 2;
+  const e = s.ext;
+  if (['avi', 'wmv', 'ts', 'm2ts', 'iso'].includes(e)) return 0;
+  if (e === 'mkv' && !caps.mkv) return 0;
+  if (e === 'webm' && !caps.webm) return 0;
+  if (!e) { if (!caps.mkv) sure = 1; }
+  if (s.video === 'hevc' && !caps.hevc) return 0;
+  if (s.video === 'av1' && !caps.av1) return 0;
+  if (s.video === 'h264' && s.tenbit) return 0;
+  if (!s.video) sure = Math.min(sure, 1);
+  const a = s.audio;
+  if (a === 'truehd' || a === 'dts') return 0;
+  if ((a === 'eac3' && !caps.eac3) || (a === 'ac3' && !caps.ac3) || (a === 'flac' && !caps.flac) || (a === 'opus' && !caps.opus)) return 0;
+  if (!a) sure = Math.min(sure, 1);
+  return sure;
+}
+
+async function fetchStreams(item) {
+  const url = `${TORRENTIO}/torbox=${encodeURIComponent(tbKey)}/stream/${item.type}/${encodeURIComponent(item.id)}.json`;
+  const d = await fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  return (d.streams || []).map(parseStream);
+}
+
+/** Best first for watching on a phone: sure-to-play, then 1080p at a streamable size, then the rest. */
+function playOrder(list, episode, preferRelease) {
+  const sane = episode ? [0.3, 4] : [1, 10];
+  const resScore = { 1080: 40, 720: 30, 2160: 20, 480: 10, 0: 0 };
+  const score = (s) => s.ok * 1000 + (s.release && s.release === preferRelease ? 500 : 0) + resScore[s.res] + (s.gb >= sane[0] && s.gb <= sane[1] ? 20 : 0) + Math.min(s.seeds, 100) / 10;
+  return list.map((s) => ({ ...s, ok: playable(s) })).filter((s) => s.ok > 0).sort((a, b) => score(b) - score(a));
+}
+
+// ------------------------------------------------------------------ the bottom sheet
+const fmtSize = (gb) => gb >= 1 ? gb.toFixed(gb >= 10 ? 0 : 1) + ' GB' : Math.round(gb * 1024) + ' MB';
+let onSheetClose = null;
+function openSheet(html) {
+  $('sheetBody').innerHTML = html;
+  $('sheetBg').style.display = 'block';
+  requestAnimationFrame(() => $('sheet').classList.add('open'));
+}
+function closeSheet() {
+  if (onSheetClose) { const f = onSheetClose; onSheetClose = null; f(); }
+  $('sheet').classList.remove('open');
+  $('sheetBg').style.display = 'none';
+  const v = $('sheetBody').querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+}
+$('sheetBg').onclick = closeSheet;
+$('sheetClose').onclick = closeSheet;
+
+function needTorBox() {
+  openSheet(`<h2 style="margin-top:0">Link TorBox first</h2><p class="dim small">Watching and downloads come from your TorBox account.</p><a class="btn primary block" href="#/torbox" id="lk">Link TorBox</a>`);
+  $('lk').onclick = closeSheet;
+}
+
+// ------------------------------------------------------------------ playing in the browser
+async function play(item) {
+  if (!tbKey) return needTorBox();
+  await progress.load();
+  const saved = progress.get(item.id);
+  const startAt = saved && !saved.watched && saved.pos > 30 ? saved.pos : 0;
+  openSheet(`<h2 style="margin-top:0">${esc(item.label)}</h2><div class="spin"></div>`);
+  let list;
+  try { list = playOrder(await fetchStreams(item), !!item.episodeFile, saved && saved.release); }
+  catch (e) {
+    $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2><div class="msg err">Couldn't get sources right now. Check your connection and try again.</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
+    $('again').onclick = () => play(item);
+    return;
+  }
+  if (!list.length) {
+    $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2>
+      <div class="msg err">None of the ready versions of this play in ${caps.apple ? "an iPhone's" : 'this'} browser (they're MKV files or have cinema sound).</div>
+      <p class="dim small">Download it instead and open it in VLC.</p><button class="btn primary block" id="todl">Download</button>`;
+    $('todl').onclick = () => downloads(item);
+    return;
+  }
+  $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2>
+    ${item.epName ? `<div class="dim small" style="margin:-6px 0 10px">${esc(item.epName)}</div>` : ''}
+    <video id="vid" controls playsinline preload="auto"></video>
+    <div class="now small" id="now"></div>
+    <h2 style="font-size:15px;margin:16px 0 2px">Other versions</h2><div class="faint small" style="margin-bottom:8px">No sound or stuck? Pick another one.</div><div id="vers"></div>`;
+  const vid = $('vid');
+  let idx = -1, watchdog = 0, lastSave = 0, failed = new Set();
+  const current = () => list[idx];
+  const save = (leaving) => { const s = current(); if (s && vid.duration) progress.save(item, vid.currentTime, vid.duration, s.release, leaving); };
+  const drawList = () => {
+    $('vers').innerHTML = list.slice(0, 10).map((s, i) => `<button class="ver${i === idx ? ' on' : ''}" data-i="${i}" ${failed.has(i) ? 'disabled' : ''}>
+      <span><b>${s.res ? (s.res === 2160 ? '4K' : s.res + 'p') : '?'}</b> · ${fmtSize(s.gb)}${failed.has(i) ? ' · didn\'t play' : i === idx ? ' · playing' : ''}</span><span class="rel">${esc(s.release)}</span></button>`).join('');
+    $('vers').querySelectorAll('button.ver').forEach((b) => b.onclick = () => start(Number(b.dataset.i), vid.currentTime || startAt));
+  };
+  const next = (why) => {
+    failed.add(idx);
+    const at = vid.currentTime || startAt;
+    const n = list.findIndex((_, i) => i > idx && !failed.has(i));
+    if (n < 0) { $('now').innerHTML = `<span style="color:var(--err)">No version played here. Use Download and VLC instead.</span>`; drawList(); return; }
+    toast(why + ' Trying another version…');
+    start(n, at);
+  };
+  const start = (i, at) => {
+    clearTimeout(watchdog);
+    idx = i;
+    const s = current();
+    $('now').textContent = `${s.res ? (s.res === 2160 ? '4K' : s.res + 'p') : ''} · ${fmtSize(s.gb)} · ${s.release}`;
+    drawList();
+    vid.src = s.url;
+    vid.load();
+    vid.onloadedmetadata = () => {
+      clearTimeout(watchdog);
+      if (at > 0 && at < vid.duration - 10) vid.currentTime = at;
+      vid.play().catch(() => {});
+    };
+    vid.onerror = () => next("That version doesn't play here.");
+    watchdog = setTimeout(() => { if (vid.readyState < 1) next('That version is taking too long.'); }, 20000);
+  };
+  vid.ontimeupdate = () => { if (Date.now() - lastSave > 15000 && !vid.paused) { lastSave = Date.now(); save(false); } };
+  vid.onpause = () => save(false);
+  vid.onended = () => save(false);
+  onSheetClose = () => { clearTimeout(watchdog); save(false); saveNow = null; };
+  saveNow = save;
+  start(0, startAt);
+}
+let saveNow = null;
+// Leaving the page or switching apps: keep the place.
+window.addEventListener('pagehide', () => { if (saveNow) saveNow(true); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveNow) saveNow(true); });
+
+// ------------------------------------------------------------------ downloads
 /** Best and backup for each choice: ready-to-go files first, then the size that suits the choice. */
 function pickTiers(list, episode) {
   const ok = list.filter((s) => s.url && !s.junk && s.gb > 0.05);
@@ -496,9 +783,9 @@ function pickTiers(list, episode) {
   const rank = (score) => (a, b) => (b.cached - a.cached) || (score(b) - score(a));
   const big = episode ? 8 : 30;                          // past this, a 4K file is a remux: too much to download
   const tiers = [
-    { q: '4K', note: 'Best picture', items: ok.filter((s) => s.res === 2160).sort(rank((s) => (s.gb <= big ? 1000 : 0) + s.gb + Math.min(s.seeds, 50) / 50)) },
-    { q: '1080p', note: 'Great picture, sensible size', items: ok.filter((s) => s.res === 1080).sort(rank((s) => (s.gb >= sane[0] && s.gb <= sane[1] ? 100 : 0) + Math.min(s.seeds, 100) / 10 + Math.min(s.gb, sane[1]) / 4)) },
-    { q: 'Smaller', note: 'Quick download', items: ok.filter((s) => s.res && s.res <= 720 && s.gb <= small * 1.6).sort(rank((s) => (s.gb <= small ? 100 : 0) + s.res / 100 + Math.min(s.seeds, 50) / 25)) },
+    { q: '4K', items: ok.filter((s) => s.res === 2160).sort(rank((s) => (s.gb <= big ? 1000 : 0) + s.gb + Math.min(s.seeds, 50) / 50)) },
+    { q: '1080p', items: ok.filter((s) => s.res === 1080).sort(rank((s) => (s.gb >= sane[0] && s.gb <= sane[1] ? 100 : 0) + Math.min(s.seeds, 100) / 10 + Math.min(s.gb, sane[1]) / 4)) },
+    { q: 'Smaller', items: ok.filter((s) => s.res && s.res <= 720 && s.gb <= small * 1.6).sort(rank((s) => (s.gb <= small ? 100 : 0) + s.res / 100 + Math.min(s.seeds, 50) / 25)) },
   ];
   // No small file at 720p or below: the smallest 1080p instead.
   if (!tiers[2].items.length) tiers[2].items = ok.filter((s) => s.res === 1080 && s.gb <= small * 2.5).sort(rank((s) => -s.gb));
@@ -510,39 +797,17 @@ function pickTiers(list, episode) {
   return tiers;
 }
 
-const fmtSize = (gb) => gb >= 1 ? gb.toFixed(gb >= 10 ? 0 : 1) + ' GB' : Math.round(gb * 1024) + ' MB';
-
-function openSheet(html) {
-  $('sheetBody').innerHTML = html;
-  $('sheetBg').style.display = 'block';
-  requestAnimationFrame(() => $('sheet').classList.add('open'));
-}
-function closeSheet() {
-  $('sheet').classList.remove('open');
-  $('sheetBg').style.display = 'none';
-  const v = $('sheetBody').querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
-}
-$('sheetBg').onclick = closeSheet;
-$('sheetClose').onclick = closeSheet;
-
-async function downloads(item, play = false) {
-  if (!tbKey) {
-    openSheet(`<h2 style="margin-top:0">Link TorBox first</h2><p class="dim small">Downloads come from your TorBox account.</p><a class="btn primary block" href="#/torbox" id="lk">Link TorBox</a>`);
-    $('lk').onclick = closeSheet;
-    return;
-  }
-  openSheet(`<h2 style="margin-top:0">${play ? 'Play' : 'Download'} · ${esc(item.label)}</h2><div class="spin"></div>`);
+async function downloads(item) {
+  if (!tbKey) return needTorBox();
+  openSheet(`<h2 style="margin-top:0">Download · ${esc(item.label)}</h2><div class="spin"></div>`);
   let streams = [];
-  try {
-    const url = `${TORRENTIO}/torbox=${encodeURIComponent(tbKey)}/stream/${item.type}/${encodeURIComponent(item.id)}.json`;
-    const d = await fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
-    streams = (d.streams || []).map(parseStream);
-  } catch (e) {
+  try { streams = await fetchStreams(item); }
+  catch (e) {
     $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2><div class="msg err">Couldn't get sources right now. Check your connection and try again.</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
-    $('again').onclick = () => downloads(item, play);
+    $('again').onclick = () => downloads(item);
     return;
   }
-  const tiers = pickTiers(streams, !!item.episode);
+  const tiers = pickTiers(streams, !!item.episodeFile);
   const badge = (s) => s.cached ? '<span class="badge ready">Ready</span>' : '<span class="badge wait">Not ready</span>';
   const card = (t, i) => {
     if (!t.best) return `<div class="empty"><b>${t.q}</b> · none found</div>`;
@@ -551,24 +816,18 @@ async function downloads(item, play = false) {
       <div class="head"><div class="q">${t.q}${badge(b)}</div><div class="size">${fmtSize(b.gb)}</div></div>
       <div class="rel">${esc(b.release)}</div>
       <div class="btns">
-        <button class="btn primary" data-t="${i}" data-w="best">${play ? 'Play' : 'Download'}</button>
+        <button class="btn primary" data-t="${i}" data-w="best">Download</button>
         ${k ? `<button class="btn" data-t="${i}" data-w="backup">Backup · ${fmtSize(k.gb)}${k.cached ? '' : ' ⏳'}</button>` : '<button class="btn" disabled>No backup</button>'}
       </div>
     </div>`;
   };
-  $('sheetBody').innerHTML = `<h2 style="margin-top:0">${play ? 'Play' : 'Download'} · ${esc(item.label)}</h2>
+  $('sheetBody').innerHTML = `<h2 style="margin-top:0">Download · ${esc(item.label)}</h2>
     ${tiers.map(card).join('')}
-    <div id="player"></div>
-    <p class="faint small">${play ? "Some files (MKV with cinema sound) won't play in a phone browser; download those and open them in VLC instead." : 'Ready files download straight away. A file that isn\'t ready has to be fetched by TorBox first: tap it once, then come back in a few minutes. On a phone, open MKV files with VLC.'}</p>`;
+    <p class="faint small">Ready files download straight away. A file that isn't ready has to be fetched by TorBox first: tap it once, then come back in a few minutes. On ${caps.apple ? 'an iPhone' : 'a phone'}, open MKV files with VLC.</p>`;
   $('sheetBody').querySelectorAll('button[data-t]').forEach((btn) => btn.onclick = () => {
     const t = tiers[Number(btn.dataset.t)];
     const s = btn.dataset.w === 'best' ? t.best : t.backup;
     if (!s) return;
-    if (play) {
-      $('player').innerHTML = `<video controls autoplay playsinline src="${esc(s.url)}"></video>`;
-      $('player').querySelector('video').onerror = () => toast("This file won't play here. Try Download, or another choice.");
-      return;
-    }
     if (!s.cached) {
       // Asking for it makes TorBox start fetching; until then the link only gives a placeholder clip.
       fetch(s.url, { mode: 'no-cors', redirect: 'manual' }).catch(() => {});
