@@ -987,6 +987,10 @@ async function itemView(aid, type, id) {
   if (hasMeta) { try { const d = await getJson(`${a.base}/meta/${type}/${encodeURIComponent(id)}.json`); if (d && d.meta) m = { ...m, ...d.meta }; } catch (e) {} }
   if (!m) { view.innerHTML = '<p class="dim" style="margin-top:30vh;text-align:center">Couldn\'t load this title.</p>'; return; }
   m = { ...m, id, type, aid, background: m.background || m.poster };
+  // Some add-ons put the links in the details themselves.
+  const vids = m.videos || [];
+  for (const v of vids) if (v.streams && v.streams.length) inlineStreams.set(type !== 'series' && vids.length === 1 ? id : v.id, v.streams.map((x) => [x, a.name]));
+  if (m.streams && m.streams.length) inlineStreams.set(id, m.streams.map((x) => [x, a.name]));
   return drawTitle(m, type, id);
 }
 
@@ -1111,7 +1115,8 @@ function parseStream(s, source = '') {
   const video = /x\.?265|h\.?265|hevc/.test(low) ? 'hevc' : /\bav1\b/.test(low) ? 'av1' : /x\.?264|h\.?264|\bavc\b/.test(low) ? 'h264' : null;
   const audio = /truehd/.test(low) ? 'truehd' : /\bdts/.test(low) ? 'dts' : /ddp|dd\+|e-?ac-?3/.test(low) ? 'eac3'
     : /\bdd[ .]?[25]|\bac-?3\b|\bdd\b|dolby ?digital/.test(low) ? 'ac3' : /\baac/.test(low) ? 'aac' : /\bopus\b/.test(low) ? 'opus' : /\bflac\b/.test(low) ? 'flac' : /\bmp3\b/.test(low) ? 'mp3' : null;
-  return { url: s.url, cached: ready !== false, readyKnown: ready !== null, res, gb, seeds, release, junk, hash: s.infoHash ? s.infoHash + ':' + (s.fileIdx ?? '') : s.url,
+  const torrent = !s.url && s.infoHash ? { hash: s.infoHash.toLowerCase(), fileIdx: s.fileIdx ?? null } : null;
+  return { url: s.url || null, torrent, cached: ready !== false, readyKnown: ready !== null, res, gb, seeds, release, junk, hash: s.infoHash ? s.infoHash + ':' + (s.fileIdx ?? '') : s.url,
     ext, video, audio, remux: /remux|bdmv|full.?disc/.test(low), tenbit: /10.?bit|hi10/.test(low), source };
 }
 
@@ -1135,7 +1140,7 @@ const caps = (() => {
 
 /** 2: should play; 1: might (the name doesn't say enough); 0: won't play in this browser. */
 function playable(s) {
-  if (!s.url || !s.cached || s.junk || s.remux) return 0;
+  if (!(s.url || s.torrent) || !s.cached || s.junk || s.remux) return 0;
   let sure = 2;
   const e = s.ext;
   if (['avi', 'wmv', 'ts', 'm2ts', 'iso'].includes(e)) return 0;
@@ -1153,18 +1158,101 @@ function playable(s) {
   return sure;
 }
 
-/** Sources from your own add-ons; Torrentio with your TorBox key when you haven't added any. */
+/** Whether an add-on's manifest says it gives links for this kind of title and id. */
+function servesStreams(m, type, id) {
+  const r = (m.resources || []).find((x) => (typeof x === 'string' ? x : x.name) === 'stream');
+  if (!r) return false;
+  const types = (typeof r === 'object' && r.types) || m.types || [];
+  const prefixes = (typeof r === 'object' && r.idPrefixes) || m.idPrefixes || null;
+  if (types.length && !types.includes(type)) return false;
+  if (prefixes && prefixes.length && !prefixes.some((p) => id.startsWith(p))) return false;
+  return true;
+}
+// Links some add-ons put straight into a title's details (instead of answering stream requests).
+const inlineStreams = new Map();
+
+/** Sources for [item]: from your add-ons that handle it, else Torrentio with your TorBox key (films and series). */
 async function fetchStreams(item) {
-  const givers = userAddons.filter((a) => a.hasStreams !== false);
-  const list = givers.length ? givers : (tbKey ? [{ name: 'Torrentio', base: `${TORRENTIO}/torbox=${encodeURIComponent(tbKey)}` }] : []);
-  const results = await Promise.allSettled(list.map((a) =>
+  const givers = [];
+  for (const a of userAddons.filter((x) => x.hasStreams !== false)) {
+    const m = await manifestOf(a);
+    if (!m || servesStreams(m, item.type, item.id)) givers.push(a);
+  }
+  if (!givers.length && tbKey && /^tt\d/.test(item.id)) givers.push({ name: 'Torrentio', base: `${TORRENTIO}/torbox=${encodeURIComponent(tbKey)}` });
+  const inline = inlineStreams.get(item.id) || [];
+  if (!givers.length && !inline.length) {
+    const e = new Error(item.aid ? "This add-on only lists titles; none of your add-ons give links for them. Add one that does (Settings → Sources)." : 'Add a source first: your TorBox key or a Stremio add-on (Settings → Sources).');
+    e.friendly = true; throw e;
+  }
+  const results = await Promise.allSettled(givers.map((a) =>
     fetch(`${a.base}/stream/${item.type}/${encodeURIComponent(item.id)}.json`)
       .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then((d) => (d.streams || []).map((x) => parseStream(x, a.name)))));
   const ok = results.filter((r) => r.status === 'fulfilled');
-  if (!ok.length) throw new Error('no sources');
+  if (!ok.length && !inline.length) throw new Error('no sources');
   const seen = new Set();
-  return ok.flatMap((r) => r.value).filter((x) => x.url && !seen.has(x.url) && seen.add(x.url));
+  const all = [...inline.map(([x, n]) => parseStream(x, n)), ...ok.flatMap((r) => r.value)]
+    .filter((x) => { const k = x.url || x.hash; return (x.url || x.torrent) && !seen.has(k) && seen.add(k); });
+  await markTorrentsReady(all);
+  return all;
+}
+
+// ------------------------------------------------------------------ torrent links, through TorBox
+// Some add-ons only give a torrent (no link). TorBox can turn one it already has into a link: we ask
+// which are ready, and when you pick one, add it (only if cached) and get its file's link.
+const TB = 'https://api.torbox.app/v1/api';
+async function tb(path, opts = {}) {
+  const r = await fetch(TB + path, { ...opts, headers: { Authorization: 'Bearer ' + tbKey, ...(opts.headers || {}) } });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 || r.status === 403) throw Object.assign(new Error("TorBox didn't accept your key. Add it again in Settings."), { friendly: true });
+  if (!r.ok || d.success === false) throw Object.assign(new Error(d.detail || 'TorBox refused that.'), { status: r.status, body: d });
+  return d.data;
+}
+async function markTorrentsReady(list) {
+  const t = list.filter((x) => x.torrent && !x.readyKnown);
+  if (!t.length || !tbKey) return;
+  const hashes = [...new Set(t.map((x) => x.torrent.hash))].slice(0, 100);
+  try {
+    const data = await tb(`/torrents/checkcached?hash=${hashes.join(',')}&format=list&list_files=false`);
+    const have = new Set((Array.isArray(data) ? data : Object.values(data || {})).map((x) => (x.hash || '').toLowerCase()));
+    for (const x of t) { x.cached = have.has(x.torrent.hash); x.readyKnown = true; }
+  } catch (e) { /* can't ask: leave them unknown */ }
+}
+const isVideo = (n) => /\.(mkv|mp4|m4v|mov|avi|webm|ts|m2ts|wmv)$/i.test(n || '');
+/** A playable link for [s]: its own, or for a torrent, TorBox's link to the right file. */
+async function urlOf(s, item) {
+  if (s.url) return s.url;
+  if (!s.torrent) throw new Error('No link');
+  if (!tbKey) throw Object.assign(new Error('These are torrents: add your TorBox key in Settings to play them.'), { friendly: true });
+  const form = new FormData();
+  form.append('magnet', 'magnet:?xt=urn:btih:' + s.torrent.hash);
+  form.append('add_only_if_cached', 'true');
+  form.append('allow_zip', 'false');
+  let created;
+  try { created = await tb('/torrents/createtorrent', { method: 'POST', body: form }); }
+  catch (e) { if (e.friendly) throw e; throw Object.assign(new Error("TorBox doesn't have this one ready. Pick another."), { friendly: true }); }
+  const id = created && created.torrent_id;
+  if (!id) throw Object.assign(new Error("TorBox doesn't have this one ready. Pick another."), { friendly: true });
+  let files = [];
+  for (let i = 0; i < 8; i++) {
+    const d = await tb(`/torrents/mylist?id=${id}&bypass_cache=true`).catch(() => null);
+    files = (d && d.files) || [];
+    if (d && (d.download_finished || d.cached) && files.length) break;
+    await new Promise((r) => setTimeout(r, 700));
+  }
+  const vids = files.filter((f) => isVideo(f.name || f.short_name));
+  if (!vids.length) throw Object.assign(new Error('TorBox found no video in this one.'), { friendly: true });
+  let f = null;
+  if (item && item.season != null) {
+    const re = new RegExp(`s0*${item.season}[ ._-]*e0*${item.episode}(?!\\d)|\\b${item.season}x0*${item.episode}\\b`, 'i');
+    f = vids.find((x) => re.test(x.name || x.short_name));
+  }
+  if (!f && s.torrent.fileIdx != null && files[s.torrent.fileIdx] && isVideo(files[s.torrent.fileIdx].name)) f = files[s.torrent.fileIdx];
+  if (!f) f = vids.sort((a, b) => (b.size || 0) - (a.size || 0))[0];
+  // TorBox sends this link on to the file itself, so it works in the player, Lenna and downloads.
+  s.url = `${TB}/torrents/requestdl?token=${encodeURIComponent(tbKey)}&torrent_id=${id}&file_id=${f.id}&redirect=true`;
+  if (!s.gb && f.size) s.gb = f.size / 1073741824;
+  return s.url;
 }
 
 /** Best first for watching on a phone: sure-to-play, then 1080p at a streamable size, then the rest. */
@@ -1211,7 +1299,7 @@ async function play(item) {
   let list;
   try { list = playOrder(await fetchStreams(item), !!item.episodeFile, saved && saved.release); }
   catch (e) {
-    $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2><div class="msg err">Couldn't get sources right now. Check your connection and try again.</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
+    $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2><div class="msg err">${esc(e && e.friendly ? e.message : "Couldn't get sources right now. Check your connection (and VPN) and try again.")}</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
     $('again').onclick = () => play(item);
     return;
   }
@@ -1244,12 +1332,14 @@ async function play(item) {
     toast(why + ' Trying another version…');
     start(n, at);
   };
-  const start = (i, at) => {
+  const start = async (i, at) => {
     clearTimeout(watchdog);
     idx = i;
     const s = current();
     $('now').textContent = `${s.res ? (s.res === 2160 ? '4K' : s.res + 'p') : ''} · ${fmtSize(s.gb)} · ${s.release}`;
     drawList();
+    try { await urlOf(s, item); } catch (e) { next(e.friendly ? e.message : "That version couldn't be opened."); return; }
+    if (idx !== i) return;
     vid.src = s.url;
     vid.load();
     vid.onloadedmetadata = () => {
@@ -1331,7 +1421,7 @@ async function playExternal(item) {
   let streams = [];
   try { streams = await fetchStreams(item); }
   catch (e) {
-    $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2><div class="msg err">Couldn't get sources right now. Check your connection and try again.</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
+    $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2><div class="msg err">${esc(e && e.friendly ? e.message : "Couldn't get sources right now. Check your connection (and VPN) and try again.")}</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
     $('again').onclick = () => playExternal(item);
     return;
   }
@@ -1364,6 +1454,10 @@ async function playExternal(item) {
 }
 
 async function launchLenna(item, s, startAt) {
+  if (!s.url) {
+    toast('Getting the link from TorBox…');
+    try { await urlOf(s, item); } catch (e) { toast(e.friendly ? e.message : "Couldn't open that version. Try another."); return; }
+  }
   const sid = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('');
   const m = await meta(item.type, item.metaId);
   const sess = { profileId: profile.id, item: { ...item }, release: s.release, startPos: Math.floor(startAt || 0), launchedAt: Date.now(), knownDur: runtimeSecs(m && m.runtime) };
@@ -1518,7 +1612,7 @@ function manualProgress(sid, sess) {
 // ------------------------------------------------------------------ downloads
 /** Best and backup for each choice: ready-to-go files first, then the size that suits the choice. */
 function pickTiers(list, episode) {
-  const ok = list.filter((s) => s.url && !s.junk && s.gb > 0.05);
+  const ok = list.filter((s) => (s.url || s.torrent) && !s.junk && (s.gb > 0.05 || !s.gb));
   const sane = episode ? [0.4, 5] : [1.5, 16];       // a good 1080p file
   const small = episode ? 0.75 : 1.6;                   // "quick download" ceiling in GB
   const rank = (score) => (a, b) => (b.cached - a.cached) || (score(b) - score(a));
@@ -1544,7 +1638,7 @@ async function downloads(item) {
   let streams = [];
   try { streams = await fetchStreams(item); }
   catch (e) {
-    $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2><div class="msg err">Couldn't get sources right now. Check your connection and try again.</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
+    $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2><div class="msg err">${esc(e && e.friendly ? e.message : "Couldn't get sources right now. Check your connection (and VPN) and try again.")}</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
     $('again').onclick = () => downloads(item);
     return;
   }
@@ -1565,10 +1659,18 @@ async function downloads(item) {
   $('sheetBody').innerHTML = `<h2 style="margin-top:0">Download · ${esc(item.label)}</h2>
     ${tiers.map(card).join('')}
     <p class="faint small">Ready files download straight away. A file that isn't ready has to be fetched by TorBox first: tap it once, then come back in a few minutes. On ${caps.apple ? 'an iPhone' : 'a phone'}, open MKV files with VLC.</p>`;
-  $('sheetBody').querySelectorAll('button[data-t]').forEach((btn) => btn.onclick = () => {
+  $('sheetBody').querySelectorAll('button[data-t]').forEach((btn) => btn.onclick = async () => {
     const t = tiers[Number(btn.dataset.t)];
     const s = btn.dataset.w === 'best' ? t.best : t.backup;
     if (!s) return;
+    if (!s.url && s.torrent) {
+      // Open the tab now (while it's still your tap), then send it to the file once TorBox answers.
+      const w = window.open('', '_blank');
+      toast('Getting the link from TorBox…');
+      try { await urlOf(s, item); if (w) w.location.href = s.url; else location.href = s.url; toast('Download starting…'); }
+      catch (e) { if (w) w.close(); toast(e.friendly ? e.message : "Couldn't open that version. Try another."); }
+      return;
+    }
     if (!s.cached) {
       // Asking for it makes TorBox start fetching; until then the link only gives a placeholder clip.
       fetch(s.url, { mode: 'no-cors', redirect: 'manual' }).catch(() => {});
@@ -1609,7 +1711,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 9;
+const VERSION = 10;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
