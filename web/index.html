@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0A0A14">
+<meta name="referrer" content="no-referrer">
+<title>Axon</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #0A0A14; --panel: #15152A; --panel2: #1D1D36; --line: rgba(255,255,255,.09);
+    --text: #F1F2F6; --dim: #A3A7B4; --faint: #6B7080;
+    --a: #4D7CFF; --b: #FF5FA2; --ok: #6EE7B7; --err: #FF8A9A; --warn: #FFC94A;
+    --r: 14px; --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 100vh; overflow-x: hidden; }
+  button, input { font: inherit; color: inherit; }
+  a { color: inherit; }
+  .glow { position: fixed; inset: -20% -20% auto; height: 70vh; pointer-events: none; z-index: 0;
+    background: radial-gradient(40% 50% at 20% 30%, rgba(77,124,255,.18), transparent 70%), radial-gradient(35% 45% at 85% 20%, rgba(255,95,162,.12), transparent 70%); }
+  main { position: relative; z-index: 1; max-width: 1100px; margin: 0 auto; padding: 0 16px calc(32px + var(--safe-b)); }
+
+  header.top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+    background: linear-gradient(var(--bg) 60%, rgba(10,10,20,0)); max-width: 1100px; margin: 0 auto; }
+  .logo { font-weight: 800; font-size: 22px; letter-spacing: .5px; background: linear-gradient(90deg, var(--a), var(--b)); -webkit-background-clip: text; background-clip: text; color: transparent; text-decoration: none; }
+  .search { flex: 1; position: relative; }
+  .search input { width: 100%; padding: 10px 14px 10px 36px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); outline: none; }
+  .search input:focus { border-color: var(--a); }
+  .search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); opacity: .6; }
+  .iconbtn { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); display: grid; place-items: center; cursor: pointer; flex: none; }
+
+  h1 { font-size: 26px; margin: 8px 0 6px; line-height: 1.15; }
+  h2 { font-size: 17px; margin: 22px 0 10px; }
+  .dim { color: var(--dim); } .faint { color: var(--faint); } .small { font-size: 13px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 18px; }
+  .field { margin: 0 0 14px; }
+  .field label { display: block; font-size: 13px; color: var(--dim); margin-bottom: 6px; }
+  .field input { width: 100%; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); outline: none; }
+  .field input:focus { border-color: var(--a); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 18px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); font-weight: 600; cursor: pointer; text-decoration: none; }
+  .btn.primary { border: 0; background: linear-gradient(90deg, var(--a), var(--b)); color: #fff; }
+  .btn.block { width: 100%; }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .msg { margin-top: 12px; padding: 11px 13px; border-radius: 12px; font-size: 14px; display: none; }
+  .msg.err { display: block; background: rgba(255,79,106,.12); color: var(--err); }
+  .msg.ok { display: block; background: rgba(110,231,183,.1); color: var(--ok); }
+  .msg.work { display: block; background: var(--panel2); color: var(--dim); }
+  .tabs { display: flex; gap: 6px; background: var(--panel2); padding: 4px; border-radius: 12px; margin-bottom: 16px; }
+  .tabs button { flex: 1; padding: 9px; border: 0; border-radius: 9px; background: none; color: var(--dim); font-weight: 600; cursor: pointer; }
+  .tabs button[aria-pressed="true"] { background: var(--panel); color: var(--text); }
+  .center { max-width: 420px; margin: 8vh auto 0; }
+
+  .row { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 6px; margin: 0 -16px; padding-left: 16px; padding-right: 16px; scrollbar-width: none; }
+  .row::-webkit-scrollbar { display: none; }
+  .poster { flex: none; width: 112px; scroll-snap-align: start; text-decoration: none; }
+  .poster .img { width: 100%; aspect-ratio: 2/3; border-radius: 10px; background: var(--panel) center/cover no-repeat; border: 1px solid var(--line); }
+  .poster .t { font-size: 12.5px; margin-top: 6px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; }
+  .grid .poster { width: auto; }
+  @media (min-width: 700px) { .poster { width: 150px; } .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } }
+
+  .hero { position: relative; margin: 0 -16px; min-height: 230px; background: var(--panel) center 20%/cover no-repeat; }
+  .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(10,10,20,.15), var(--bg) 96%); }
+  .detail { position: relative; margin-top: -120px; display: flex; gap: 14px; align-items: flex-end; }
+  .detail .p { width: 104px; flex: none; aspect-ratio: 2/3; border-radius: 10px; background: var(--panel) center/cover; border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px 10px; color: var(--dim); font-size: 13px; }
+  .actions { display: flex; gap: 10px; margin: 16px 0 6px; }
+  .actions .btn { flex: 1; }
+  .desc { color: var(--dim); font-size: 14px; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px 4px; }
+  .chips button { flex: none; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; color: var(--dim); }
+  .chips button[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .ep { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); align-items: center; }
+  .ep .thumb { width: 112px; flex: none; aspect-ratio: 16/9; border-radius: 8px; background: var(--panel) center/cover; }
+  .ep .info { flex: 1; min-width: 0; }
+  .ep .name { font-weight: 600; font-size: 14px; }
+  .ep .when { font-size: 12px; color: var(--faint); }
+  .ep .iconbtn { width: 44px; height: 44px; }
+
+  .sheet-bg { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.55); display: none; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; max-height: 88vh; overflow-y: auto; background: var(--panel); border-radius: 20px 20px 0 0; padding: 10px 16px calc(20px + var(--safe-b)); transform: translateY(100%); transition: transform .22s ease; max-width: 640px; margin: 0 auto; }
+  .sheet.open { transform: none; }
+  .sheet .close { position: absolute; right: 12px; top: 12px; width: 34px; height: 34px; }
+  .sheet h2 { padding-right: 44px; }
+  .sheet .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 12px; }
+  .tier { border: 1px solid var(--line); border-radius: var(--r); padding: 14px; margin-bottom: 10px; background: var(--panel2); }
+  .tier .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .tier .q { font-weight: 800; font-size: 17px; }
+  .tier .size { color: var(--dim); font-size: 14px; }
+  .tier .rel { font-size: 12px; color: var(--faint); margin: 4px 0 10px; word-break: break-all; }
+  .tier .btns { display: flex; gap: 8px; }
+  .tier .btns .btn { flex: 1; padding: 11px 10px; font-size: 14px; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; margin-left: 6px; vertical-align: 2px; }
+  .badge.ready { background: rgba(110,231,183,.14); color: var(--ok); }
+  .badge.wait { background: rgba(255,201,74,.14); color: var(--warn); }
+  .empty { padding: 14px; color: var(--faint); border: 1px dashed var(--line); border-radius: var(--r); margin-bottom: 10px; font-size: 14px; }
+  video { width: 100%; border-radius: 12px; background: #000; max-height: 60vh; }
+  .spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--a); animation: s 0.8s linear infinite; margin: 30px auto; }
+  @keyframes s { to { transform: rotate(360deg); } }
+  .toast { position: fixed; left: 50%; bottom: calc(24px + var(--safe-b)); transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 14px; font-weight: 600; z-index: 40; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; text-align: center; }
+  .toast.show { opacity: 1; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<header class="top" id="top" hidden>
+  <a class="logo" href="#/">Axon</a>
+  <div class="search">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="Films and series" autocomplete="off" enterkeyhint="search">
+  </div>
+  <a class="iconbtn" href="#/settings" aria-label="Settings">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+  </a>
+</header>
+<main id="view"></main>
+<div class="sheet-bg" id="sheetBg"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><button class="iconbtn close" id="sheetClose" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div id="sheetBody"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+// The project's public address and publishable key: safe to be here (every account only reaches its
+// own rows, enforced by the database). Never the secret key.
+const SUPABASE_URL = 'https://zgjunbsqwiuxtwqxsuns.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_1Bm5koJzPN5QtKRipoDMyA_fC5JjhvX';
+const CINEMETA = 'https://v3-cinemeta.strem.io';
+const TORRENTIO = 'https://torrentio.strem.fun';
+
+
+// ------------------------------------------------------------------ account (Supabase, plain HTTPS)
+// The sign-in session lives in this browser's storage, like any website's login; tokens are never
+// shown or logged. Signing out clears it.
+const SESSION_KEY = 'axon.session';
+function keepSession(d) {
+  session = { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600), user: { id: d.user.id, email: d.user.email } };
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (e) {}
+  return session;
+}
+function dropSession() { session = null; try { localStorage.removeItem(SESSION_KEY); } catch (e) {} }
+async function authCall(path, body, token) {
+  const headers = { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const r = await fetch(`${SUPABASE_URL}/auth/v1/${path}`, { method: 'POST', headers, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(d.msg || d.error_description || d.message || d.error || 'Error ' + r.status); e.status = r.status; e.code = d.error_code || d.code; throw e; }
+  return d;
+}
+const auth = {
+  signUp: (email, password, invite) => authCall('signup', { email, password, data: { invite } }),
+  signIn: (email, password) => authCall('token?grant_type=password', { email, password }),
+  refresh: (refresh_token) => authCall('token?grant_type=refresh_token', { refresh_token }),
+  signOut: (token) => authCall('logout', {}, token),
+};
+/** A current access token, renewing it when it's about to run out. */
+async function token() {
+  if (!session) throw new Error('signed out');
+  if (session.expires_at - 60 < Date.now() / 1000) {
+    try { keepSession(await auth.refresh(session.refresh_token)); }
+    catch (e) { if (e.status && e.status < 500) { dropSession(); authView('in'); } throw e; }
+  }
+  return session.access_token;
+}
+async function rest(method, path, body, prefer) {
+  const headers = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + await token() };
+  if (body) headers['Content-Type'] = 'application/json';
+  if (prefer) headers.Prefer = prefer;
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.message || 'Error ' + r.status); }
+  return r.status === 204 || r.status === 201 ? null : r.json();
+}
+const $ = (id) => document.getElementById(id);
+const view = $('view');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let session = null;
+let tbKey = null;          // TorBox key, only ever in memory (the account holds it encrypted)
+let password = null;       // only between signing in/up and finishing setup, then forgotten
+
+function toast(text) {
+  const t = $('toast'); t.textContent = text; t.classList.add('show');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function msg(el, kind, text) { el.className = 'msg ' + kind; el.textContent = text; }
+
+// ------------------------------------------------------------------ the key vault
+// The TorBox key is encrypted with a key made from your account password (PBKDF2-SHA256, 120 000
+// rounds, AES-256-GCM) before it's saved, so the database only holds scrambled bytes. This browser
+// keeps that password-made key in IndexedDB as a non-exportable key: it can decrypt, but can't be read out.
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+async function deriveKey(pass, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 120000 }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('axon', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function idbGet(k) { try { const db = await idb(); return await new Promise((res) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch (e) { return undefined; } }
+async function idbSet(k, v) { try { const db = await idb(); await new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; }); } catch (e) {} }
+async function idbClear() { try { const db = await idb(); await new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = res; t.onerror = res; }); } catch (e) {} }
+
+async function vaultRow() {
+  const rows = await rest('GET', 'sync_items?kind=eq.secret&key=eq.torbox&select=data,deleted');
+  const row = rows && rows[0];
+  return row && !row.deleted && row.data && row.data.ct ? row.data : null;
+}
+/** Unlocks with the key this browser keeps, or with [pass] (making and keeping that key). */
+async function unlock(pass) {
+  const row = await vaultRow();
+  let stored = await idbGet('vault:' + session.user.id);
+  if (pass) {
+    const salt = row ? unb64(row.salt) : crypto.getRandomValues(new Uint8Array(16));
+    stored = { key: await deriveKey(pass, salt), salt: b64(salt) };
+    await idbSet('vault:' + session.user.id, stored);
+  }
+  if (!row) return stored ? 'empty' : 'locked';
+  if (!stored || stored.salt !== row.salt) return 'locked';
+  try {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(row.iv) }, stored.key, unb64(row.ct));
+    tbKey = new TextDecoder().decode(plain);
+    return 'open';
+  } catch (e) { return 'locked'; }
+}
+async function saveTorBox(key) {
+  const stored = await idbGet('vault:' + session.user.id);
+  if (!stored) throw new Error('locked');
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, stored.key, new TextEncoder().encode(key));
+  await rest('POST', 'sync_items?on_conflict=user_id,kind,key',
+    { user_id: session.user.id, kind: 'secret', key: 'torbox', device: 'web', deleted: false, data: { v: 1, salt: stored.salt, iv: b64(iv), ct: b64(ct) } },
+    'resolution=merge-duplicates,return=minimal');
+  tbKey = key;
+}
+
+/** Asks TorBox whether the key works. null: couldn't ask (offline, or the browser was blocked). */
+async function checkTorBox(key) {
+  try {
+    const r = await fetch('https://api.torbox.app/v1/api/user/me', { headers: { Authorization: 'Bearer ' + key } });
+    if (r.status === 401 || r.status === 403) return false;
+    const d = await r.json();
+    return !!d.success;
+  } catch (e) { return null; }
+}
+
+// ------------------------------------------------------------------ screens: account
+function authView(mode = 'in') {
+  $('top').hidden = true;
+  view.innerHTML = `
+  <div class="center">
+    <div class="logo" style="font-size:34px;text-align:center;margin-bottom:6px">Axon</div>
+    <p class="dim" style="text-align:center;margin:0 0 22px">Films and series, ready to watch or download.</p>
+    <div class="card">
+      <div class="tabs"><button data-m="in" aria-pressed="${mode === 'in'}">Sign in</button><button data-m="up" aria-pressed="${mode === 'up'}">Create account</button></div>
+      <form id="authForm" autocomplete="on">
+        <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="email" required></div>
+        <div class="field"><label for="pass">Password${mode === 'up' ? ' (at least 8 characters)' : ''}</label><input id="pass" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}" required minlength="${mode === 'up' ? 8 : 1}"></div>
+        ${mode === 'up' ? `<div class="field"><label for="invite">Invite code</label><input id="invite" autocapitalize="characters" autocomplete="off" required></div>` : ''}
+        <button class="btn primary block" id="go">${mode === 'up' ? 'Create account' : 'Sign in'}</button>
+        <div class="msg" id="authMsg"></div>
+      </form>
+    </div>
+    ${mode === 'up' ? '<p class="faint small" style="text-align:center;margin-top:14px">Your password also locks your TorBox key, so keep it safe: if you lose it, you\'ll just need to add the key again.</p>' : ''}
+  </div>`;
+  view.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => authView(b.dataset.m));
+  $('authForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const email = $('email').value.trim(), pass = $('pass').value, m = $('authMsg');
+    $('go').disabled = true;
+    msg(m, 'work', mode === 'up' ? 'Creating your account…' : 'Signing in…');
+    try {
+      if (mode === 'up') {
+        const invite = $('invite').value.trim().toUpperCase();
+        let d;
+        try { d = await auth.signUp(email, pass, invite); }
+        catch (error) {
+          if (/database error|invite/i.test(error.message)) throw new Error("That invite code isn't right. Check it and try again.");
+          if (/registered|exists/i.test(error.message) || error.code === 'user_already_exists') throw new Error('There is already an account with that email. Sign in instead.');
+          if (/weak|password/i.test(error.message)) throw new Error('Pick a longer password (at least 8 characters).');
+          throw error;
+        }
+        if (!d.access_token) throw new Error('Account made, but email confirmation is still switched on in Supabase. Turn off "Confirm email", then sign in.');
+        keepSession(d);
+      } else {
+        try { keepSession(await auth.signIn(email, pass)); }
+        catch (error) { throw new Error(/invalid/i.test(error.message) ? "That email and password don't match." : error.message); }
+      }
+      password = pass;
+      const state = await unlock(pass);
+      password = null;
+      if (state === 'open') { toast('Signed in'); go('#/'); } else setupView();
+    } catch (err) {
+      msg(m, 'err', err.message || "That didn't work. Try again.");
+    } finally {
+      const g = $('go'); if (g) g.disabled = false;
+    }
+  };
+}
+
+function unlockView() {
+  $('top').hidden = true;
+  view.innerHTML = `
+  <div class="center"><div class="card">
+    <h1 style="font-size:22px">Unlock</h1>
+    <p class="dim small">Enter your password once on this device to unlock your TorBox key.</p>
+    <form id="uf">
+      <div class="field"><label for="pass">Password</label><input id="pass" type="password" autocomplete="current-password" required></div>
+      <button class="btn primary block" id="go">Unlock</button>
+      <div class="msg" id="um"></div>
+    </form>
+    <button class="btn block" style="margin-top:10px" id="out">Sign out</button>
+  </div></div>`;
+  $('out').onclick = signOut;
+  $('uf').onsubmit = async (e) => {
+    e.preventDefault();
+    $('go').disabled = true;
+    msg($('um'), 'work', 'Unlocking…');
+    try {
+      try { keepSession(await auth.signIn(session.user.email, $('pass').value)); }
+      catch (error) { throw new Error("That password isn't right."); }
+      const state = await unlock($('pass').value);
+      if (state === 'open') go('#/');
+      else if (state === 'empty') setupView();
+      else throw new Error("That password doesn't open the saved key. Add your TorBox key again in Settings.");
+    } catch (err) { msg($('um'), 'err', err.message); }
+    finally { const g = $('go'); if (g) g.disabled = false; }
+  };
+}
+
+function setupView(fromSettings = false) {
+  $('top').hidden = !fromSettings;
+  view.innerHTML = `
+  <div class="center" style="margin-top:${fromSettings ? '3vh' : '8vh'}"><div class="card">
+    <h1 style="font-size:22px">${fromSettings ? 'TorBox key' : 'Link TorBox'}</h1>
+    <p class="dim small">Paste your API key from <a href="https://torbox.app/settings" target="_blank" rel="noopener">torbox.app/settings</a> (the "API key" box). It's encrypted before it's saved to your account.</p>
+    <form id="sf">
+      <div class="field"><label for="tb">TorBox API key</label><input id="tb" autocomplete="off" autocapitalize="off" spellcheck="false" required></div>
+      <button class="btn primary block" id="go">${fromSettings ? 'Save' : 'Link TorBox'}</button>
+      <div class="msg" id="sm"></div>
+    </form>
+    ${fromSettings ? '' : '<button class="btn block" style="margin-top:10px" id="skip">Later</button>'}
+  </div></div>`;
+  const skip = $('skip'); if (skip) skip.onclick = () => go('#/');
+  $('sf').onsubmit = async (e) => {
+    e.preventDefault();
+    const key = $('tb').value.trim().replace(/\s+/g, '');
+    $('go').disabled = true;
+    msg($('sm'), 'work', 'Checking the key with TorBox…');
+    try {
+      const ok = await checkTorBox(key);
+      if (ok === false) throw new Error("TorBox didn't accept that key. Copy it again from torbox.app/settings.");
+      const stored = await idbGet('vault:' + session.user.id);
+      if (!stored) { unlockView(); return; }
+      await saveTorBox(key);
+      toast(ok === null ? 'Saved (TorBox could not be reached to check it)' : 'TorBox linked');
+      go('#/');
+    } catch (err) { msg($('sm'), 'err', err.message || "That didn't save. Try again."); }
+    finally { const g = $('go'); if (g) g.disabled = false; }
+  };
+}
+
+async function signOut() {
+  if (session) await auth.signOut(session.access_token).catch(() => {});
+  await idbClear();
+  dropSession(); tbKey = null; password = null;
+  authView('in');
+}
+
+function settingsView() {
+  view.innerHTML = `
+  <h1>Settings</h1>
+  <div class="card" style="margin-top:12px">
+    <div class="dim small">Signed in as</div>
+    <div style="font-weight:600;margin-bottom:14px;word-break:break-all">${esc(session.user.email)}</div>
+    <div class="dim small">TorBox</div>
+    <div style="font-weight:600;margin-bottom:14px">${tbKey ? 'Linked <span class="badge ready">ready</span>' : 'Not linked'}</div>
+    <a class="btn block" href="#/torbox">${tbKey ? 'Change TorBox key' : 'Link TorBox'}</a>
+    <button class="btn block" style="margin-top:10px" id="out">Sign out of this device</button>
+  </div>
+  <p class="faint small" style="margin-top:16px">Sign out clears everything this browser keeps. Your account and TorBox key stay saved for next time.</p>`;
+  $('out').onclick = signOut;
+}
+
+// ------------------------------------------------------------------ catalogues (Cinemeta)
+const cache = new Map();
+async function getJson(url) {
+  if (cache.has(url)) return cache.get(url);
+  const p = fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  cache.set(url, p);
+  p.catch(() => cache.delete(url));
+  return p;
+}
+const posterHtml = (m) => `<a class="poster" href="#/title/${m.type}/${encodeURIComponent(m.id)}"><div class="img" style="background-image:url('${esc(m.poster || '')}')"></div><div class="t">${esc(m.name)}</div></a>`;
+
+async function homeView() {
+  view.innerHTML = `<h2>Popular films</h2><div class="row" id="r1"><div class="spin"></div></div><h2>Popular series</h2><div class="row" id="r2"><div class="spin"></div></div><h2>Featured films</h2><div class="row" id="r3"></div>`;
+  const fill = async (id, url) => {
+    try { const d = await getJson(url); $(id).innerHTML = (d.metas || []).filter((m) => m.id && m.id.startsWith('tt')).slice(0, 30).map(posterHtml).join(''); }
+    catch (e) { if ($(id)) $(id).innerHTML = '<div class="faint small">Couldn\'t load this row.</div>'; }
+  };
+  fill('r1', `${CINEMETA}/catalog/movie/top.json`);
+  fill('r2', `${CINEMETA}/catalog/series/top.json`);
+  fill('r3', `${CINEMETA}/catalog/movie/imdbRating.json`);
+}
+
+async function searchView(q) {
+  view.innerHTML = `<h2>Results for “${esc(q)}”</h2><div class="grid" id="res"><div class="spin"></div></div>`;
+  const enc = encodeURIComponent(q);
+  const [a, b] = await Promise.all([
+    getJson(`${CINEMETA}/catalog/movie/top/search=${enc}.json`).catch(() => ({ metas: [] })),
+    getJson(`${CINEMETA}/catalog/series/top/search=${enc}.json`).catch(() => ({ metas: [] })),
+  ]);
+  const all = [...(a.metas || []), ...(b.metas || [])].filter((m) => m.id && m.id.startsWith('tt'));
+  if ($('res')) $('res').innerHTML = all.length ? all.map(posterHtml).join('') : '<div class="faint">Nothing found.</div>';
+}
+
+let current = null;
+async function titleView(type, id) {
+  view.innerHTML = '<div class="spin" style="margin-top:20vh"></div>';
+  let m;
+  try { m = (await getJson(`${CINEMETA}/meta/${type}/${encodeURIComponent(id)}.json`)).meta; } catch (e) {}
+  if (!m) { view.innerHTML = '<p class="dim" style="margin-top:20vh;text-align:center">Couldn\'t load this title.</p>'; return; }
+  current = m;
+  const year = m.releaseInfo || m.year || '';
+  view.innerHTML = `
+    <div class="hero" style="background-image:url('${esc(m.background || m.poster || '')}')"></div>
+    <div class="detail">
+      <div class="p" style="background-image:url('${esc(m.poster || '')}')"></div>
+      <div style="min-width:0"><h1>${esc(m.name)}</h1>
+        <div class="meta">${[year, m.runtime, (m.genres || []).slice(0, 3).join(' · '), m.imdbRating ? '★ ' + m.imdbRating : ''].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</div></div>
+    </div>
+    ${type === 'movie' ? `<div class="actions"><button class="btn primary" id="dl">Download</button><button class="btn" id="play">Play</button></div>` : ''}
+    <p class="desc">${esc(m.description || '')}</p>
+    ${type === 'series' ? '<h2>Episodes</h2><div class="chips" id="seasons"></div><div id="eps"></div>' : ''}`;
+  if (type === 'movie') {
+    $('dl').onclick = () => downloads({ type, id, label: m.name });
+    $('play').onclick = () => downloads({ type, id, label: m.name }, true);
+    return;
+  }
+  const eps = (m.videos || []).filter((v) => v.season != null && v.episode != null);
+  const seasons = [...new Set(eps.map((v) => v.season))].sort((a, b) => (a || 99) - (b || 99));
+  let pick = seasons.find((s) => s > 0) ?? seasons[0];
+  const drawSeason = () => {
+    $('seasons').innerHTML = seasons.map((s) => `<button data-s="${s}" aria-pressed="${s === pick}">${s === 0 ? 'Specials' : 'Season ' + s}</button>`).join('');
+    $('seasons').querySelectorAll('button').forEach((b) => b.onclick = () => { pick = Number(b.dataset.s); drawSeason(); });
+    const list = eps.filter((v) => v.season === pick).sort((a, b) => a.episode - b.episode);
+    const now = Date.now();
+    $('eps').innerHTML = list.map((v) => {
+      const aired = !v.released || new Date(v.released).getTime() <= now;
+      return `<div class="ep">
+        <div class="thumb" style="background-image:url('${esc(v.thumbnail || '')}')"></div>
+        <div class="info"><div class="name">${v.episode}. ${esc(v.name || v.title || 'Episode ' + v.episode)}</div>
+          <div class="when">${v.released ? new Date(v.released).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}${aired ? '' : ' · not out yet'}</div></div>
+        ${aired ? `<button class="iconbtn" data-e="${v.episode}" aria-label="Download episode ${v.episode}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>` : ''}
+      </div>`;
+    }).join('') || '<p class="faint">No episodes listed.</p>';
+    $('eps').querySelectorAll('button[data-e]').forEach((b) => b.onclick = () => {
+      const e = Number(b.dataset.e);
+      downloads({ type, id: `${id}:${pick}:${e}`, label: `${m.name} · S${pick}E${e}`, episode: true });
+    });
+  };
+  if (seasons.length) drawSeason(); else $('eps').innerHTML = '<p class="faint">No episodes listed.</p>';
+}
+
+// ------------------------------------------------------------------ downloads (TorBox via Torrentio)
+function parseStream(s) {
+  const name = s.name || '', title = s.title || s.description || '';
+  const tag = (name.split('\n')[1] || name).toLowerCase();
+  const all = (name + ' ' + title).toLowerCase();
+  let res = 0;
+  if (/2160|4k|uhd/.test(tag)) res = 2160; else if (/1080/.test(tag)) res = 1080; else if (/720/.test(tag)) res = 720; else if (/480|576|360|sd/.test(tag)) res = 480;
+  if (!res) { if (/2160p|\b4k\b/.test(all)) res = 2160; else if (/1080p/.test(all)) res = 1080; else if (/720p/.test(all)) res = 720; else if (/480p/.test(all)) res = 480; }
+  const sz = title.match(/💾\s*([\d.,]+)\s*(TB|GB|MB)/i);
+  const gb = sz ? parseFloat(sz[1].replace(',', '.')) * ({ tb: 1024, gb: 1, mb: 1 / 1024 })[sz[2].toLowerCase()] : 0;
+  const seeds = parseInt((title.match(/👤\s*(\d+)/) || [])[1] || '0', 10);
+  const release = title.split('\n')[0].trim();
+  const junk = /\b(cam|hdcam|camrip|ts|hdts|telesync|tc|telecine|scr|screener)\b/i.test(tag + ' ' + release);
+  return { url: s.url, cached: /\[TB\+\]/i.test(name) || /\+\]/.test(name), res, gb, seeds, release, junk, hash: s.infoHash || s.url };
+}
+
+/** Best and backup for each choice: ready-to-go files first, then the size that suits the choice. */
+function pickTiers(list, episode) {
+  const ok = list.filter((s) => s.url && !s.junk && s.gb > 0.05);
+  const sane = episode ? [0.4, 5] : [1.5, 16];       // a good 1080p file
+  const small = episode ? 0.75 : 1.6;                   // "quick download" ceiling in GB
+  const rank = (score) => (a, b) => (b.cached - a.cached) || (score(b) - score(a));
+  const big = episode ? 8 : 30;                          // past this, a 4K file is a remux: too much to download
+  const tiers = [
+    { q: '4K', note: 'Best picture', items: ok.filter((s) => s.res === 2160).sort(rank((s) => (s.gb <= big ? 1000 : 0) + s.gb + Math.min(s.seeds, 50) / 50)) },
+    { q: '1080p', note: 'Great picture, sensible size', items: ok.filter((s) => s.res === 1080).sort(rank((s) => (s.gb >= sane[0] && s.gb <= sane[1] ? 100 : 0) + Math.min(s.seeds, 100) / 10 + Math.min(s.gb, sane[1]) / 4)) },
+    { q: 'Smaller', note: 'Quick download', items: ok.filter((s) => s.res && s.res <= 720 && s.gb <= small * 1.6).sort(rank((s) => (s.gb <= small ? 100 : 0) + s.res / 100 + Math.min(s.seeds, 50) / 25)) },
+  ];
+  // No small file at 720p or below: the smallest 1080p instead.
+  if (!tiers[2].items.length) tiers[2].items = ok.filter((s) => s.res === 1080 && s.gb <= small * 2.5).sort(rank((s) => -s.gb));
+  for (const t of tiers) {
+    const best = t.items[0];
+    t.best = best;
+    t.backup = t.items.find((s) => s !== best && s.hash !== best.hash && s.release !== best.release) || null;
+  }
+  return tiers;
+}
+
+const fmtSize = (gb) => gb >= 1 ? gb.toFixed(gb >= 10 ? 0 : 1) + ' GB' : Math.round(gb * 1024) + ' MB';
+
+function openSheet(html) {
+  $('sheetBody').innerHTML = html;
+  $('sheetBg').style.display = 'block';
+  requestAnimationFrame(() => $('sheet').classList.add('open'));
+}
+function closeSheet() {
+  $('sheet').classList.remove('open');
+  $('sheetBg').style.display = 'none';
+  const v = $('sheetBody').querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+}
+$('sheetBg').onclick = closeSheet;
+$('sheetClose').onclick = closeSheet;
+
+async function downloads(item, play = false) {
+  if (!tbKey) {
+    openSheet(`<h2 style="margin-top:0">Link TorBox first</h2><p class="dim small">Downloads come from your TorBox account.</p><a class="btn primary block" href="#/torbox" id="lk">Link TorBox</a>`);
+    $('lk').onclick = closeSheet;
+    return;
+  }
+  openSheet(`<h2 style="margin-top:0">${play ? 'Play' : 'Download'} · ${esc(item.label)}</h2><div class="spin"></div>`);
+  let streams = [];
+  try {
+    const url = `${TORRENTIO}/torbox=${encodeURIComponent(tbKey)}/stream/${item.type}/${encodeURIComponent(item.id)}.json`;
+    const d = await fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    streams = (d.streams || []).map(parseStream);
+  } catch (e) {
+    $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2><div class="msg err">Couldn't get sources right now. Check your connection and try again.</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
+    $('again').onclick = () => downloads(item, play);
+    return;
+  }
+  const tiers = pickTiers(streams, !!item.episode);
+  const badge = (s) => s.cached ? '<span class="badge ready">Ready</span>' : '<span class="badge wait">Not ready</span>';
+  const card = (t, i) => {
+    if (!t.best) return `<div class="empty"><b>${t.q}</b> · none found</div>`;
+    const b = t.best, k = t.backup;
+    return `<div class="tier">
+      <div class="head"><div class="q">${t.q}${badge(b)}</div><div class="size">${fmtSize(b.gb)}</div></div>
+      <div class="rel">${esc(b.release)}</div>
+      <div class="btns">
+        <button class="btn primary" data-t="${i}" data-w="best">${play ? 'Play' : 'Download'}</button>
+        ${k ? `<button class="btn" data-t="${i}" data-w="backup">Backup · ${fmtSize(k.gb)}${k.cached ? '' : ' ⏳'}</button>` : '<button class="btn" disabled>No backup</button>'}
+      </div>
+    </div>`;
+  };
+  $('sheetBody').innerHTML = `<h2 style="margin-top:0">${play ? 'Play' : 'Download'} · ${esc(item.label)}</h2>
+    ${tiers.map(card).join('')}
+    <div id="player"></div>
+    <p class="faint small">${play ? "Some files (MKV with cinema sound) won't play in a phone browser; download those and open them in VLC instead." : 'Ready files download straight away. A file that isn\'t ready has to be fetched by TorBox first: tap it once, then come back in a few minutes. On a phone, open MKV files with VLC.'}</p>`;
+  $('sheetBody').querySelectorAll('button[data-t]').forEach((btn) => btn.onclick = () => {
+    const t = tiers[Number(btn.dataset.t)];
+    const s = btn.dataset.w === 'best' ? t.best : t.backup;
+    if (!s) return;
+    if (play) {
+      $('player').innerHTML = `<video controls autoplay playsinline src="${esc(s.url)}"></video>`;
+      $('player').querySelector('video').onerror = () => toast("This file won't play here. Try Download, or another choice.");
+      return;
+    }
+    if (!s.cached) {
+      // Asking for it makes TorBox start fetching; until then the link only gives a placeholder clip.
+      fetch(s.url, { mode: 'no-cors', redirect: 'manual' }).catch(() => {});
+      toast('TorBox has started fetching this. Try again in a few minutes, or pick a Ready one.');
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = s.url; a.rel = 'noopener noreferrer'; a.target = '_blank';
+    document.body.append(a); a.click(); a.remove();
+    toast('Download starting…');
+  });
+}
+
+// ------------------------------------------------------------------ routing
+function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+async function route() {
+  if (!session) { authView('in'); return; }
+  closeSheet();
+  const h = location.hash.replace(/^#/, '') || '/';
+  $('top').hidden = false;
+  window.scrollTo(0, 0);
+  const parts = h.split('/').filter(Boolean);
+  if (parts[0] === 'title' && parts[2]) return titleView(parts[1], decodeURIComponent(parts[2]));
+  if (parts[0] === 'search' && parts[1]) { $('q').value = decodeURIComponent(parts[1]); return searchView(decodeURIComponent(parts[1])); }
+  if (parts[0] === 'settings') return settingsView();
+  if (parts[0] === 'torbox') return setupView(true);
+  return homeView();
+}
+window.addEventListener('hashchange', route);
+let qTimer;
+$('q').addEventListener('input', () => {
+  clearTimeout(qTimer);
+  const v = $('q').value.trim();
+  qTimer = setTimeout(() => { if (v.length >= 2) go('#/search/' + encodeURIComponent(v)); else if (!v && location.hash.startsWith('#/search')) go('#/'); }, 450);
+});
+$('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('q').blur(); } });
+
+(async () => {
+  try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { session = null; }
+  if (!session || !session.refresh_token) { session = null; authView('in'); return; }
+  view.innerHTML = '<div class="spin" style="margin-top:30vh"></div>';
+  try {
+    const state = await unlock(null);
+    if (state === 'locked') { unlockView(); return; }
+  } catch (e) {
+    toast("Couldn't reach your account; TorBox isn't unlocked yet");
+  }
+  route();
+})();
+</script>
+</body>
+</html>
