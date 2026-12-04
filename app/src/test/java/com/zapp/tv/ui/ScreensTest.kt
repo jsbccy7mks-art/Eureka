@@ -88,7 +88,7 @@ class ScreensTest {
         File(dir, "$name.png").outputStream().use { bmp!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun settings(section: String, downs: Int) {
+    private fun settings(section: String, downs: Int, ok: Boolean = false, name: String = "settings-$section") {
         assumeTrue(System.getenv("SCREENS") == "1")
         val app = RuntimeEnvironment.getApplication() as ZappApp
         val vm = AppViewModel(app)
@@ -113,12 +113,18 @@ class ScreensTest {
         settle(500)
         repeat(downs) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
         settle(800)
-        save("settings-$section")
+        if (ok) {
+            key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            settle(800)
+        }
+        save(name)
     }
 
     @Test fun profiles() = settings("Profiles", 1)
 
     @Test fun backup() = settings("Backup", 0)
+
+    @Test fun backupDialog() = settings("Backup", 0, ok = true, name = "settings-Backup-dialog")
 
     @Test fun whatsNew() {
         assumeTrue(System.getenv("SCREENS") == "1")
