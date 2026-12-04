@@ -100,6 +100,7 @@
     <button type="button" data-tab="playlist" aria-pressed="true">Playlist</button>
     <button type="button" data-tab="addon" aria-pressed="false">Add-on</button>
     <button type="button" data-tab="accounts" aria-pressed="false">Accounts</button>
+    <button type="button" data-tab="backup" aria-pressed="false">Backup</button>
     <button type="button" data-tab="help" aria-pressed="false">Help</button>
   </nav>
 
@@ -348,6 +349,38 @@
     <a class="ghost" id="crashLink" href="#">Open crash report</a>
   </div>
 
+  <!-- Backup -->
+  <div id="backup" hidden>
+    <div class="card">
+      <h2>Save a backup to this phone</h2>
+      <p>Everything set up on the TV (profiles, playlists, add-ons, settings, sign-ins and what you've watched), locked with a passphrase. Keep the passphrase safe: without it the backup can't be opened.</p>
+      <div class="field">
+        <label for="bkPass">Passphrase (at least 6 characters)</label>
+        <input id="bkPass" type="password" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="bkPass2">Type it again</label>
+        <input id="bkPass2" type="password" autocomplete="new-password">
+      </div>
+      <button class="primary" type="button" id="bkSave">Download backup</button>
+      <div class="status" id="bkStatus"></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Restore a backup on the TV</h2>
+      <p>Replaces what's on the TV now with the backup (a copy of how things are is kept on the TV first). Axon restarts afterwards.</p>
+      <div class="field">
+        <label for="rsFile">Backup file</label>
+        <input id="rsFile" type="file">
+      </div>
+      <div class="field">
+        <label for="rsPass">Passphrase it was saved with</label>
+        <input id="rsPass" type="password" autocomplete="current-password">
+      </div>
+      <button class="primary" type="button" id="rsGo">Restore on TV</button>
+      <div class="status" id="rsStatus"></div>
+    </div>
+  </div>
+
   <section class="list" id="list" hidden>
     <h3>Already on your TV</h3>
     <div id="items"></div>
@@ -374,8 +407,9 @@
     document.querySelectorAll('.subs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.type === type));
     document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== type; });
     document.querySelector('[data-playlist]').hidden = !(type === 'xtream' || type === 'm3u');
-    $('form').hidden = tab === 'help';
+    $('form').hidden = tab === 'help' || tab === 'backup';
     $('help').hidden = tab !== 'help';
+    $('backup').hidden = tab !== 'backup';
     $('submit').textContent = buttonText[type] || 'Add to TV';
     $('epgHint').textContent = type === 'xtream'
       ? "Leave empty to use your provider's own guide."
@@ -406,7 +440,7 @@
 
   function choose(t) {
     tab = t;
-    type = t === 'help' ? 'help' : remembered[t];
+    type = (t === 'help' || t === 'backup') ? t : remembered[t];
     show();
   }
 
@@ -430,7 +464,7 @@
   if (want === 'xtream' || want === 'm3u') { remembered.playlist = want; choose('playlist'); }
   else if (want === 'stremio' || want === 'nuvio' || want === 'simkl' || want === 'debrid' || want === 'tmdb' || want === 'mdblist' || want === 'seekr' || want === 'football' || want === 'trakt' || want === 'youtube' || want === 'sportsdb') { remembered.accounts = want; choose('accounts'); }
   else if (want === 'music') { remembered.addon = 'music'; choose('addon'); }
-  else if (want === 'addon' || want === 'help') { choose(want); }
+  else if (want === 'addon' || want === 'help' || want === 'backup') { choose(want); }
   else { show(); }
 
   function setStatus(kind, text) {
@@ -551,6 +585,70 @@
       setStatus('err', "Couldn't reach your TV. Keep your phone on the same Wi-Fi and try again.");
     } finally {
       $('submit').disabled = false;
+    }
+  });
+
+  function boxStatus(id, kind, text) {
+    const s = $(id);
+    s.className = 'status ' + kind;
+    s.textContent = text;
+  }
+
+  $('bkSave').addEventListener('click', async () => {
+    const t = currentToken();
+    if (!t) { boxStatus('bkStatus', 'err', 'Enter the code shown on your TV.'); return; }
+    const pass = $('bkPass').value;
+    if (pass.length < 6) { boxStatus('bkStatus', 'err', 'Use a passphrase of at least 6 characters.'); return; }
+    if (pass !== $('bkPass2').value) { boxStatus('bkStatus', 'err', "The two passphrases don't match."); return; }
+    $('bkSave').disabled = true;
+    boxStatus('bkStatus', 'work', 'Making the backup on your TV…');
+    try {
+      const r = await fetch('/api/backup?t=' + encodeURIComponent(t), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passphrase: pass }),
+      });
+      if (!r.ok) { const d = await r.json(); boxStatus('bkStatus', 'err', d.error || "That didn't work."); return; }
+      const name = r.headers.get('X-File-Name') || 'axon-backup.axonbackup';
+      const blob = await r.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      $('bkPass').value = ''; $('bkPass2').value = '';
+      boxStatus('bkStatus', 'ok', 'Saved as ' + name + '. It\'s also kept on the TV.');
+    } catch (e) {
+      boxStatus('bkStatus', 'err', "Couldn't reach your TV. Keep your phone on the same Wi-Fi and try again.");
+    } finally {
+      $('bkSave').disabled = false;
+    }
+  });
+
+  $('rsGo').addEventListener('click', async () => {
+    const t = currentToken();
+    if (!t) { boxStatus('rsStatus', 'err', 'Enter the code shown on your TV.'); return; }
+    const file = $('rsFile').files[0];
+    if (!file) { boxStatus('rsStatus', 'err', 'Choose the backup file first.'); return; }
+    const pass = $('rsPass').value;
+    if (!pass) { boxStatus('rsStatus', 'err', 'Enter the passphrase.'); return; }
+    $('rsGo').disabled = true;
+    boxStatus('rsStatus', 'work', 'Sending the backup to your TV…');
+    try {
+      const r = await fetch('/api/restore?t=' + encodeURIComponent(t), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream', 'X-Passphrase': encodeURIComponent(pass) },
+        body: await file.arrayBuffer(),
+      });
+      const d = await r.json();
+      if (d.ok) { $('rsPass').value = ''; boxStatus('rsStatus', 'ok', d.message); }
+      else boxStatus('rsStatus', 'err', d.error || "That didn't work.");
+    } catch (e) {
+      boxStatus('rsStatus', 'err', "Couldn't reach your TV. Keep your phone on the same Wi-Fi and try again.");
+    } finally {
+      $('rsGo').disabled = false;
     }
   });
 

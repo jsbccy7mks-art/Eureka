@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -358,7 +359,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     // ------------------------------------------------------------ status
 
     var busy by mutableStateOf<String?>(null)
-        private set
     var error by mutableStateOf<String?>(null)
         private set
     var guideStatus by mutableStateOf<String?>(null)
@@ -416,6 +416,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             }
         }
         viewModelScope.launch { watchReminders() }
+        // After a restore: playlists that came from the backup have no channels yet, so fetch them.
+        if (settings.takeFlag(com.zapp.tv.data.Backup.REFRESH_AFTER_RESTORE)) {
+            viewModelScope.launch {
+                delay(1_500)
+                val counts = repo.channelCounts.first().associate { it.playlistId to it.total }
+                for (p in repo.playlistsOnce()) {
+                    if ((counts[p.id] ?: 0) > 0) continue
+                    runCatching { repo.refresh(p.id) }
+                    refreshGuide(listOf(p.id), manual = false)
+                }
+            }
+        }
         // Automatic guide updates, checked at start and every 30 minutes while the app is open.
         viewModelScope.launch {
             delay(5_000)
@@ -870,6 +882,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             array.put(JSONObject().put("name", it.manifest.name).put("type", "addon"))
         }
         return array
+    }
+
+    override suspend fun backupForPhone(passphrase: String): Pair<String, ByteArray> = withContext(Dispatchers.Main) {
+        if (busy != null) fail("Your TV is busy right now. Try again in a moment.")
+        if (passphrase.length < com.zapp.tv.data.Backup.MIN_PASSPHRASE) fail("Use a passphrase of at least ${com.zapp.tv.data.Backup.MIN_PASSPHRASE} characters.")
+        busy = "Making a backup for your phone…"
+        try {
+            val saved = withContext(Dispatchers.IO) { zapp.backup.create(passphrase) }
+            showToast("Backup sent to your phone")
+            saved.name to saved.bytes
+        } finally {
+            busy = null
+        }
+    }
+
+    override suspend fun restoreFromPhone(bytes: ByteArray, passphrase: String): String = withContext(Dispatchers.Main) {
+        if (busy != null) fail("Your TV is busy right now. Try again in a moment.")
+        busy = "Restoring the backup from your phone…"
+        try {
+            withContext(Dispatchers.IO) {
+                val json = com.zapp.tv.data.Backup.open(bytes, passphrase)
+                zapp.backup.restore(json, passphrase)
+            }
+        } catch (e: Exception) {
+            busy = null
+            throw e
+        }
+        busy = "Restored. Axon is restarting…"
+        // Give the phone its answer first.
+        viewModelScope.launch { delay(1_500); zapp.backup.restart() }
+        "Restored. Your TV is restarting Axon with the backup."
     }
 
     override suspend fun addFromPhone(body: JSONObject): String = withContext(Dispatchers.Main) {

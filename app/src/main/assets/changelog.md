@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.87.0
+
+**New**
+- Backup and restore (Settings → Backup). One file holds everything you've set up: profiles and
+  their PINs, playlists, add-ons, settings, sign-ins and keys, Continue watching, watched and your
+  library. It's locked with a passphrase you choose, so the sign-ins inside are safe even if
+  someone gets the file. Backups are kept on the TV (the last few) and in Downloads/Axon.
+- Restore puts a backup back. A copy of how things were is saved first, so you can undo it, and
+  Axon restarts and downloads your channel lists again.
+- The phone page has a Backup tab: download a backup straight to your phone, or send one from your
+  phone to the TV. The easy way to move everything to a new TV.
+
 ## 0.86.1
 
 **Fixed**

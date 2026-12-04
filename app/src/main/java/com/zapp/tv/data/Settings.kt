@@ -837,6 +837,13 @@ class Settings(context: Context) {
         debridTick.intValue++
     }
 
+    /** Reads a one-off flag and clears it. */
+    fun takeFlag(key: String): Boolean {
+        if (!prefs.getBoolean(key, false)) return false
+        prefs.edit().remove(key).apply()
+        return true
+    }
+
     var lastUpdateCheck: Long
         get() = prefs.getLong("lastUpdateCheck", 0L)
         set(value) {

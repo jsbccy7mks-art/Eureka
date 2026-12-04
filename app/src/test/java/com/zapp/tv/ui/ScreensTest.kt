@@ -118,6 +118,8 @@ class ScreensTest {
 
     @Test fun profiles() = settings("Profiles", 1)
 
+    @Test fun backup() = settings("Backup", 0)
+
     @Test fun whatsNew() {
         assumeTrue(System.getenv("SCREENS") == "1")
         val app = RuntimeEnvironment.getApplication() as ZappApp

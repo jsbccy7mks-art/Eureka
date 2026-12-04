@@ -74,6 +74,7 @@ private enum class SettingsSection(val label: String, val listed: Boolean = true
     Playback("Playback"),
     Live("Live TV"),
     Profiles("Profiles"),
+    Backup("Backup"),
     About("System"),
 }
 
@@ -259,6 +260,7 @@ fun SettingsScreen(
                 SettingsSection.Addons -> AddonsPane(vm, mvm) { openPhone("addon") }
                 SettingsSection.Appearance -> AppearancePane(vm)
                 SettingsSection.Profiles -> ProfilesPane(mvm)
+                SettingsSection.Backup -> BackupPane(vm) { openPhone("backup") }
                 SettingsSection.HomeLayout -> HomeLayoutPane(mvm)
                 SettingsSection.Live -> LiveSettingsPane(vm, playback)
                 SettingsSection.Playback -> PlaybackSettingsPane(vm)
@@ -2408,6 +2410,7 @@ private fun SectionIcon(section: SettingsSection, color: Color) {
             SettingsSection.Playback -> path(7f to 5f, 19f to 12f, 7f to 19f, close = true)
             SettingsSection.Live -> { rect(3f, 7f, 18f, 13f, 2f); path(8f to 3f, 12f to 7f, 16f to 3f) }
             SettingsSection.Profiles -> { circle(9f, 9f, 3.5f); circle(17f, 10f, 2.5f); path(3f to 20f, 5.5f to 16f, 9f to 15f, 12.5f to 16f, 15f to 20f); path(15.5f to 15.2f, 17f to 15f, 19.5f to 16f, 21f to 19f) }
+            SettingsSection.Backup -> { path(4f to 13f, 4f to 19f, 20f to 19f, 20f to 13f); line(12f, 4f, 12f, 14f); path(8f to 10f, 12f to 14f, 16f to 10f) }
             SettingsSection.About -> { circle(12f, 12f, 9f); line(12f, 11f, 12f, 17f); drawCircle(color, 1.1f * u, o(12f, 7.6f)) }
             SettingsSection.Phone -> { rect(7f, 3f, 10f, 18f, 2.5f); line(11f, 18f, 13f, 18f) }
         }
@@ -2434,6 +2437,7 @@ private fun PhoneSetupPane(vm: AppViewModel, tab: String?) {
                 "Playlist" to "Xtream logins and M3U links, with a TV guide link",
                 "Add-on" to "Stremio add-ons by their install link",
                 "Accounts" to "Stremio and Nuvio sign-in, the Simkl app ID, TMDB, MDBList, Premiumize and TorBox keys",
+                "Backup" to "Download a backup of this TV to your phone, or restore one from it",
                 "Help" to "The crash report, to copy into your chat about the app",
             ).forEach { (t, b) ->
                 Row {

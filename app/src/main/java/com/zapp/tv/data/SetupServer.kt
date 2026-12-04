@@ -38,6 +38,10 @@ class SetupServer(private val context: Context, private val handler: Handler) {
         fun crashReport(): String?
         /** What's connected (no keys or passwords, just whether and as whom), for the phone page. */
         fun connectionsForPhone(): JSONObject = JSONObject()
+        /** A new backup locked with [passphrase]: its file name and bytes. */
+        suspend fun backupForPhone(passphrase: String): Pair<String, ByteArray> = throw IllegalStateException("Backups aren't available.")
+        /** Restores a backup sent from the phone; Axon restarts shortly after answering. */
+        suspend fun restoreFromPhone(bytes: ByteArray, passphrase: String): String = throw IllegalStateException("Backups aren't available.")
     }
 
     val token: String = (1..6).map { ALPHABET.random() }.joinToString("")
@@ -128,7 +132,9 @@ class SetupServer(private val context: Context, private val handler: Handler) {
                 }
                 val length = headers["content-length"]?.toIntOrNull() ?: 0
                 val out = socket.getOutputStream()
-                if (length > 64_000) {
+                // A backup can be a few megabytes; everything else is small.
+                val limit = if (target.substringBefore('?') == "/api/restore") 32_000_000 else 64_000
+                if (length > limit) {
                     respondJson(out, 413, error("Request too large."))
                     return
                 }
@@ -197,6 +203,36 @@ class SetupServer(private val context: Context, private val handler: Handler) {
                         }
                     }
 
+                    path == "/api/backup" || path == "/api/restore" -> {
+                        if (query["t"]?.trim()?.uppercase() != token) {
+                            respondJson(out, 403, error("That code doesn't match. Check the code on your TV."))
+                            return
+                        }
+                        if (method != "POST") {
+                            respondJson(out, 405, error("Method not allowed."))
+                            return
+                        }
+                        try {
+                            if (path == "/api/backup") {
+                                val pass = runCatching { JSONObject(String(body, Charsets.UTF_8)).optString("passphrase") }.getOrDefault("")
+                                val (name, bytes) = handler.backupForPhone(pass)
+                                respond(out, 200, "application/octet-stream", bytes, "X-File-Name: $name\r\nContent-Disposition: attachment; filename=\"$name\"\r\n")
+                            } else {
+                                val pass = java.net.URLDecoder.decode(headers["x-passphrase"].orEmpty(), "UTF-8")
+                                if (read < length) {
+                                    respondJson(out, 400, error("The file didn't arrive in full. Try again."))
+                                    return
+                                }
+                                val message = handler.restoreFromPhone(body, pass)
+                                respondJson(out, 200, JSONObject().put("ok", true).put("message", message))
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            respondJson(out, 400, error(e.message ?: "That didn't work."))
+                        }
+                    }
+
                     else -> respond(out, 404, "text/plain; charset=utf-8", "Not found".toByteArray())
                 }
             }
@@ -252,7 +288,7 @@ button{width:100%;padding:14px;border:0;border-radius:12px;font:inherit;font-wei
     private fun respondJson(out: OutputStream, code: Int, json: JSONObject) =
         respond(out, code, "application/json; charset=utf-8", json.toString().toByteArray(Charsets.UTF_8))
 
-    private fun respond(out: OutputStream, code: Int, type: String, body: ByteArray) {
+    private fun respond(out: OutputStream, code: Int, type: String, body: ByteArray, extraHeaders: String = "") {
         val reason = when (code) {
             200 -> "OK"
             400 -> "Bad Request"
@@ -265,7 +301,7 @@ button{width:100%;padding:14px;border:0;border-radius:12px;font:inherit;font-wei
         val header = "HTTP/1.1 $code $reason\r\n" +
             "Content-Type: $type\r\n" +
             "Content-Length: ${body.size}\r\n" +
-            "Cache-Control: no-store\r\n" +
+            "Cache-Control: no-store\r\n" + extraHeaders +
             "Connection: close\r\n\r\n"
         out.write(header.toByteArray(Charsets.US_ASCII))
         out.write(body)

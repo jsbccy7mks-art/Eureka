@@ -50,6 +50,7 @@ class ZappApp : Application(), coil3.SingletonImageLoader.Factory {
     private val database: AppDatabase by lazy { AppDatabase.build(this) }
 
     val mediaDao get() = database.mediaDao()
+    val backup: com.zapp.tv.data.Backup by lazy { com.zapp.tv.data.Backup(this, database) }
 
     val repository: PlaylistRepository by lazy { PlaylistRepository(database, httpClient) }
 
