@@ -1,0 +1,1211 @@
+'use strict';
+// The project's public address and publishable key: safe to be here (every account only reaches its
+// own rows, enforced by the database). Never the secret key.
+const SUPABASE_URL = 'https://zgjunbsqwiuxtwqxsuns.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_1Bm5koJzPN5QtKRipoDMyA_fC5JjhvX';
+const CINEMETA = 'https://v3-cinemeta.strem.io';
+const TORRENTIO = 'https://torrentio.strem.fun';
+
+
+// ------------------------------------------------------------------ account (Supabase, plain HTTPS)
+// The sign-in session lives in this browser's storage, like any website's login; tokens are never
+// shown or logged. Signing out clears it.
+const SESSION_KEY = 'axon.session';
+function keepSession(d) {
+  session = { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600), user: { id: d.user.id, email: d.user.email } };
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (e) {}
+  return session;
+}
+function dropSession() { session = null; try { localStorage.removeItem(SESSION_KEY); } catch (e) {} }
+async function authCall(path, body, token) {
+  const headers = { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const r = await fetch(`${SUPABASE_URL}/auth/v1/${path}`, { method: 'POST', headers, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(d.msg || d.error_description || d.message || d.error || 'Error ' + r.status); e.status = r.status; e.code = d.error_code || d.code; throw e; }
+  return d;
+}
+const auth = {
+  signUp: (email, password, invite) => authCall('signup', { email, password, data: { invite } }),
+  signIn: (email, password) => authCall('token?grant_type=password', { email, password }),
+  refresh: (refresh_token) => authCall('token?grant_type=refresh_token', { refresh_token }),
+  signOut: (token) => authCall('logout', {}, token),
+};
+/** A current access token, renewing it when it's about to run out. */
+async function token() {
+  if (!session) throw new Error('signed out');
+  if (session.expires_at - 60 < Date.now() / 1000) {
+    try { keepSession(await auth.refresh(session.refresh_token)); }
+    catch (e) { if (e.status && e.status < 500) { dropSession(); authView('in'); } throw e; }
+  }
+  return session.access_token;
+}
+async function rest(method, path, body, prefer) {
+  const headers = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + await token() };
+  if (body) headers['Content-Type'] = 'application/json';
+  if (prefer) headers.Prefer = prefer;
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.message || 'Error ' + r.status); }
+  return r.status === 204 || r.status === 201 ? null : r.json();
+}
+const $ = (id) => document.getElementById(id);
+const view = $('view');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let session = null;
+let tbKey = null;          // TorBox key, only ever in memory (the account holds it encrypted)
+let password = null;       // only between signing in/up and finishing setup, then forgotten
+
+function toast(text) {
+  const t = $('toast'); t.textContent = text; t.classList.add('show');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function msg(el, kind, text) { el.className = 'msg ' + kind; el.textContent = text; }
+
+// ------------------------------------------------------------------ the key vault
+// The TorBox key is encrypted with a key made from your account password (PBKDF2-SHA256, 120 000
+// rounds, AES-256-GCM) before it's saved, so the database only holds scrambled bytes. This browser
+// keeps that password-made key in IndexedDB as a non-exportable key: it can decrypt, but can't be read out.
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+async function deriveKey(pass, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 120000 }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('axon', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function idbGet(k) { try { const db = await idb(); return await new Promise((res) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(undefined); }); } catch (e) { return undefined; } }
+async function idbSet(k, v) { try { const db = await idb(); await new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; }); } catch (e) {} }
+async function idbClear() { try { const db = await idb(); await new Promise((res) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = res; t.onerror = res; }); } catch (e) {} }
+
+async function vaultRow() {
+  const rows = await rest('GET', 'sync_items?kind=eq.secret&key=eq.torbox&select=data,deleted');
+  const row = rows && rows[0];
+  return row && !row.deleted && row.data && row.data.ct ? row.data : null;
+}
+/** Unlocks with the key this browser keeps, or with [pass] (making and keeping that key). */
+async function unlock(pass) {
+  const row = await vaultRow();
+  let stored = await idbGet('vault:' + session.user.id);
+  if (pass) {
+    const salt = row ? unb64(row.salt) : crypto.getRandomValues(new Uint8Array(16));
+    stored = { key: await deriveKey(pass, salt), salt: b64(salt) };
+    await idbSet('vault:' + session.user.id, stored);
+  }
+  if (!row) return stored ? 'empty' : 'locked';
+  if (!stored || stored.salt !== row.salt) return 'locked';
+  try {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(row.iv) }, stored.key, unb64(row.ct));
+    tbKey = new TextDecoder().decode(plain);
+    return 'open';
+  } catch (e) { return 'locked'; }
+}
+async function saveTorBox(key) {
+  const stored = await idbGet('vault:' + session.user.id);
+  if (!stored) throw new Error('locked');
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, stored.key, new TextEncoder().encode(key));
+  await rest('POST', 'sync_items?on_conflict=user_id,kind,key',
+    { user_id: session.user.id, kind: 'secret', key: 'torbox', device: 'web', deleted: false, data: { v: 1, salt: stored.salt, iv: b64(iv), ct: b64(ct) } },
+    'resolution=merge-duplicates,return=minimal');
+  tbKey = key;
+}
+
+/** Asks TorBox whether the key works. null: couldn't ask (offline, or the browser was blocked). */
+async function checkTorBox(key) {
+  try {
+    const r = await fetch('https://api.torbox.app/v1/api/user/me', { headers: { Authorization: 'Bearer ' + key } });
+    if (r.status === 401 || r.status === 403) return false;
+    const d = await r.json();
+    return !!d.success;
+  } catch (e) { return null; }
+}
+
+// ------------------------------------------------------------------ screens: account
+function authView(mode = 'in') {
+  chrome(false);
+  view.innerHTML = `
+  <div class="center">
+    <div class="logo" style="font-size:34px;text-align:center;margin-bottom:6px">Axon</div>
+    <p class="dim" style="text-align:center;margin:0 0 22px">Films and series, ready to watch or download.</p>
+    <div class="card">
+      <div class="tabs"><button data-m="in" aria-pressed="${mode === 'in'}">Sign in</button><button data-m="up" aria-pressed="${mode === 'up'}">Create account</button></div>
+      <form id="authForm" autocomplete="on">
+        <div class="field"><label for="email">Email</label><input id="email" type="email" autocomplete="email" required></div>
+        <div class="field"><label for="pass">Password${mode === 'up' ? ' (at least 8 characters)' : ''}</label><input id="pass" type="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}" required minlength="${mode === 'up' ? 8 : 1}"></div>
+        ${mode === 'up' ? `<div class="field"><label for="invite">Invite code</label><input id="invite" autocapitalize="characters" autocomplete="off" required></div>` : ''}
+        <button class="btn primary block" id="go">${mode === 'up' ? 'Create account' : 'Sign in'}</button>
+        <div class="msg" id="authMsg"></div>
+      </form>
+    </div>
+    ${mode === 'up' ? '<p class="faint small" style="text-align:center;margin-top:14px">Your password also locks your TorBox key, so keep it safe: if you lose it, you\'ll just need to add the key again.</p>' : ''}
+  </div>`;
+  view.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => authView(b.dataset.m));
+  $('authForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const email = $('email').value.trim(), pass = $('pass').value, m = $('authMsg');
+    $('go').disabled = true;
+    msg(m, 'work', mode === 'up' ? 'Creating your account…' : 'Signing in…');
+    try {
+      if (mode === 'up') {
+        const invite = $('invite').value.trim().toUpperCase();
+        let d;
+        try { d = await auth.signUp(email, pass, invite); }
+        catch (error) {
+          if (/database error|invite/i.test(error.message)) throw new Error("That invite code isn't right. Check it and try again.");
+          if (/registered|exists/i.test(error.message) || error.code === 'user_already_exists') throw new Error('There is already an account with that email. Sign in instead.');
+          if (/weak|password/i.test(error.message)) throw new Error('Pick a longer password (at least 8 characters).');
+          throw error;
+        }
+        if (!d.access_token) throw new Error('Account made, but email confirmation is still switched on in Supabase. Turn off "Confirm email", then sign in.');
+        keepSession(d);
+      } else {
+        try { keepSession(await auth.signIn(email, pass)); }
+        catch (error) { throw new Error(/invalid/i.test(error.message) ? "That email and password don't match." : error.message); }
+      }
+      password = pass;
+      const state = await unlock(pass);
+      password = null;
+      if (state === 'open') { toast('Signed in'); start(); } else setupView();
+    } catch (err) {
+      msg(m, 'err', err.message || "That didn't work. Try again.");
+    } finally {
+      const g = $('go'); if (g) g.disabled = false;
+    }
+  };
+}
+
+function unlockView() {
+  chrome(false);
+  view.innerHTML = `
+  <div class="center"><div class="card">
+    <h1 style="font-size:22px">Unlock</h1>
+    <p class="dim small">Enter your password once on this device to unlock your TorBox key.</p>
+    <form id="uf">
+      <div class="field"><label for="pass">Password</label><input id="pass" type="password" autocomplete="current-password" required></div>
+      <button class="btn primary block" id="go">Unlock</button>
+      <div class="msg" id="um"></div>
+    </form>
+    <button class="btn block" style="margin-top:10px" id="out">Sign out</button>
+  </div></div>`;
+  $('out').onclick = signOut;
+  $('uf').onsubmit = async (e) => {
+    e.preventDefault();
+    $('go').disabled = true;
+    msg($('um'), 'work', 'Unlocking…');
+    try {
+      try { keepSession(await auth.signIn(session.user.email, $('pass').value)); }
+      catch (error) { throw new Error("That password isn't right."); }
+      const state = await unlock($('pass').value);
+      if (state === 'open') start();
+      else if (state === 'empty') setupView();
+      else throw new Error("That password doesn't open the saved key. Add your TorBox key again in Settings.");
+    } catch (err) { msg($('um'), 'err', err.message); }
+    finally { const g = $('go'); if (g) g.disabled = false; }
+  };
+}
+
+function setupView(fromSettings = false) {
+  chrome(fromSettings);
+  view.innerHTML = `
+  <div class="center" style="margin-top:${fromSettings ? '3vh' : '8vh'}"><div class="card">
+    <h1 style="font-size:22px">${fromSettings ? 'TorBox key' : 'Link TorBox'}</h1>
+    <p class="dim small">Paste your API key from <a href="https://torbox.app/settings" target="_blank" rel="noopener">torbox.app/settings</a> (the "API key" box). It's encrypted before it's saved to your account.</p>
+    <form id="sf">
+      <div class="field"><label for="tb">TorBox API key</label><input id="tb" autocomplete="off" autocapitalize="off" spellcheck="false" required></div>
+      <button class="btn primary block" id="go">${fromSettings ? 'Save' : 'Link TorBox'}</button>
+      <div class="msg" id="sm"></div>
+    </form>
+    ${fromSettings ? '' : '<button class="btn block" style="margin-top:10px" id="skip">Later</button>'}
+  </div></div>`;
+  const skip = $('skip'); if (skip) skip.onclick = () => start();
+  $('sf').onsubmit = async (e) => {
+    e.preventDefault();
+    const key = $('tb').value.trim().replace(/\s+/g, '');
+    $('go').disabled = true;
+    msg($('sm'), 'work', 'Checking the key with TorBox…');
+    try {
+      const ok = await checkTorBox(key);
+      if (ok === false) throw new Error("TorBox didn't accept that key. Copy it again from torbox.app/settings.");
+      const stored = await idbGet('vault:' + session.user.id);
+      if (!stored) { unlockView(); return; }
+      await saveTorBox(key);
+      toast(ok === null ? 'Saved (TorBox could not be reached to check it)' : 'TorBox linked');
+      start();
+    } catch (err) { msg($('sm'), 'err', err.message || "That didn't save. Try again."); }
+    finally { const g = $('go'); if (g) g.disabled = false; }
+  };
+}
+
+async function signOut() {
+  if (session) await auth.signOut(session.access_token).catch(() => {});
+  await idbClear();
+  dropSession(); tbKey = null; password = null;
+  profile = null; profiles = []; progress.rows = null; library.rows = null;
+  applyTheme('aurora');
+  authView('in');
+}
+
+// ------------------------------------------------------------------ the app frame
+/** Shows or hides the header and tab bar (hidden on the sign-in screens). */
+function chrome(on) {
+  $('top').hidden = !on;
+  $('tabs').hidden = !on;
+  document.body.classList.toggle('framed', on);
+}
+function setTab(name) {
+  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === name));
+}
+window.addEventListener('scroll', () => $('top').classList.toggle('solid', window.scrollY > 40), { passive: true });
+
+// ------------------------------------------------------------------ themes (the TV app's)
+const THEMES = [
+  { id: 'aurora', name: 'Aurora', bg: '#0A0A14', panel: '#15152A', a: '#4D7CFF', b: '#FF5FA2' },
+  { id: 'ocean', name: 'Ocean', bg: '#0A0E1A', panel: '#121A2C', a: '#7A5CFF', b: '#2FD3F0' },
+  { id: 'sunset', name: 'Sunset', bg: '#120A0E', panel: '#22141B', a: '#FF8A3D', b: '#FF4F8B' },
+  { id: 'emerald', name: 'Emerald', bg: '#07110E', panel: '#10201B', a: '#22C58B', b: '#2E9BF0' },
+  { id: 'mono', name: 'Monochrome', bg: '#000000', panel: '#0D0D0D', a: '#5E5E5E', b: '#E6E6E6' },
+];
+function mix(hex, toward, t) {
+  const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [a, b] = [p(hex), p(toward)];
+  return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join('');
+}
+function applyTheme(id) {
+  const t = THEMES.find((x) => x.id === id) || THEMES[0];
+  const r = document.documentElement.style;
+  r.setProperty('--bg', t.bg); r.setProperty('--panel', t.panel); r.setProperty('--panel2', mix(t.panel, '#ffffff', 0.05));
+  r.setProperty('--a', t.a); r.setProperty('--b', t.b);
+  document.querySelector('meta[name="theme-color"]').content = t.bg;
+  return t;
+}
+
+// ------------------------------------------------------------------ profiles (like the TV's)
+// Each profile keeps its own Continue watching, Watchlist and theme. The first profile ("main") uses
+// plain keys, so what was saved before profiles existed stays with it; others prefix theirs.
+const AVATARS = [['#4D7CFF', '#FF5FA2'], ['#FF8A3D', '#FF4F8B'], ['#22C58B', '#2E9BF0'], ['#7A5CFF', '#2FD3F0'], ['#FFC94A', '#FF7A45'], ['#B45CFF', '#FF6FD8'], ['#3DDBD9', '#4D7CFF'], ['#8A8F9C', '#E6E6E6']];
+let profiles = [];
+let profile = null;
+const pk = (k) => (!profile || profile.id === 'main') ? k : `${profile.id}|${k}`;
+const unpk = (k) => k.includes('|') ? k.slice(k.indexOf('|') + 1) : k;
+const mine = () => (!profile || profile.id === 'main') ? 'key=not.like.*%7C*' : `key=like.${encodeURIComponent(profile.id)}%7C*`;
+
+function avatar(p, size = 40) {
+  const [a, b] = AVATARS[(p.color || 0) % AVATARS.length];
+  return `<div class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px;background:linear-gradient(135deg,${a},${b})">${esc((p.name || '?').trim().charAt(0).toUpperCase())}${p.kids ? '<span class="kidtag">KIDS</span>' : ''}</div>`;
+}
+async function pinHash(pin, salt) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salt}:${pin}`));
+  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+const profilesStore = {
+  async load() {
+    let rows = [];
+    try { rows = await rest('GET', 'sync_items?kind=eq.profile&deleted=eq.false&select=key,data') || []; } catch (e) {}
+    profiles = rows.filter((r) => r.data && r.data.name).map((r) => ({ ...r.data, id: r.key })).sort((a, b) => (a.order || 0) - (b.order || 0));
+    if (!profiles.some((p) => p.id === 'main')) {
+      const name = (session.user.email || 'Me').split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 18) || 'Me';
+      profiles.unshift({ id: 'main', name, color: 0, kids: false, pin: null, order: 0, implicit: true });
+    }
+    return profiles;
+  },
+  async save(p) {
+    const { id, implicit, ...data } = p;
+    await rest('POST', 'sync_items?on_conflict=user_id,kind,key', { user_id: session.user.id, kind: 'profile', key: id, device: 'web', deleted: false, data }, 'resolution=merge-duplicates,return=minimal');
+    delete p.implicit;
+  },
+  async remove(p) {
+    await rest('PATCH', `sync_items?kind=eq.profile&key=eq.${encodeURIComponent(p.id)}`, { deleted: true }, 'return=minimal');
+    // Their Continue watching, Watchlist and settings go too.
+    await rest('PATCH', `sync_items?key=like.${encodeURIComponent(p.id)}%7C*`, { deleted: true }, 'return=minimal').catch(() => {});
+  },
+};
+const lastProfileKey = () => 'axon.profile.' + (session ? session.user.id : '');
+
+/** Uses [p] from now on: its theme, its lists. */
+async function useProfile(p) {
+  profile = p;
+  try { localStorage.setItem(lastProfileKey(), p.id); } catch (e) {}
+  progress.rows = null; library.rows = null;
+  let theme = null;
+  try { theme = localStorage.getItem('axon.theme.' + p.id); } catch (e) {}
+  applyTheme(theme || 'aurora');
+  $('me').innerHTML = avatar(p, 32);
+  setting.get('theme').then((t) => { if (t && t !== theme) { applyTheme(t); try { localStorage.setItem('axon.theme.' + p.id, t); } catch (e) {} } });
+}
+
+/** After signing in: who's watching (when there's a choice), then Home. */
+async function start() {
+  await profilesStore.load();
+  let last = null;
+  try { last = localStorage.getItem(lastProfileKey()); } catch (e) {}
+  const p = profiles.find((x) => x.id === last) || (profiles.length === 1 ? profiles[0] : null);
+  const want = location.hash && location.hash !== '#/profiles' && location.hash !== '#/torbox' ? location.hash : '#/';
+  if (p && !(p !== profiles.find((x) => x.id === last) && p.pin)) { await useProfile(p); go(want); return; }
+  go('#/profiles');
+}
+
+function whoView() {
+  chrome(false);
+  view.innerHTML = `<div class="who"><h1>Who's watching?</h1><div class="whogrid">
+    ${profiles.map((p, i) => `<button class="whop" data-i="${i}">${avatar(p, 92)}<span>${esc(p.name)}</span>${p.pin ? '<small>PIN</small>' : ''}</button>`).join('')}
+    </div><button class="btn" id="manage" style="margin-top:28px">Manage profiles</button></div>`;
+  view.querySelectorAll('.whop').forEach((b) => b.onclick = () => enterProfile(profiles[Number(b.dataset.i)]));
+  $('manage').onclick = async () => { if (!profile) await useProfile(profiles[0]); go('#/settings'); };
+}
+
+/** Opens [p], asking for its PIN first if it has one. */
+function enterProfile(p, then = '#/') {
+  if (!p.pin) { useProfile(p).then(() => go(then)); return; }
+  openSheet(`<div style="text-align:center">${avatar(p, 72)}<h2 style="margin:12px 0 4px">${esc(p.name)}</h2><p class="dim small">Enter the PIN</p>
+    <input id="pin" class="pinbox" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off">
+    <div class="msg" id="pinmsg"></div></div>`);
+  const box = $('pin');
+  setTimeout(() => box.focus(), 250);
+  box.oninput = async () => {
+    if (box.value.length < 4) return;
+    if (await pinHash(box.value, p.pin.salt) === p.pin.hash) { closeSheet(); await useProfile(p); go(then); }
+    else if (box.value.length >= 6 || box.value.length === (p.pin.len || 4)) { msg($('pinmsg'), 'err', "That's not the PIN."); box.value = ''; }
+  };
+}
+
+function profileEditor(p) {
+  const editing = !!p;
+  const d = p ? { ...p } : { id: 'p' + Date.now().toString(36), name: '', color: profiles.length % AVATARS.length, kids: false, pin: null, order: profiles.length };
+  openSheet(`<h2 style="margin-top:0">${editing ? 'Edit profile' : 'Add a profile'}</h2>
+    <div style="display:flex;justify-content:center;margin-bottom:14px" id="pv">${avatar(d, 76)}</div>
+    <div class="field"><label for="pname">Name</label><input id="pname" maxlength="18" value="${esc(d.name)}"></div>
+    <div class="field"><label>Colour</label><div class="swatches">${AVATARS.map(([a, b], i) => `<button class="sw${i === d.color ? ' on' : ''}" data-c="${i}" style="background:linear-gradient(135deg,${a},${b})" aria-label="Colour ${i + 1}"></button>`).join('')}</div></div>
+    <label class="toggle"><input type="checkbox" id="pkids" ${d.kids ? 'checked' : ''}><span>Kids profile<small>Only family and animated films and series.</small></span></label>
+    <div class="field" style="margin-top:14px"><label for="ppin">PIN (4 to 6 numbers)${d.pin ? ', leave empty to keep it' : ', optional'}</label><input id="ppin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div>
+    ${d.pin ? '<label class="toggle"><input type="checkbox" id="pnopin"><span>Remove the PIN</span></label>' : ''}
+    <button class="btn primary block" id="psave" style="margin-top:16px">Save</button>
+    ${editing && d.id !== 'main' ? '<button class="btn block danger" id="pdel" style="margin-top:10px">Delete profile</button>' : ''}
+    <div class="msg" id="pmsg"></div>`);
+  const redraw = () => { $('pv').innerHTML = avatar({ ...d, name: $('pname').value || '?', kids: $('pkids').checked }, 76); };
+  $('pname').oninput = redraw; $('pkids').onchange = redraw;
+  $('sheetBody').querySelectorAll('.sw').forEach((b) => b.onclick = () => {
+    d.color = Number(b.dataset.c);
+    $('sheetBody').querySelectorAll('.sw').forEach((x) => x.classList.toggle('on', x === b)); redraw();
+  });
+  $('psave').onclick = async () => {
+    const name = $('pname').value.trim();
+    if (!name) { msg($('pmsg'), 'err', 'Give the profile a name.'); return; }
+    const pin = $('ppin').value.trim();
+    if (pin && !/^\d{4,6}$/.test(pin)) { msg($('pmsg'), 'err', 'A PIN is 4 to 6 numbers.'); return; }
+    d.name = name; d.kids = $('pkids').checked;
+    if (pin) { const salt = b64(crypto.getRandomValues(new Uint8Array(8))); d.pin = { salt, hash: await pinHash(pin, salt), len: pin.length }; }
+    if ($('pnopin') && $('pnopin').checked) d.pin = null;
+    $('psave').disabled = true;
+    try {
+      // Saving any profile saves the first one too, so it isn't only implied any more.
+      const first = profiles.find((x) => x.id === 'main');
+      if (first && first.implicit && d.id !== 'main') await profilesStore.save(first);
+      await profilesStore.save(d);
+      await profilesStore.load();
+      if (profile && profile.id === d.id) await useProfile(profiles.find((x) => x.id === d.id) || profile);
+      closeSheet(); toast('Saved'); route();
+    } catch (e) { msg($('pmsg'), 'err', "That didn't save. Try again."); $('psave').disabled = false; }
+  };
+  const del = $('pdel');
+  if (del) del.onclick = async () => {
+    if (!confirm(`Delete ${d.name}? Their Continue watching and Watchlist go too.`)) return;
+    try {
+      await profilesStore.remove(d); await profilesStore.load();
+      if (profile && profile.id === d.id) await useProfile(profiles[0]);
+      closeSheet(); toast('Deleted'); route();
+    } catch (e) { msg($('pmsg'), 'err', "That didn't work. Try again."); }
+  };
+}
+
+// ------------------------------------------------------------------ per-profile settings and the watchlist
+const setting = {
+  async get(name) {
+    try { const r = await rest('GET', `sync_items?kind=eq.setting&key=eq.${encodeURIComponent(pk(name))}&deleted=eq.false&select=data`); return r && r[0] ? r[0].data.value : null; }
+    catch (e) { return null; }
+  },
+  async set(name, value) {
+    try { await rest('POST', 'sync_items?on_conflict=user_id,kind,key', { user_id: session.user.id, kind: 'setting', key: pk(name), device: 'web', deleted: false, data: { value } }, 'resolution=merge-duplicates,return=minimal'); } catch (e) {}
+  },
+};
+const library = {
+  rows: null,
+  async load(force = false) {
+    if (this.rows && !force) return this.rows;
+    try {
+      const list = await rest('GET', `sync_items?kind=eq.library&deleted=eq.false&${mine()}&select=key,data,updated_at&order=updated_at.desc&limit=300`);
+      this.rows = new Map((list || []).map((r) => [unpk(r.key), { ...r.data, at: Date.parse(r.updated_at) }]));
+    } catch (e) { this.rows = this.rows || new Map(); }
+    return this.rows;
+  },
+  has(id) { return !!(this.rows && this.rows.has(id)); },
+  async toggle(m) {
+    await this.load();
+    const on = !this.has(m.id);
+    const data = { type: m.type, name: m.name, poster: m.poster || '', background: m.background || '' };
+    if (on) this.rows.set(m.id, { ...data, at: Date.now() }); else this.rows.delete(m.id);
+    try { await rest('POST', 'sync_items?on_conflict=user_id,kind,key', { user_id: session.user.id, kind: 'library', key: pk(m.id), device: 'web', deleted: !on, data }, 'resolution=merge-duplicates,return=minimal'); }
+    catch (e) { toast("Couldn't save that. Try again."); }
+    toast(on ? 'Added to your Watchlist' : 'Removed from your Watchlist');
+    return on;
+  },
+};
+
+// ------------------------------------------------------------------ continue watching (saved to the account)
+// One row per film or episode: kind 'progress', key = the video id (tt123, or tt123:1:2 for an episode),
+// prefixed by the profile for profiles other than the first.
+const progress = {
+  rows: null,
+  async load(force = false) {
+    if (this.rows && !force) return this.rows;
+    try {
+      const list = await rest('GET', `sync_items?kind=eq.progress&deleted=eq.false&${mine()}&select=key,data,updated_at&order=updated_at.desc&limit=300`);
+      this.rows = new Map((list || []).map((r) => [unpk(r.key), { ...r.data, at: Date.parse(r.updated_at) }]));
+    } catch (e) { this.rows = this.rows || new Map(); }
+    return this.rows;
+  },
+  get(id) { return this.rows && this.rows.get(id); },
+  body(item, pos, dur, release) {
+    const watched = dur > 0 && pos / dur >= 0.9;
+    return { user_id: session.user.id, kind: 'progress', key: pk(item.id), device: 'web', deleted: false,
+      data: { type: item.type, metaId: item.metaId, name: item.name, poster: item.poster || '', background: item.background || '',
+        season: item.season ?? null, episode: item.episode ?? null, epName: item.epName || '', pos: Math.floor(pos), dur: Math.floor(dur), release: release || '', watched } };
+  },
+  async save(item, pos, dur, release, leaving = false) {
+    if (!session || !profile || !(dur > 0) || pos < 5) return;
+    const b = this.body(item, pos, dur, release);
+    if (this.rows) this.rows.set(item.id, { ...b.data, at: Date.now() });
+    const url = `${SUPABASE_URL}/rest/v1/sync_items?on_conflict=user_id,kind,key`;
+    if (leaving) {
+      // The page is closing: no time to renew the sign-in, so send with what we have and let it go.
+      try {
+        fetch(url, { method: 'POST', keepalive: true, headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(b) });
+      } catch (e) {}
+      return;
+    }
+    try { await rest('POST', 'sync_items?on_conflict=user_id,kind,key', b, 'resolution=merge-duplicates,return=minimal'); } catch (e) {}
+  },
+  async remove(metaId) {
+    if (this.rows) for (const [k, v] of this.rows) if (v.metaId === metaId) this.rows.delete(k);
+    const id = encodeURIComponent(pk(metaId));
+    try { await rest('PATCH', `sync_items?kind=eq.progress&or=(key.eq.${id},key.like.${id}:*)`, { deleted: true }, 'return=minimal'); } catch (e) {}
+  },
+};
+const clock = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`; };
+const minsLeft = (s) => { const m = Math.round(Math.max(0, s) / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m left` : m < 1 ? 'almost done' : `${m}m left`; };
+const epCode = (s, e) => `S${s}E${e}`;
+
+/** The episode after [s]x[e] that has aired, from the series' episode list. */
+function nextEpisode(meta, s, e) {
+  const now = Date.now();
+  const eps = (meta.videos || []).filter((v) => v.season > 0 && v.episode != null).sort((a, b) => a.season - b.season || a.episode - b.episode);
+  return eps.find((v) => (v.season > s || (v.season === s && v.episode > e)) && (!v.released || Date.parse(v.released) <= now)) || null;
+}
+function episodeItem(meta, v) {
+  return { type: 'series', id: `${meta.id}:${v.season}:${v.episode}`, metaId: meta.id, name: meta.name, poster: meta.poster, background: meta.background,
+    season: v.season, episode: v.episode, epName: v.name || v.title || '', label: `${meta.name} · ${epCode(v.season, v.episode)}`, episodeFile: true };
+}
+const movieItem = (meta) => ({ type: 'movie', id: meta.id, metaId: meta.id, name: meta.name, poster: meta.poster, background: meta.background, label: meta.name });
+
+/** For a series: the episode you're part-way through, else the one after the last you finished, else the first. */
+function upNextFor(m) {
+  const eps = (m.videos || []).filter((v) => v.season != null && v.episode != null);
+  const mineRows = [...(progress.rows || new Map()).values()].filter((r) => r.metaId === m.id).sort((a, b) => b.at - a.at);
+  const last = mineRows[0];
+  if (last && !last.watched) { const v = eps.find((x) => x.season === last.season && x.episode === last.episode); if (v) return { v, resume: last.pos, started: true }; }
+  if (last) { const v = nextEpisode(m, last.season, last.episode); if (v) return { v, resume: 0, started: true }; }
+  const v = eps.filter((x) => x.season > 0).sort((a, b) => a.season - b.season || a.episode - b.episode)[0];
+  return v ? { v, resume: 0, started: false } : null;
+}
+
+/** Plays a title straight from a card or the big header: films start, series carry on where you are. */
+async function playTitle(type, id) {
+  if (!tbKey) return needTorBox();
+  const m = await meta(type, id);
+  if (!m) { toast("Couldn't load that title."); return; }
+  if (!kidsOk(m)) { toast('That one isn\'t in Kids.'); return; }
+  await progress.load();
+  if (type === 'movie') return play(movieItem(m));
+  const u = upNextFor(m);
+  if (u) play(episodeItem(m, u.v)); else go(`#/title/series/${encodeURIComponent(id)}`);
+}
+
+/** What the Continue watching row shows: the latest thing per title, or the next episode once one is finished. */
+async function continueItems() {
+  const rows = await progress.load(true);
+  const seen = new Set(), out = [];
+  for (const [, r] of [...rows.entries()].sort((a, b) => b[1].at - a[1].at)) {
+    if (!r.metaId || seen.has(r.metaId)) continue;
+    seen.add(r.metaId);
+    if (!r.watched) {
+      out.push({ item: r.type === 'series'
+        ? { type: 'series', id: `${r.metaId}:${r.season}:${r.episode}`, metaId: r.metaId, name: r.name, poster: r.poster, background: r.background, season: r.season, episode: r.episode, epName: r.epName, label: `${r.name} · ${epCode(r.season, r.episode)}`, episodeFile: true }
+        : { type: 'movie', id: r.metaId, metaId: r.metaId, name: r.name, poster: r.poster, background: r.background, label: r.name }, r });
+    } else if (r.type === 'series') {
+      try {
+        const m = await meta('series', r.metaId);
+        const n = m && nextEpisode(m, r.season, r.episode);
+        if (n && !(rows.get(`${r.metaId}:${n.season}:${n.episode}`) || {}).watched) out.push({ item: episodeItem(m, n), r: null, next: true });
+      } catch (e) {}
+    }
+    if (out.length >= 15) break;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ catalogues (Cinemeta) and artwork
+const cache = new Map();
+async function getJson(url) {
+  if (cache.has(url)) return cache.get(url);
+  const p = fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  cache.set(url, p);
+  p.catch(() => cache.delete(url));
+  return p;
+}
+async function meta(type, id) {
+  try { return (await getJson(`${CINEMETA}/meta/${type}/${encodeURIComponent(id)}.json`)).meta || null; } catch (e) { return null; }
+}
+async function catalog(type, cat, extra) {
+  try {
+    const d = await getJson(`${CINEMETA}/catalog/${type}/${cat}${extra ? '/' + extra : ''}.json`);
+    return (d.metas || []).filter((m) => m.id && m.id.startsWith('tt')).map((m) => ({ ...m, type: m.type || type }));
+  } catch (e) { return []; }
+}
+const art = {
+  poster: (m) => m.poster || `https://images.metahub.space/poster/medium/${m.id}/img`,
+  bg: (m) => m.background || `https://images.metahub.space/background/medium/${m.id}/img`,
+  logo: (m) => m.logo || `https://images.metahub.space/logo/medium/${m.id}/img`,
+};
+/** An image that fades in once loaded, and quietly disappears if there isn't one. */
+const pic = (src, cls = '', alt = '') => src ? `<img class="fade ${cls}" src="${esc(src)}" alt="${esc(alt)}" loading="lazy" decoding="async" onload="this.classList.add('in')" onerror="this.remove()">` : '';
+/** A title's logo art; its name in poster lettering where there's no logo. */
+function logoHtml(m, cls = 'logo') {
+  return `<div class="${cls}"><img src="${esc(art.logo(m))}" alt="${esc(m.name)}" onload="this.parentNode.classList.add('has')" onerror="this.parentNode.classList.add('none');this.remove()"><span class="logotext">${esc(m.name)}</span></div>`;
+}
+
+// Kids profiles: only family and animated titles.
+const KIDS_GENRES = ['Animation', 'Family', 'Kids', 'Children'];
+const kidsOk = (m) => !profile || !profile.kids || (m.genres || []).some((g) => KIDS_GENRES.includes(g));
+
+const posterHtml = (m) => `<a class="poster" href="#/title/${m.type}/${encodeURIComponent(m.id)}"><div class="ph">${pic(art.poster(m), '', m.name)}</div><div class="t">${esc(m.name)}</div></a>`;
+const skeletonRow = (n = 6, wide = false) => Array.from({ length: n }, () => `<div class="${wide ? 'cw' : 'poster'}"><div class="${wide ? 'img' : 'ph'} sk"></div><div class="t sk-line"></div></div>`).join('');
+
+function rowSection(title, loader, opts = {}) {
+  const id = 'row' + Math.random().toString(36).slice(2, 8);
+  setTimeout(() => {
+    const el = $(id); if (!el) return;
+    const io = new IntersectionObserver(async (es) => {
+      if (!es.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      const items = (await loader()).filter(kidsOk).filter((m) => !opts.skip || m.id !== opts.skip).slice(0, 24);
+      const box = $(id); if (!box) return;
+      if (!items.length) { box.closest('section').remove(); return; }
+      box.innerHTML = items.map(posterHtml).join('');
+    }, { rootMargin: '400px 0px' });
+    io.observe(el);
+  });
+  return `<section><h2>${esc(title)}</h2><div class="row" id="${id}">${skeletonRow()}</div></section>`;
+}
+
+// ------------------------------------------------------------------ home
+let heroTimer = 0;
+async function homeView() {
+  setTab('home');
+  const kids = profile && profile.kids;
+  const year = new Date().getFullYear();
+  const rows = kids ? [
+    rowSection('Animated films', () => catalog('movie', 'top', 'genre=Animation')),
+    rowSection('Family films', () => catalog('movie', 'top', 'genre=Family')),
+    rowSection('Animated series', () => catalog('series', 'top', 'genre=Animation')),
+    rowSection('Family series', () => catalog('series', 'top', 'genre=Family')),
+    rowSection('Top rated family films', () => catalog('movie', 'imdbRating', 'genre=Family')),
+  ] : [
+    rowSection('Popular films', () => catalog('movie', 'top')),
+    rowSection('Popular series', () => catalog('series', 'top')),
+    rowSection(`New in ${year}`, async () => { const a = await catalog('movie', 'year', `genre=${year}`); return a.length ? a : catalog('movie', 'year', `genre=${year - 1}`); }),
+    '<div id="because"></div>',
+    rowSection('Top rated films', () => catalog('movie', 'imdbRating')),
+    rowSection('Top rated series', () => catalog('series', 'imdbRating')),
+    rowSection('Action', () => catalog('movie', 'top', 'genre=Action')),
+    rowSection('Comedy', () => catalog('movie', 'top', 'genre=Comedy')),
+    rowSection('Sci-fi', () => catalog('movie', 'top', 'genre=Sci-Fi')),
+    rowSection('Thrillers', () => catalog('movie', 'top', 'genre=Thriller')),
+    rowSection('Horror', () => catalog('movie', 'top', 'genre=Horror')),
+    rowSection('Animation', () => catalog('movie', 'top', 'genre=Animation')),
+    rowSection('Documentaries', () => catalog('movie', 'top', 'genre=Documentary')),
+  ];
+  view.innerHTML = `
+    <section class="hero" id="hero"><div class="slides" id="slides"><div class="slide sk"></div></div><div class="dots" id="dots"></div></section>
+    <div class="page">
+      <section id="cw" hidden><h2>Continue watching</h2><div class="row" id="r0">${skeletonRow(3, true)}</div></section>
+      ${rows.join('')}
+    </div>`;
+  drawHero(kids);
+  drawContinue();
+  if (!kids) drawBecause();
+}
+
+async function drawHero(kids) {
+  const [a, b] = kids
+    ? await Promise.all([catalog('movie', 'top', 'genre=Animation'), catalog('series', 'top', 'genre=Animation')])
+    : await Promise.all([catalog('movie', 'top'), catalog('series', 'top')]);
+  const picks = [];
+  for (let i = 0; i < 6; i++) { if (a[i]) picks.push(a[i]); if (i < 4 && b[i]) picks.push(b[i]); }
+  const full = (await Promise.all(picks.map((m) => meta(m.type, m.id)))).map((m, i) => m ? { ...picks[i], ...m, type: picks[i].type } : picks[i]).filter(kidsOk);
+  const box = $('slides'); if (!box || !full.length) return;
+  await library.load();
+  box.innerHTML = full.map((m, i) => `<div class="slide" data-i="${i}">
+      ${pic(art.bg(m), 'bg')}<div class="shade"></div>
+      <div class="info">
+        ${logoHtml(m)}
+        <div class="meta">${[m.type === 'series' ? 'Series' : 'Film', (m.releaseInfo || m.year || '').toString().slice(0, 9), (m.genres || []).slice(0, 2).join(' · '), m.imdbRating ? '★ ' + m.imdbRating : ''].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</div>
+        <p class="blurb">${esc(m.description || '')}</p>
+        <div class="btns">
+          <button class="btn primary" data-play="${i}">${icon.play} Play</button>
+          <a class="btn glass" href="#/title/${m.type}/${encodeURIComponent(m.id)}">More info</a>
+          <button class="iconbtn glass" data-add="${i}" aria-label="Watchlist">${library.has(m.id) ? icon.check : icon.plus}</button>
+        </div>
+      </div></div>`).join('');
+  $('dots').innerHTML = full.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('');
+  box.querySelectorAll('[data-play]').forEach((el) => el.onclick = () => { const m = full[Number(el.dataset.play)]; playTitle(m.type, m.id); });
+  box.querySelectorAll('[data-add]').forEach((el) => el.onclick = async () => { const on = await library.toggle(full[Number(el.dataset.add)]); el.innerHTML = on ? icon.check : icon.plus; });
+  // Slides move on by themselves every 7 seconds, and pause while you're touching them.
+  let touched = 0;
+  box.addEventListener('touchstart', () => { touched = Date.now(); }, { passive: true });
+  box.addEventListener('scroll', () => {
+    const i = Math.round(box.scrollLeft / box.clientWidth);
+    $('dots').querySelectorAll('i').forEach((d, j) => d.classList.toggle('on', j === i));
+  }, { passive: true });
+  clearInterval(heroTimer);
+  heroTimer = setInterval(() => {
+    const el = $('slides'); if (!el) { clearInterval(heroTimer); return; }
+    if (Date.now() - touched < 9000 || document.hidden) return;
+    const i = Math.round(el.scrollLeft / el.clientWidth);
+    el.scrollTo({ left: ((i + 1) % full.length) * el.clientWidth, behavior: 'smooth' });
+  }, 7000);
+}
+
+function wideCard(c, i) {
+  const r = c.r, pct = r && r.dur ? Math.min(100, Math.round((r.pos / r.dur) * 100)) : 0;
+  const sub = c.item.type === 'series' ? (c.next ? 'Next · ' : '') + epCode(c.item.season, c.item.episode) + (c.item.epName ? ' · ' + c.item.epName : '') : (r ? minsLeft(r.dur - r.pos) : '');
+  const m = { id: c.item.metaId, background: c.item.background, poster: c.item.poster, name: c.item.name };
+  return `<div class="cw" data-i="${i}"><div class="img">${pic(art.bg(m), 'bg')}<div class="cwshade"></div>${logoHtml(m, 'cwlogo')}
+    <span class="playmark">${icon.play}</span><button class="x" data-x="${i}" aria-label="Remove from Continue watching">×</button>${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
+    <div class="t">${esc(c.item.name)}</div><div class="s">${esc(sub)}</div></div>`;
+}
+async function drawContinue(rowId = 'r0', boxId = 'cw') {
+  const items = await continueItems().catch(() => []);
+  const row = $(rowId); if (!row) return;
+  $(boxId).hidden = !items.length;
+  row.innerHTML = items.map(wideCard).join('');
+  row.querySelectorAll('.cw').forEach((el) => el.onclick = (ev) => {
+    const c = items[Number(el.dataset.i)];
+    if (ev.target.closest('.x')) { ev.stopPropagation(); progress.remove(c.item.metaId); el.remove(); if (!row.children.length) $(boxId).hidden = true; return; }
+    play(c.item);
+  });
+}
+
+async function drawBecause() {
+  const rows = await progress.load();
+  const last = [...rows.values()].sort((a, b) => b.at - a.at)[0];
+  if (!last || !last.metaId) return;
+  const m = await meta(last.type, last.metaId);
+  const g = m && (m.genres || [])[0];
+  const box = $('because'); if (!g || !box) return;
+  box.outerHTML = rowSection(`Because you watched ${m.name}`, () => catalog(last.type, 'top', `genre=${encodeURIComponent(g)}`), { skip: m.id });
+}
+
+// ------------------------------------------------------------------ search
+function recentSearches() { try { return JSON.parse(localStorage.getItem('axon.searches.' + (profile && profile.id)) || '[]'); } catch (e) { return []; } }
+function rememberSearch(q) {
+  const list = [q, ...recentSearches().filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 8);
+  try { localStorage.setItem('axon.searches.' + (profile && profile.id), JSON.stringify(list)); } catch (e) {}
+}
+function searchView(q = '') {
+  setTab('search');
+  view.innerHTML = `<div class="page"><div class="bigsearch">${icon.search}<input id="q" type="search" placeholder="Films and series" autocomplete="off" enterkeyhint="search" value="${esc(q)}"></div><div id="res"></div></div>`;
+  const input = $('q');
+  let timer;
+  const run = async (text) => {
+    const box = $('res'); if (!box) return;
+    if (text.length < 2) {
+      const recent = recentSearches();
+      box.innerHTML = recent.length ? `<h2>Recent</h2><div class="chips wrap">${recent.map((r) => `<button data-q="${esc(r)}">${esc(r)}</button>`).join('')}</div>` : '';
+      box.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => { input.value = b.dataset.q; run(b.dataset.q); });
+      return;
+    }
+    box.innerHTML = `<div class="grid">${Array.from({ length: 9 }, () => '<div class="poster"><div class="ph sk"></div></div>').join('')}</div>`;
+    const enc = encodeURIComponent(text);
+    const [a, b] = await Promise.all([catalog('movie', 'top', `search=${enc}`), catalog('series', 'top', `search=${enc}`)]);
+    if (input.value.trim() !== text) return;
+    let all = [...a, ...b];
+    if (profile && profile.kids) {
+      // Search results don't always list genres: look them up.
+      const metas = await Promise.all(all.slice(0, 30).map((m) => m.genres ? m : meta(m.type, m.id).then((x) => x ? { ...m, genres: x.genres } : m)));
+      all = metas.filter(kidsOk);
+    }
+    history.replaceState(null, '', '#/search/' + enc);
+    $('res').innerHTML = all.length ? `<div class="grid">${all.map(posterHtml).join('')}</div>` : '<p class="faint" style="text-align:center;margin-top:30px">Nothing found.</p>';
+    $('res').querySelectorAll('a.poster').forEach((el) => el.addEventListener('click', () => rememberSearch(text)));
+  };
+  input.oninput = () => { clearTimeout(timer); timer = setTimeout(() => run(input.value.trim()), 350); };
+  input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); if (input.value.trim()) rememberSearch(input.value.trim()); } };
+  run(q);
+  if (!q) setTimeout(() => input.focus(), 50);
+}
+
+// ------------------------------------------------------------------ library
+async function libraryView() {
+  setTab('library');
+  view.innerHTML = `<div class="page"><h1 class="pagetitle">Library</h1>
+    <section id="lcw" hidden><h2>Continue watching</h2><div class="row" id="lr0">${skeletonRow(3, true)}</div></section>
+    <section><h2>Watchlist</h2><div class="grid" id="wl">${skeletonRow(6)}</div></section>
+    <section id="wdbox"><h2>Watched</h2><div class="grid" id="wd"></div></section></div>`;
+  drawContinue('lr0', 'lcw');
+  const [lib, rows] = await Promise.all([library.load(true), progress.load(true)]);
+  const wl = [...lib.entries()].map(([id, d]) => ({ id, ...d }));
+  if ($('wl')) $('wl').innerHTML = wl.length ? wl.map(posterHtml).join('') : '<p class="faint small empty">Tap + on any film or series to save it here.</p>';
+  const done = new Map();
+  for (const r of [...rows.values()].sort((a, b) => b.at - a.at)) if (r.watched && !done.has(r.metaId)) done.set(r.metaId, { id: r.metaId, type: r.type, name: r.name, poster: r.poster });
+  if ($('wd')) { if (done.size) $('wd').innerHTML = [...done.values()].map(posterHtml).join(''); else $('wdbox').remove(); }
+}
+
+// ------------------------------------------------------------------ settings
+function settingsView() {
+  setTab('settings');
+  const kids = profile && profile.kids;
+  view.innerHTML = `<div class="page"><h1 class="pagetitle">Settings</h1>
+    <h2>Profiles</h2>
+    <div class="card list">${profiles.map((p, i) => `<div class="li">${avatar(p, 40)}<div class="grow"><b>${esc(p.name)}</b><small>${[p.id === profile.id ? 'Watching now' : '', p.kids ? 'Kids' : '', p.pin ? 'PIN' : ''].filter(Boolean).join(' · ')}</small></div>
+      ${p.id !== profile.id ? `<button class="btn small" data-sw="${i}">Switch</button>` : ''}${kids ? '' : `<button class="iconbtn" data-ed="${i}" aria-label="Edit ${esc(p.name)}">${icon.edit}</button>`}</div>`).join('')}
+      ${kids ? '' : `<button class="li add" id="addp">${icon.plus}<span>Add a profile</span></button>`}</div>
+    ${kids ? '' : `
+    <h2>Theme</h2>
+    <div class="themes">${THEMES.map((t) => `<button class="theme" data-t="${t.id}" style="background:${t.bg}"><i style="background:linear-gradient(135deg,${t.a},${t.b})"></i><span>${t.name}</span></button>`).join('')}</div>
+    <h2>TorBox</h2>
+    <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><div><b>${tbKey ? 'Linked' : 'Not linked'}</b><div class="faint small">Streams and downloads come from your TorBox account.</div></div>${tbKey ? '<span class="badge ready">Ready</span>' : ''}</div>
+      <a class="btn block" style="margin-top:14px" href="#/torbox">${tbKey ? 'Change TorBox key' : 'Link TorBox'}</a></div>
+    <h2>Account</h2>
+    <div class="card"><div class="faint small">Signed in as</div><div style="font-weight:600;margin-bottom:14px;word-break:break-all">${esc(session.user.email)}</div>
+      <button class="btn block" id="out">Sign out of this device</button></div>
+    <p class="faint small" style="margin-top:14px">Signing out clears everything this browser keeps. Your account, profiles and TorBox key stay saved for next time.</p>`}
+  </div>`;
+  let current = null;
+  try { current = localStorage.getItem('axon.theme.' + profile.id) || 'aurora'; } catch (e) { current = 'aurora'; }
+  view.querySelectorAll('.theme').forEach((b) => {
+    b.classList.toggle('on', b.dataset.t === current);
+    b.onclick = () => {
+      applyTheme(b.dataset.t);
+      try { localStorage.setItem('axon.theme.' + profile.id, b.dataset.t); } catch (e) {}
+      setting.set('theme', b.dataset.t);
+      view.querySelectorAll('.theme').forEach((x) => x.classList.toggle('on', x === b));
+    };
+  });
+  view.querySelectorAll('[data-sw]').forEach((b) => b.onclick = () => enterProfile(profiles[Number(b.dataset.sw)], '#/'));
+  view.querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => profileEditor(profiles[Number(b.dataset.ed)]));
+  const add = $('addp'); if (add) add.onclick = () => profileEditor(null);
+  const out = $('out'); if (out) out.onclick = signOut;
+}
+
+// ------------------------------------------------------------------ title pages
+async function titleView(type, id) {
+  setTab(null);
+  view.innerHTML = `<div class="dhero sk"></div><div class="page"><div class="sk-line" style="width:60%;height:22px;margin:16px 0"></div></div>`;
+  const m = await meta(type, id);
+  if (!m) { view.innerHTML = '<p class="dim" style="margin-top:30vh;text-align:center">Couldn\'t load this title.</p>'; return; }
+  m.type = type;
+  if (!kidsOk(m)) {
+    view.innerHTML = `<div class="page" style="text-align:center;margin-top:28vh"><h1>Not in Kids</h1><p class="dim">This one isn't for the Kids profile.</p><a class="btn" href="#/">Back home</a></div>`;
+    return;
+  }
+  await Promise.all([progress.load(), library.load()]);
+  const year = (m.releaseInfo || m.year || '').toString();
+  const trailer = (m.trailerStreams && m.trailerStreams[0] && m.trailerStreams[0].ytId) || (m.trailers && m.trailers[0] && m.trailers[0].source) || null;
+  const cast = (m.cast || []).slice(0, 12);
+  const director = (m.director || []).slice(0, 2);
+  view.innerHTML = `
+    <div class="dhero">${pic(art.bg(m), 'bg')}<div class="shade"></div>
+      <div class="dinfo">${logoHtml(m)}
+        <div class="meta">${[year, m.runtime, (m.genres || []).slice(0, 3).join(' · '), m.imdbRating ? '★ ' + m.imdbRating : ''].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</div></div></div>
+    <div class="page">
+      <div class="dact"><button class="btn primary big" id="play">${icon.play} Play</button>
+        <button class="iconbtn lg" id="dl" aria-label="Download">${icon.download}</button>
+        <button class="iconbtn lg" id="add" aria-label="Watchlist">${library.has(m.id) ? icon.check : icon.plus}</button></div>
+      <div id="resumeNote" class="faint small"></div>
+      <p class="desc clamp" id="desc">${esc(m.description || '')}</p>
+      ${director.length || cast.length ? `<div class="people">${director.length ? `<div><span class="faint">Director</span> ${esc(director.join(', '))}</div>` : ''}${cast.length ? `<div><span class="faint">Starring</span> ${esc(cast.slice(0, 5).join(', '))}</div>` : ''}</div>` : ''}
+      ${type === 'series' ? '<h2>Episodes</h2><div class="chips" id="seasons"></div><div id="eps"></div>' : ''}
+      ${trailer ? `<h2>Trailer</h2><div class="trailer" id="trailer" data-yt="${esc(trailer)}"><img src="https://i.ytimg.com/vi/${esc(trailer)}/hqdefault.jpg" alt="" loading="lazy"><span class="playmark big">${icon.play}</span></div>` : ''}
+      ${cast.length ? `<h2>Cast</h2><div class="chips">${cast.map((c) => `<button data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
+      <div id="more"></div>
+    </div>`;
+  $('desc').onclick = () => $('desc').classList.toggle('clamp');
+  $('add').onclick = async () => { const on = await library.toggle(m); $('add').innerHTML = on ? icon.check : icon.plus; };
+  const t = $('trailer');
+  if (t) t.onclick = () => { t.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(t.dataset.yt)}?autoplay=1&playsinline=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Trailer"></iframe>`; };
+  view.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => go('#/search/' + encodeURIComponent(b.dataset.c)));
+  const g = (m.genres || [])[0];
+  if (g) $('more').outerHTML = rowSection('More like this', () => catalog(type, 'top', `genre=${encodeURIComponent(g)}`), { skip: m.id });
+
+  if (type === 'movie') {
+    const item = movieItem(m), p = progress.get(id);
+    if (p && !p.watched && p.pos > 30) { $('play').innerHTML = `${icon.play} Resume`; $('resumeNote').textContent = `Stopped at ${clock(p.pos)} · ${minsLeft(p.dur - p.pos)}`; }
+    $('play').onclick = () => play(item);
+    $('dl').onclick = () => downloads(item);
+    return;
+  }
+  const eps = (m.videos || []).filter((v) => v.season != null && v.episode != null);
+  const seasons = [...new Set(eps.map((v) => v.season))].sort((a, b) => (a || 99) - (b || 99));
+  const u = upNextFor(m);
+  if (u) {
+    $('play').innerHTML = `${icon.play} ${u.resume > 30 ? 'Resume' : u.started ? 'Next' : 'Play'} ${epCode(u.v.season, u.v.episode)}`;
+    if (u.v.name || u.v.title) $('resumeNote').textContent = (u.v.name || u.v.title) + (u.resume > 30 ? ` · stopped at ${clock(u.resume)}` : '');
+    $('play').onclick = () => play(episodeItem(m, u.v));
+    $('dl').onclick = () => downloads(episodeItem(m, u.v));
+  } else { $('play').disabled = true; $('dl').disabled = true; }
+  let pick = (u && u.v.season) ?? seasons.find((s) => s > 0) ?? seasons[0];
+  const drawSeason = () => {
+    $('seasons').innerHTML = seasons.map((s) => `<button data-s="${s}" aria-pressed="${s === pick}">${s === 0 ? 'Specials' : 'Season ' + s}</button>`).join('');
+    $('seasons').querySelectorAll('button').forEach((b) => b.onclick = () => { pick = Number(b.dataset.s); drawSeason(); });
+    const list = eps.filter((v) => v.season === pick).sort((a, b) => a.episode - b.episode);
+    const now = Date.now();
+    $('eps').innerHTML = list.map((v) => {
+      const aired = !v.released || new Date(v.released).getTime() <= now;
+      const p = progress.get(`${m.id}:${v.season}:${v.episode}`);
+      const bar = p ? `<div class="bar"><i style="width:${p.watched ? 100 : Math.min(100, Math.round((p.pos / (p.dur || 1)) * 100))}%"></i></div>` : '';
+      const about = v.overview || v.description || '';
+      return `<div class="ep${aired ? ' tap' : ''}" data-e="${v.episode}">
+        <div class="eprow"><div class="thumb">${pic(v.thumbnail)}${bar}${aired ? `<span class="playmark">${icon.play}</span>` : ''}</div>
+        <div class="info"><div class="name">${v.episode}. ${esc(v.name || v.title || 'Episode ' + v.episode)}${p && p.watched ? ' <span class="badge ready">✓</span>' : ''}</div>
+          <div class="when">${v.released ? new Date(v.released).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}${aired ? '' : ' · not out yet'}${p && !p.watched && p.pos > 30 ? ' · stopped at ' + clock(p.pos) : ''}</div></div>
+        ${aired ? `<button class="iconbtn dl" aria-label="Download episode ${v.episode}">${icon.download}</button>` : ''}</div>
+        ${about ? `<p class="epdesc">${esc(about)}</p>` : ''}
+      </div>`;
+    }).join('') || '<p class="faint">No episodes listed.</p>';
+    const byNum = (n) => list.find((v) => v.episode === n);
+    $('eps').querySelectorAll('.ep.tap').forEach((row) => row.onclick = (ev) => {
+      const v = byNum(Number(row.dataset.e));
+      if (ev.target.closest('.dl')) downloads(episodeItem(m, v)); else play(episodeItem(m, v));
+    });
+  };
+  if (seasons.length) drawSeason(); else $('eps').innerHTML = '<p class="faint">No episodes listed.</p>';
+}
+
+// ------------------------------------------------------------------ icons
+const svg = (d, w = 20) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const icon = {
+  play: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>',
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  download: svg('<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'),
+  search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>', 18),
+  edit: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/>', 18),
+};
+
+// ------------------------------------------------------------------ sources (TorBox via Torrentio)
+function parseStream(s) {
+  const name = s.name || '', title = s.title || s.description || '';
+  const tag = (name.split('\n')[1] || name).toLowerCase();
+  const lines = title.split('\n');
+  const text = lines.filter((l) => !/👤|💾|⚙️/.test(l)).join(' ');
+  const all = (name + ' ' + title).toLowerCase();
+  const low = (tag + ' ' + text).toLowerCase();
+  let res = 0;
+  if (/2160|4k|uhd/.test(tag)) res = 2160; else if (/1080/.test(tag)) res = 1080; else if (/720/.test(tag)) res = 720; else if (/480|576|360|sd/.test(tag)) res = 480;
+  if (!res) { if (/2160p|\b4k\b/.test(all)) res = 2160; else if (/1080p/.test(all)) res = 1080; else if (/720p/.test(all)) res = 720; else if (/480p/.test(all)) res = 480; }
+  const sz = title.match(/💾\s*([\d.,]+)\s*(TB|GB|MB)/i);
+  const gb = sz ? parseFloat(sz[1].replace(',', '.')) * ({ tb: 1024, gb: 1, mb: 1 / 1024 })[sz[2].toLowerCase()] : 0;
+  const seeds = parseInt((title.match(/👤\s*(\d+)/) || [])[1] || '0', 10);
+  const release = lines[0].trim();
+  const junk = /\b(cam|hdcam|camrip|ts|hdts|telesync|tc|telecine|scr|screener)\b/i.test(tag + ' ' + release);
+  // What's inside, from the names (usually accurate, not always: playback checks too).
+  const exts = text.match(/\.(mkv|mp4|m4v|mov|avi|webm|wmv|ts|m2ts|iso)\b/gi);
+  const ext = exts ? exts[exts.length - 1].slice(1).toLowerCase() : null;
+  const video = /x\.?265|h\.?265|hevc/.test(low) ? 'hevc' : /\bav1\b/.test(low) ? 'av1' : /x\.?264|h\.?264|\bavc\b/.test(low) ? 'h264' : null;
+  const audio = /truehd/.test(low) ? 'truehd' : /\bdts/.test(low) ? 'dts' : /ddp|dd\+|e-?ac-?3/.test(low) ? 'eac3'
+    : /\bdd[ .]?[25]|\bac-?3\b|\bdd\b|dolby ?digital/.test(low) ? 'ac3' : /\baac/.test(low) ? 'aac' : /\bopus\b/.test(low) ? 'opus' : /\bflac\b/.test(low) ? 'flac' : /\bmp3\b/.test(low) ? 'mp3' : null;
+  return { url: s.url, cached: /\[TB\+\]/i.test(name) || /\+\]/.test(name), res, gb, seeds, release, junk, hash: s.infoHash || s.url,
+    ext, video, audio, remux: /remux|bdmv|full.?disc/.test(low), tenbit: /10.?bit|hi10/.test(low) };
+}
+
+/** What this browser can play, asked of the browser itself. */
+const caps = (() => {
+  const v = document.createElement('video'), c = (t) => { try { return !!v.canPlayType(t); } catch (e) { return false; } };
+  const ua = navigator.userAgent;
+  const apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox/.test(ua));
+  return {
+    apple,
+    mkv: !apple && (c('video/x-matroska') || /Chrome|Chromium|Edg/.test(ua)),
+    webm: c('video/webm'),
+    hevc: c('video/mp4; codecs="hvc1.1.6.L93.B0"'),
+    av1: c('video/mp4; codecs="av01.0.05M.08"'),
+    ac3: c('audio/mp4; codecs="ac-3"'),
+    eac3: c('audio/mp4; codecs="ec-3"'),
+    flac: c('audio/mp4; codecs="flac"'),
+    opus: c('audio/mp4; codecs="opus"') || c('audio/webm; codecs="opus"'),
+  };
+})();
+
+/** 2: should play; 1: might (the name doesn't say enough); 0: won't play in this browser. */
+function playable(s) {
+  if (!s.url || !s.cached || s.junk || s.remux) return 0;
+  let sure = 2;
+  const e = s.ext;
+  if (['avi', 'wmv', 'ts', 'm2ts', 'iso'].includes(e)) return 0;
+  if (e === 'mkv' && !caps.mkv) return 0;
+  if (e === 'webm' && !caps.webm) return 0;
+  if (!e) { if (!caps.mkv) sure = 1; }
+  if (s.video === 'hevc' && !caps.hevc) return 0;
+  if (s.video === 'av1' && !caps.av1) return 0;
+  if (s.video === 'h264' && s.tenbit) return 0;
+  if (!s.video) sure = Math.min(sure, 1);
+  const a = s.audio;
+  if (a === 'truehd' || a === 'dts') return 0;
+  if ((a === 'eac3' && !caps.eac3) || (a === 'ac3' && !caps.ac3) || (a === 'flac' && !caps.flac) || (a === 'opus' && !caps.opus)) return 0;
+  if (!a) sure = Math.min(sure, 1);
+  return sure;
+}
+
+async function fetchStreams(item) {
+  const url = `${TORRENTIO}/torbox=${encodeURIComponent(tbKey)}/stream/${item.type}/${encodeURIComponent(item.id)}.json`;
+  const d = await fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  return (d.streams || []).map(parseStream);
+}
+
+/** Best first for watching on a phone: sure-to-play, then 1080p at a streamable size, then the rest. */
+function playOrder(list, episode, preferRelease) {
+  const sane = episode ? [0.3, 4] : [1, 10];
+  const resScore = { 1080: 40, 720: 30, 2160: 20, 480: 10, 0: 0 };
+  const score = (s) => s.ok * 1000 + (s.release && s.release === preferRelease ? 500 : 0) + resScore[s.res] + (s.gb >= sane[0] && s.gb <= sane[1] ? 20 : 0) + Math.min(s.seeds, 100) / 10;
+  return list.map((s) => ({ ...s, ok: playable(s) })).filter((s) => s.ok > 0).sort((a, b) => score(b) - score(a));
+}
+
+// ------------------------------------------------------------------ the bottom sheet
+const fmtSize = (gb) => gb >= 1 ? gb.toFixed(gb >= 10 ? 0 : 1) + ' GB' : Math.round(gb * 1024) + ' MB';
+let onSheetClose = null;
+function openSheet(html) {
+  $('sheetBody').innerHTML = html;
+  $('sheetBg').style.display = 'block';
+  requestAnimationFrame(() => $('sheet').classList.add('open'));
+}
+function closeSheet() {
+  if (onSheetClose) { const f = onSheetClose; onSheetClose = null; f(); }
+  $('sheet').classList.remove('open');
+  $('sheetBg').style.display = 'none';
+  const v = $('sheetBody').querySelector('video'); if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+}
+$('sheetBg').onclick = closeSheet;
+$('sheetClose').onclick = closeSheet;
+
+function needTorBox() {
+  openSheet(`<h2 style="margin-top:0">Link TorBox first</h2><p class="dim small">Watching and downloads come from your TorBox account.</p><a class="btn primary block" href="#/torbox" id="lk">Link TorBox</a>`);
+  $('lk').onclick = closeSheet;
+}
+
+// ------------------------------------------------------------------ playing in the browser
+async function play(item) {
+  if (!tbKey) return needTorBox();
+  clearInterval(upNextTimer);
+  const old = $('vid'); if (old) { old.pause(); old.removeAttribute('src'); old.load(); }
+  await progress.load();
+  const saved = progress.get(item.id);
+  const startAt = saved && !saved.watched && saved.pos > 30 ? saved.pos : 0;
+  openSheet(`<h2 style="margin-top:0">${esc(item.label)}</h2><div class="spin"></div>`);
+  let list;
+  try { list = playOrder(await fetchStreams(item), !!item.episodeFile, saved && saved.release); }
+  catch (e) {
+    $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2><div class="msg err">Couldn't get sources right now. Check your connection and try again.</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
+    $('again').onclick = () => play(item);
+    return;
+  }
+  if (!list.length) {
+    $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2>
+      <div class="msg err">None of the ready versions of this play in ${caps.apple ? "an iPhone's" : 'this'} browser (they're MKV files or have cinema sound).</div>
+      <p class="dim small">Download it instead and open it in VLC.</p><button class="btn primary block" id="todl">Download</button>`;
+    $('todl').onclick = () => downloads(item);
+    return;
+  }
+  $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2>
+    ${item.epName ? `<div class="dim small" style="margin:-6px 0 10px">${esc(item.epName)}</div>` : ''}
+    <video id="vid" controls playsinline preload="auto"></video>
+    <div class="now small" id="now"></div>
+    <h2 style="font-size:15px;margin:16px 0 2px">Other versions</h2><div class="faint small" style="margin-bottom:8px">No sound or stuck? Pick another one.</div><div id="vers"></div>`;
+  const vid = $('vid');
+  let idx = -1, watchdog = 0, lastSave = 0, failed = new Set();
+  const current = () => list[idx];
+  const save = (leaving) => { const s = current(); if (s && vid.duration) progress.save(item, vid.currentTime, vid.duration, s.release, leaving); };
+  const drawList = () => {
+    $('vers').innerHTML = list.slice(0, 10).map((s, i) => `<button class="ver${i === idx ? ' on' : ''}" data-i="${i}" ${failed.has(i) ? 'disabled' : ''}>
+      <span><b>${s.res ? (s.res === 2160 ? '4K' : s.res + 'p') : '?'}</b> · ${fmtSize(s.gb)}${failed.has(i) ? ' · didn\'t play' : i === idx ? ' · playing' : ''}</span><span class="rel">${esc(s.release)}</span></button>`).join('');
+    $('vers').querySelectorAll('button.ver').forEach((b) => b.onclick = () => start(Number(b.dataset.i), vid.currentTime || startAt));
+  };
+  const next = (why) => {
+    failed.add(idx);
+    const at = vid.currentTime || startAt;
+    const n = list.findIndex((_, i) => i > idx && !failed.has(i));
+    if (n < 0) { $('now').innerHTML = `<span style="color:var(--err)">No version played here. Use Download and VLC instead.</span>`; drawList(); return; }
+    toast(why + ' Trying another version…');
+    start(n, at);
+  };
+  const start = (i, at) => {
+    clearTimeout(watchdog);
+    idx = i;
+    const s = current();
+    $('now').textContent = `${s.res ? (s.res === 2160 ? '4K' : s.res + 'p') : ''} · ${fmtSize(s.gb)} · ${s.release}`;
+    drawList();
+    vid.src = s.url;
+    vid.load();
+    vid.onloadedmetadata = () => {
+      clearTimeout(watchdog);
+      if (at > 0 && at < vid.duration - 10) vid.currentTime = at;
+      vid.play().catch(() => {});
+    };
+    vid.onerror = () => next("That version doesn't play here.");
+    watchdog = setTimeout(() => { if (vid.readyState < 1) next('That version is taking too long.'); }, 20000);
+  };
+  vid.ontimeupdate = () => { if (Date.now() - lastSave > 15000 && !vid.paused) { lastSave = Date.now(); save(false); } };
+  vid.onpause = () => save(false);
+  vid.onended = () => { save(false); if (item.type === 'series') upNext(item); };
+  onSheetClose = () => { clearTimeout(watchdog); clearInterval(upNextTimer); save(false); saveNow = null; };
+  saveNow = save;
+  start(0, startAt);
+}
+let saveNow = null;
+// Leaving the page or switching apps: keep the place.
+window.addEventListener('pagehide', () => { if (saveNow) saveNow(true); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveNow) saveNow(true); });
+
+/** When an episode ends: the next one starts in 10 seconds, unless you say otherwise. */
+let upNextTimer = 0;
+async function upNext(item) {
+  const m = await meta('series', item.metaId);
+  const n = m && nextEpisode(m, item.season, item.episode);
+  const vid = $('vid');
+  if (!n || !vid) return;
+  try { if (vid.webkitDisplayingFullscreen) vid.webkitExitFullscreen(); else if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+  const next = episodeItem(m, n);
+  const box = document.createElement('div');
+  box.className = 'upnext';
+  box.innerHTML = `<div class="faint small">Up next</div><div class="unt">${esc(epCode(n.season, n.episode))} · ${esc(next.epName || 'Episode ' + n.episode)}</div>
+    <div class="btns"><button class="btn primary" id="unGo">Play now · <span id="unN">10</span></button><button class="btn" id="unNo">Cancel</button></div>`;
+  vid.insertAdjacentElement('afterend', box);
+  let left = 10;
+  clearInterval(upNextTimer);
+  upNextTimer = setInterval(() => {
+    left--; const el = $('unN'); if (el) el.textContent = left;
+    if (left <= 0) { clearInterval(upNextTimer); play(next); }
+  }, 1000);
+  $('unGo').onclick = () => { clearInterval(upNextTimer); play(next); };
+  $('unNo').onclick = () => { clearInterval(upNextTimer); box.remove(); };
+}
+
+// ------------------------------------------------------------------ downloads
+/** Best and backup for each choice: ready-to-go files first, then the size that suits the choice. */
+function pickTiers(list, episode) {
+  const ok = list.filter((s) => s.url && !s.junk && s.gb > 0.05);
+  const sane = episode ? [0.4, 5] : [1.5, 16];       // a good 1080p file
+  const small = episode ? 0.75 : 1.6;                   // "quick download" ceiling in GB
+  const rank = (score) => (a, b) => (b.cached - a.cached) || (score(b) - score(a));
+  const big = episode ? 8 : 30;                          // past this, a 4K file is a remux: too much to download
+  const tiers = [
+    { q: '4K', items: ok.filter((s) => s.res === 2160).sort(rank((s) => (s.gb <= big ? 1000 : 0) + s.gb + Math.min(s.seeds, 50) / 50)) },
+    { q: '1080p', items: ok.filter((s) => s.res === 1080).sort(rank((s) => (s.gb >= sane[0] && s.gb <= sane[1] ? 100 : 0) + Math.min(s.seeds, 100) / 10 + Math.min(s.gb, sane[1]) / 4)) },
+    { q: 'Smaller', items: ok.filter((s) => s.res && s.res <= 720 && s.gb <= small * 1.6).sort(rank((s) => (s.gb <= small ? 100 : 0) + s.res / 100 + Math.min(s.seeds, 50) / 25)) },
+  ];
+  // No small file at 720p or below: the smallest 1080p instead.
+  if (!tiers[2].items.length) tiers[2].items = ok.filter((s) => s.res === 1080 && s.gb <= small * 2.5).sort(rank((s) => -s.gb));
+  for (const t of tiers) {
+    const best = t.items[0];
+    t.best = best;
+    t.backup = t.items.find((s) => s !== best && s.hash !== best.hash && s.release !== best.release) || null;
+  }
+  return tiers;
+}
+
+async function downloads(item) {
+  if (!tbKey) return needTorBox();
+  openSheet(`<h2 style="margin-top:0">Download · ${esc(item.label)}</h2><div class="spin"></div>`);
+  let streams = [];
+  try { streams = await fetchStreams(item); }
+  catch (e) {
+    $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2><div class="msg err">Couldn't get sources right now. Check your connection and try again.</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
+    $('again').onclick = () => downloads(item);
+    return;
+  }
+  const tiers = pickTiers(streams, !!item.episodeFile);
+  const badge = (s) => s.cached ? '<span class="badge ready">Ready</span>' : '<span class="badge wait">Not ready</span>';
+  const card = (t, i) => {
+    if (!t.best) return `<div class="empty"><b>${t.q}</b> · none found</div>`;
+    const b = t.best, k = t.backup;
+    return `<div class="tier">
+      <div class="head"><div class="q">${t.q}${badge(b)}</div><div class="size">${fmtSize(b.gb)}</div></div>
+      <div class="rel">${esc(b.release)}</div>
+      <div class="btns">
+        <button class="btn primary" data-t="${i}" data-w="best">Download</button>
+        ${k ? `<button class="btn" data-t="${i}" data-w="backup">Backup · ${fmtSize(k.gb)}${k.cached ? '' : ' ⏳'}</button>` : '<button class="btn" disabled>No backup</button>'}
+      </div>
+    </div>`;
+  };
+  $('sheetBody').innerHTML = `<h2 style="margin-top:0">Download · ${esc(item.label)}</h2>
+    ${tiers.map(card).join('')}
+    <p class="faint small">Ready files download straight away. A file that isn't ready has to be fetched by TorBox first: tap it once, then come back in a few minutes. On ${caps.apple ? 'an iPhone' : 'a phone'}, open MKV files with VLC.</p>`;
+  $('sheetBody').querySelectorAll('button[data-t]').forEach((btn) => btn.onclick = () => {
+    const t = tiers[Number(btn.dataset.t)];
+    const s = btn.dataset.w === 'best' ? t.best : t.backup;
+    if (!s) return;
+    if (!s.cached) {
+      // Asking for it makes TorBox start fetching; until then the link only gives a placeholder clip.
+      fetch(s.url, { mode: 'no-cors', redirect: 'manual' }).catch(() => {});
+      toast('TorBox has started fetching this. Try again in a few minutes, or pick a Ready one.');
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = s.url; a.rel = 'noopener noreferrer'; a.target = '_blank';
+    document.body.append(a); a.click(); a.remove();
+    toast('Download starting…');
+  });
+}
+
+// ------------------------------------------------------------------ routing
+function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+async function route() {
+  if (!session) { authView('in'); return; }
+  closeSheet();
+  clearInterval(heroTimer);
+  const h = location.hash.replace(/^#/, '') || '/';
+  const parts = h.split('/').filter(Boolean);
+  if (parts[0] === 'profiles') { if (!profiles.length) await profilesStore.load(); return whoView(); }
+  if (!profile) return start();
+  if (parts[0] === 'torbox') return setupView(true);
+  chrome(true);
+  window.scrollTo(0, 0);
+  $('top').classList.toggle('over', !parts.length || parts[0] === 'title');
+  if (parts[0] === 'title' && parts[2]) return titleView(parts[1], decodeURIComponent(parts[2]));
+  if (parts[0] === 'search') return searchView(parts[1] ? decodeURIComponent(parts[1]) : '');
+  if (parts[0] === 'library') return libraryView();
+  if (parts[0] === 'settings') return settingsView();
+  return homeView();
+}
+window.addEventListener('hashchange', route);
+$('me').onclick = () => go('#/profiles');
+
+(async () => {
+  try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { session = null; }
+  if (!session || !session.refresh_token) { session = null; authView('in'); return; }
+  try { const last = localStorage.getItem('axon.profile.' + session.user.id); const t = last && localStorage.getItem('axon.theme.' + last); if (t) applyTheme(t); } catch (e) {}
+  view.innerHTML = '<div class="spin" style="margin-top:40vh"></div>';
+  try {
+    const state = await unlock(null);
+    if (state === 'locked') { unlockView(); return; }
+  } catch (e) {
+    toast("Couldn't reach your account; TorBox isn't unlocked yet");
+  }
+  start();
+})();
+
