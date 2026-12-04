@@ -935,11 +935,18 @@ function addonSheet(done) {
   $('ago').onclick = async () => {
     let link = $('aurl').value.trim().replace(/^stremio:\/\//i, 'https://');
     if (!/^https?:\/\//i.test(link)) { msg($('amsg'), 'err', 'That doesn\'t look like a link. It starts with https:// or stremio://'); return; }
-    const base = link.replace(/\/manifest\.json.*$/i, '').replace(/\/+$/, '');
+    // Accept the install link, or a configure page link of the same add-on.
+    const base = link.split('#')[0].replace(/\/manifest\.json.*$/i, '').replace(/\/configure\/?$/i, '').replace(/\/+$/, '');
     $('ago').disabled = true;
     msg($('amsg'), 'work', 'Checking the add-on…');
     try {
-      const m = await fetch(base + '/manifest.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+      const m = await fetch(base + '/manifest.json').then(async (r) => {
+        const text = await r.text();
+        let j = null;
+        try { j = JSON.parse(text); } catch (e) {}
+        if (!j || typeof j !== 'object' || !j.id) throw new Error("That's a web page, not an add-on link. On the add-on's page, use its install or copy link: the one that ends in manifest.json (or starts with stremio://).");
+        return j;
+      });
       const res = resourceNames(m);
       const hasStreams = res.includes('stream'), hasCatalogs = res.includes('catalog') && (m.catalogs || []).length > 0;
       if (!hasStreams && !hasCatalogs) throw new Error("That add-on doesn't give sources or catalogues.");
@@ -952,7 +959,7 @@ function addonSheet(done) {
       toast(`${m.name || 'Add-on'} added` + (hasCatalogs ? (adult ? ': its catalogues show on this profile only' : ': its catalogues are on Home') : ': Axon gets sources from it now'));
       if (done) done();
     } catch (e) {
-      msg($('amsg'), 'err', /Failed to fetch|NetworkError|^\d+$/.test(e.message) ? "Couldn't reach that add-on. Check the link and your connection." : e.message);
+      msg($('amsg'), 'err', /Failed to fetch|NetworkError|Load failed|expected pattern|^\d+$/.test(e.message) ? "Couldn't reach that add-on. Check it's the install link (ending in manifest.json) and that your VPN is on if you need it." : e.message);
       $('ago').disabled = false;
     }
   };
@@ -1602,7 +1609,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 8;
+const VERSION = 9;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
