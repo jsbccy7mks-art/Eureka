@@ -1494,6 +1494,24 @@ async function route() {
 window.addEventListener('hashchange', route);
 $('me').onclick = () => go('#/profiles');
 
+// ------------------------------------------------------------------ staying up to date
+// A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
+// latest version number (never cached); if it's newer, load the new page once.
+const VERSION = 7;
+async function checkForUpdate() {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const v = (await r.json()).v;
+    if (!(v > VERSION)) return;
+    if (sessionStorage.getItem('axon.updatedTo') === String(v)) return;   // tried already: don't loop
+    sessionStorage.setItem('axon.updatedTo', String(v));
+    if (document.getElementById('vid') && !document.getElementById('vid').paused) return;   // not mid-film
+    location.replace(location.pathname + '?v=' + v + (location.hash || ''));
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+checkForUpdate();
+
 captureReturn();
 (async () => {
   try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { session = null; }
