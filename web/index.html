@@ -233,6 +233,12 @@
   @keyframes s { to { transform: rotate(360deg); } }
   .toast { position: fixed; left: 50%; bottom: calc(24px + var(--safe-b)); transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-size: 14px; font-weight: 600; z-index: 40; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; text-align: center; }
   .toast.show { opacity: 1; }
+  .seg { display: flex; gap: 4px; background: var(--panel2); padding: 4px; border-radius: 12px; }
+  .seg button { flex: 1; padding: 10px; border: 0; border-radius: 9px; background: none; color: var(--dim); font-weight: 600; cursor: pointer; }
+  .seg button.on { background: linear-gradient(90deg, var(--a), var(--b)); color: #fff; }
+  .mstep { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 18px 0; }
+  .mval { font-size: 26px; font-weight: 800; text-align: center; flex: 1; line-height: 1.1; }
+  .mval small { display: block; font-size: 12px; font-weight: 500; color: var(--faint); }
   [hidden] { display: none !important; }
 
   [hidden] { display: none !important; }
@@ -254,6 +260,6 @@
 <div class="sheet-bg" id="sheetBg"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><button class="iconbtn close" id="sheetClose" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div id="sheetBody"></div></div>
 <div class="toast" id="toast"></div>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

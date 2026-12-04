@@ -337,12 +337,14 @@ async function useProfile(p) {
   try { theme = localStorage.getItem('axon.theme.' + p.id); } catch (e) {}
   applyTheme(theme || 'aurora');
   $('me').innerHTML = avatar(p, 32);
+  setting.get('player').then((v) => { if (v) try { localStorage.setItem('axon.player.' + p.id, v); } catch (e) {} });
   setting.get('theme').then((t) => { if (t && t !== theme) { applyTheme(t); try { localStorage.setItem('axon.theme.' + p.id, t); } catch (e) {} } });
 }
 
 /** After signing in: who's watching (when there's a choice), then Home. */
 async function start() {
   await profilesStore.load();
+  setTimeout(checkExternal, 400);
   let last = null;
   try { last = localStorage.getItem(lastProfileKey()); } catch (e) {}
   const p = profiles.find((x) => x.id === last) || (profiles.length === 1 ? profiles[0] : null);
@@ -460,6 +462,8 @@ const library = {
 // ------------------------------------------------------------------ continue watching (saved to the account)
 // One row per film or episode: kind 'progress', key = the video id (tt123, or tt123:1:2 for an episode),
 // prefixed by the profile for profiles other than the first.
+const WATCHED_AT = 0.92;
+const keyFor = (profileId, k) => profileId === 'main' ? k : `${profileId}|${k}`;
 const progress = {
   rows: null,
   async load(force = false) {
@@ -471,9 +475,9 @@ const progress = {
     return this.rows;
   },
   get(id) { return this.rows && this.rows.get(id); },
-  body(item, pos, dur, release) {
-    const watched = dur > 0 && pos / dur >= 0.9;
-    return { user_id: session.user.id, kind: 'progress', key: pk(item.id), device: 'web', deleted: false,
+  body(item, pos, dur, release, profileId) {
+    const watched = dur > 0 && pos / dur >= WATCHED_AT;
+    return { user_id: session.user.id, kind: 'progress', key: profileId ? keyFor(profileId, item.id) : pk(item.id), device: 'web', deleted: false,
       data: { type: item.type, metaId: item.metaId, name: item.name, poster: item.poster || '', background: item.background || '',
         season: item.season ?? null, episode: item.episode ?? null, epName: item.epName || '', pos: Math.floor(pos), dur: Math.floor(dur), release: release || '', watched } };
   },
@@ -531,9 +535,9 @@ async function playTitle(type, id) {
   if (!m) { toast("Couldn't load that title."); return; }
   if (!kidsOk(m)) { toast('That one isn\'t in Kids.'); return; }
   await progress.load();
-  if (type === 'movie') return play(movieItem(m));
+  if (type === 'movie') return playAny(movieItem(m));
   const u = upNextFor(m);
-  if (u) play(episodeItem(m, u.v)); else go(`#/title/series/${encodeURIComponent(id)}`);
+  if (u) playAny(episodeItem(m, u.v)); else go(`#/title/series/${encodeURIComponent(id)}`);
 }
 
 /** What the Continue watching row shows: the latest thing per title, or the next episode once one is finished. */
@@ -707,7 +711,7 @@ async function drawContinue(rowId = 'r0', boxId = 'cw') {
   row.querySelectorAll('.cw').forEach((el) => el.onclick = (ev) => {
     const c = items[Number(el.dataset.i)];
     if (ev.target.closest('.x')) { ev.stopPropagation(); progress.remove(c.item.metaId); el.remove(); if (!row.children.length) $(boxId).hidden = true; return; }
-    play(c.item);
+    playAny(c.item);
   });
 }
 
@@ -788,6 +792,9 @@ function settingsView() {
     ${kids ? '' : `
     <h2>Theme</h2>
     <div class="themes">${THEMES.map((t) => `<button class="theme" data-t="${t.id}" style="background:${t.bg}"><i style="background:linear-gradient(135deg,${t.a},${t.b})"></i><span>${t.name}</span></button>`).join('')}</div>
+    <h2>Playback</h2>
+    <div class="card"><div class="seg" id="seg">${[['lenna', 'Lenna'], ['browser', 'Browser']].map(([k, n]) => `<button data-pl="${k}" class="${playerChoice() === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div class="faint small" style="margin-top:10px">Lenna plays every version (4K, HDR, cinema sound) and Axon saves where you stopped when you close it. The browser only plays some versions.</div></div>
     <h2>TorBox</h2>
     <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><div><b>${tbKey ? 'Linked' : 'Not linked'}</b><div class="faint small">Streams and downloads come from your TorBox account.</div></div>${tbKey ? '<span class="badge ready">Ready</span>' : ''}</div>
       <a class="btn block" style="margin-top:14px" href="#/torbox">${tbKey ? 'Change TorBox key' : 'Link TorBox'}</a></div>
@@ -811,6 +818,10 @@ function settingsView() {
   view.querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => profileEditor(profiles[Number(b.dataset.ed)]));
   const add = $('addp'); if (add) add.onclick = () => profileEditor(null);
   const out = $('out'); if (out) out.onclick = signOut;
+  view.querySelectorAll('[data-pl]').forEach((b) => b.onclick = () => {
+    setPlayerChoice(b.dataset.pl);
+    view.querySelectorAll('[data-pl]').forEach((x) => x.classList.toggle('on', x === b));
+  });
 }
 
 // ------------------------------------------------------------------ title pages
@@ -856,7 +867,7 @@ async function titleView(type, id) {
   if (type === 'movie') {
     const item = movieItem(m), p = progress.get(id);
     if (p && !p.watched && p.pos > 30) { $('play').innerHTML = `${icon.play} Resume`; $('resumeNote').textContent = `Stopped at ${clock(p.pos)} · ${minsLeft(p.dur - p.pos)}`; }
-    $('play').onclick = () => play(item);
+    $('play').onclick = () => playAny(item);
     $('dl').onclick = () => downloads(item);
     return;
   }
@@ -866,7 +877,7 @@ async function titleView(type, id) {
   if (u) {
     $('play').innerHTML = `${icon.play} ${u.resume > 30 ? 'Resume' : u.started ? 'Next' : 'Play'} ${epCode(u.v.season, u.v.episode)}`;
     if (u.v.name || u.v.title) $('resumeNote').textContent = (u.v.name || u.v.title) + (u.resume > 30 ? ` · stopped at ${clock(u.resume)}` : '');
-    $('play').onclick = () => play(episodeItem(m, u.v));
+    $('play').onclick = () => playAny(episodeItem(m, u.v));
     $('dl').onclick = () => downloads(episodeItem(m, u.v));
   } else { $('play').disabled = true; $('dl').disabled = true; }
   let pick = (u && u.v.season) ?? seasons.find((s) => s > 0) ?? seasons[0];
@@ -891,7 +902,7 @@ async function titleView(type, id) {
     const byNum = (n) => list.find((v) => v.episode === n);
     $('eps').querySelectorAll('.ep.tap').forEach((row) => row.onclick = (ev) => {
       const v = byNum(Number(row.dataset.e));
-      if (ev.target.closest('.dl')) downloads(episodeItem(m, v)); else play(episodeItem(m, v));
+      if (ev.target.closest('.dl')) downloads(episodeItem(m, v)); else playAny(episodeItem(m, v));
     });
   };
   if (seasons.length) drawSeason(); else $('eps').innerHTML = '<p class="faint">No episodes listed.</p>';
@@ -1105,6 +1116,225 @@ async function upNext(item) {
   $('unNo').onclick = () => { clearInterval(upNextTimer); box.remove(); };
 }
 
+// ------------------------------------------------------------------ playing in Lenna (an iPhone player app)
+// Each play is a session saved to the account: who's watching, what, from where, and when. Axon opens
+// Lenna through its x-callback-url link with the stream, the start position and two return links.
+// When playback closes, Lenna opens the success link with position and duration (seconds) added, and
+// Axon saves them to that profile's Continue watching. The session is on the account, not just in this
+// browser, because Lenna opens the return link in Safari, which may not be where you started (a
+// home-screen app keeps its own storage). If nothing comes back, Axon asks where you got to.
+const PENDING = 'axon.lenna.pending';
+function playerChoice() {
+  try { const v = localStorage.getItem('axon.player.' + (profile && profile.id)); if (v) return v; } catch (e) {}
+  return caps.apple ? 'lenna' : 'browser';
+}
+function setPlayerChoice(v) {
+  try { localStorage.setItem('axon.player.' + profile.id, v); } catch (e) {}
+  setting.set('player', v);
+}
+const playAny = (item) => playerChoice() === 'lenna' ? playExternal(item) : play(item);
+
+/** "1h 52min", "112 min", "45m" → seconds (0 when unknown). */
+function runtimeSecs(r) {
+  if (!r) return 0;
+  const h = /(\d+)\s*h/i.exec(r), m = /(\d+)\s*m/i.exec(r);
+  return ((h ? +h[1] : 0) * 60 + (m ? +m[1] : 0)) * 60;
+}
+
+async function playExternal(item) {
+  if (!tbKey) return needTorBox();
+  clearInterval(upNextTimer);
+  await progress.load();
+  const saved = progress.get(item.id);
+  let startAt = saved && !saved.watched && saved.pos > 30 ? saved.pos : 0;
+  openSheet(`<h2 style="margin-top:0">Play in Lenna · ${esc(item.label)}</h2><div class="spin"></div>`);
+  let streams = [];
+  try { streams = await fetchStreams(item); }
+  catch (e) {
+    $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2><div class="msg err">Couldn't get sources right now. Check your connection and try again.</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
+    $('again').onclick = () => playExternal(item);
+    return;
+  }
+  const tiers = pickTiers(streams.filter((s) => s.cached), !!item.episodeFile);
+  const card = (t, i) => {
+    if (!t.best) return `<div class="empty"><b>${t.q}</b> · nothing ready</div>`;
+    const b = t.best, k = t.backup;
+    return `<div class="tier"><div class="head"><div class="q">${t.q}</div><div class="size">${fmtSize(b.gb)}</div></div>
+      <div class="rel">${esc(b.release)}</div>
+      <div class="btns"><button class="btn primary" data-t="${i}" data-w="best">${icon.play} Play</button>
+        ${k ? `<button class="btn" data-t="${i}" data-w="backup">Backup · ${fmtSize(k.gb)}</button>` : '<button class="btn" disabled>No backup</button>'}</div></div>`;
+  };
+  // The version you were watching goes first, so resuming picks up the same file.
+  const same = saved && saved.release && streams.find((s) => s.cached && s.release === saved.release);
+  $('sheetBody').innerHTML = `<h2 style="margin-top:0">Play in Lenna · ${esc(item.label)}</h2>
+    ${startAt ? `<label class="toggle" style="margin:-4px 0 12px"><input type="checkbox" id="fromStart"><span>Start from the beginning<small>Otherwise it carries on from ${clock(startAt)}.</small></span></label>` : ''}
+    ${same ? `<div class="tier"><div class="head"><div class="q">Carry on</div><div class="size">${fmtSize(same.gb)}</div></div><div class="rel">${esc(same.release)}</div>
+      <div class="btns"><button class="btn primary" id="same">${icon.play} Play the same version</button></div></div>` : ''}
+    ${tiers.map(card).join('')}
+    <button class="btn block" id="inBrowser" style="margin-top:4px">Play in the browser instead</button>
+    <p class="faint small">Axon saves where you stop when you close the video in Lenna.</p>`;
+  const from = () => ($('fromStart') && $('fromStart').checked) ? 0 : startAt;
+  if (same) $('same').onclick = () => launchLenna(item, same, from());
+  $('sheetBody').querySelectorAll('button[data-t]').forEach((btn) => btn.onclick = () => {
+    const t = tiers[Number(btn.dataset.t)];
+    const s = btn.dataset.w === 'best' ? t.best : t.backup;
+    if (s) launchLenna(item, s, from());
+  });
+  $('inBrowser').onclick = () => play(item);
+}
+
+async function launchLenna(item, s, startAt) {
+  const sid = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('');
+  const m = await meta(item.type, item.metaId);
+  const sess = { profileId: profile.id, item: { ...item }, release: s.release, startPos: Math.floor(startAt || 0), launchedAt: Date.now(), knownDur: runtimeSecs(m && m.runtime) };
+  try {
+    await rest('POST', 'sync_items?on_conflict=user_id,kind,key', { user_id: session.user.id, kind: 'session', key: sid, device: 'web', deleted: false, data: sess }, 'resolution=merge-duplicates,return=minimal');
+  } catch (e) { toast("Couldn't reach your account: Axon will ask where you got to when you're back."); }
+  try { localStorage.setItem(PENDING, JSON.stringify({ sid, ...sess })); } catch (e) {}
+  const back = location.origin + location.pathname;
+  const q = new URLSearchParams();
+  q.set('url', s.url);
+  if (sess.startPos > 0) q.set('position', String(sess.startPos));
+  q.set('x-success', `${back}?ext=${sid}&o=ok`);
+  q.set('x-error', `${back}?ext=${sid}&o=err`);
+  closeSheet();
+  const left = Date.now();
+  location.href = 'lenna://x-callback-url/play?' + q.toString();
+  // Still here a few seconds later, with the page in view: Lenna didn't open.
+  setTimeout(() => { if (!document.hidden && Date.now() - left < 4000) toast("Lenna didn't open. Is it installed? You can switch to the browser player in Settings."); }, 2500);
+}
+
+/** A return from Lenna in the address (…?ext=<session>&o=ok&position=…&duration=…): kept until we're signed in. */
+function captureReturn() {
+  const href = location.href;
+  const sid = (/[?&]ext=([0-9a-f]{8,64})/.exec(href) || [])[1];
+  if (!sid) return;
+  // Read the numbers from anywhere in the address, however they were added.
+  const num = (k) => { const m = new RegExp(`[?&#]${k}=([-0-9.]+)`).exec(href); return m ? parseFloat(m[1]) : null; };
+  const r = { sid, outcome: /[?&]o=err/.test(href) ? 'error' : 'ok', position: num('position'), duration: num('duration'), progress: num('progress'), at: Date.now() };
+  try { sessionStorage.setItem('axon.lenna.return', JSON.stringify(r)); } catch (e) {}
+  history.replaceState(null, '', location.pathname + (location.hash || '#/'));
+}
+
+async function sessionRow(sid) {
+  const rows = await rest('GET', `sync_items?kind=eq.session&key=eq.${encodeURIComponent(sid)}&select=data,deleted`);
+  return rows && rows[0] ? rows[0] : null;
+}
+async function closeSession(sid) {
+  try { await rest('PATCH', `sync_items?kind=eq.session&key=eq.${encodeURIComponent(sid)}`, { deleted: true }, 'return=minimal'); } catch (e) {}
+  try { const p = JSON.parse(localStorage.getItem(PENDING) || 'null'); if (p && p.sid === sid) localStorage.removeItem(PENDING); } catch (e) {}
+}
+
+/** Saves [pos] of [dur] for the session's profile, unless something newer was saved there meanwhile. */
+async function saveSessionProgress(sess, pos, dur) {
+  const key = keyFor(sess.profileId, sess.item.id);
+  try {
+    const cur = await rest('GET', `sync_items?kind=eq.progress&key=eq.${encodeURIComponent(key)}&select=updated_at,deleted`);
+    if (cur && cur[0] && !cur[0].deleted && Date.parse(cur[0].updated_at) > sess.launchedAt + 1000) return 'older';
+  } catch (e) {}
+  const b = progress.body(sess.item, pos, dur, sess.release, sess.profileId);
+  await rest('POST', 'sync_items?on_conflict=user_id,kind,key', b, 'resolution=merge-duplicates,return=minimal');
+  if (profile && profile.id === sess.profileId && progress.rows) progress.rows.set(sess.item.id, { ...b.data, at: Date.now() });
+  return b.data.watched ? 'watched' : 'saved';
+}
+
+/** Valid numbers from Lenna, or null. A fraction works when the length is known. */
+function readReport(r, sess) {
+  const ok = (x) => typeof x === 'number' && isFinite(x) && x >= 0;
+  let dur = ok(r.duration) && r.duration > 30 && r.duration < 12 * 3600 ? r.duration : (sess.knownDur || 0);
+  let pos = ok(r.position) ? r.position : null;
+  if (pos === null && ok(r.progress) && dur) pos = (r.progress > 1 ? r.progress / 100 : r.progress) * dur;
+  if (pos === null || !dur || pos > dur * 1.05) return null;
+  return { pos: Math.min(pos, dur), dur };
+}
+
+/** Runs after signing in: a return from Lenna, or a play that never came back. */
+async function checkExternal() {
+  let r = null;
+  try { r = JSON.parse(sessionStorage.getItem('axon.lenna.return') || 'null'); sessionStorage.removeItem('axon.lenna.return'); } catch (e) {}
+  if (r) return handleReturn(r);
+  let p = null;
+  try { p = JSON.parse(localStorage.getItem(PENDING) || 'null'); } catch (e) {}
+  if (!p) return;
+  if (Date.now() - p.launchedAt > 24 * 3600 * 1000) { try { localStorage.removeItem(PENDING); } catch (e) {} return; }
+  if (Date.now() - p.launchedAt < 60 * 1000) return;
+  // Already handled by the return link (perhaps in another tab)?
+  try { const row = await sessionRow(p.sid); if (!row || row.deleted) { try { localStorage.removeItem(PENDING); } catch (e) {} progress.rows = null; return; } } catch (e) {}
+  manualProgress(p.sid, p);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && session && profile) setTimeout(checkExternal, 600); });
+
+async function handleReturn(r) {
+  let sess = null;
+  try {
+    const row = await sessionRow(r.sid);
+    if (row && row.deleted) { toast('Already saved'); return; }
+    sess = row && row.data;
+  } catch (e) {}
+  if (!sess) { try { const p = JSON.parse(localStorage.getItem(PENDING) || 'null'); if (p && p.sid === r.sid) sess = p; } catch (e) {} }
+  if (!sess) { toast("Couldn't find that playback, so nothing was saved."); return; }
+  if (r.outcome === 'error') {
+    await closeSession(r.sid);
+    openSheet(`<h2 style="margin-top:0">Lenna couldn't play that</h2><p class="dim small">${esc(sess.item.label)} · ${esc(sess.release || '')}</p>
+      <button class="btn primary block" id="other">Try another version</button>`);
+    $('other').onclick = () => playExternal(sess.item);
+    return;
+  }
+  const rep = readReport(r, sess);
+  if (!rep) return manualProgress(r.sid, sess);
+  if (rep.pos < 5 && !sess.startPos) { await closeSession(r.sid); return; }   // opened and closed straight away
+  let result;
+  try { result = await saveSessionProgress(sess, rep.pos, rep.dur); }
+  catch (e) { toast("Couldn't save your place. Check your connection."); return manualProgress(r.sid, sess); }
+  await closeSession(r.sid);
+  progress.rows = null;
+  if (result === 'older') { toast('Kept newer progress from another device'); route(); return; }
+  afterSaved(sess, rep.pos, rep.dur, result === 'watched');
+}
+
+/** What happens next: a message, or for a finished episode, the next one. */
+async function afterSaved(sess, pos, dur, watched) {
+  route();
+  if (!watched) { toast(`Saved: stopped at ${clock(pos)}`); return; }
+  if (sess.item.type !== 'series') { toast(`Finished ${sess.item.name}`); return; }
+  const m = await meta('series', sess.item.metaId);
+  const n = m && nextEpisode(m, sess.item.season, sess.item.episode);
+  if (!n) { toast('Finished. That was the latest episode.'); return; }
+  const next = episodeItem(m, n);
+  openSheet(`<div class="faint small">Finished ${esc(epCode(sess.item.season, sess.item.episode))}. Up next</div>
+    <h2 style="margin:4px 0 12px">${esc(epCode(n.season, n.episode))} · ${esc(next.epName || 'Episode ' + n.episode)}</h2>
+    <button class="btn primary block" id="nx">${icon.play} Play in Lenna</button>`);
+  $('nx').onclick = () => playExternal(next);
+}
+
+/** No numbers came back: ask, starting from a guess (where you started plus the time you were away). */
+function manualProgress(sid, sess) {
+  const dur = sess.knownDur || 0;
+  const away = Math.max(0, (Date.now() - sess.launchedAt) / 1000);
+  let pos = Math.round(Math.min((sess.startPos || 0) + away, dur || Infinity) / 60) * 60;
+  if (!isFinite(pos)) pos = Math.round(away / 60) * 60;
+  const draw = () => { $('mpos').innerHTML = esc(clock(pos)) + (dur ? `<small>of ${esc(clock(dur))}</small>` : ''); };
+  openSheet(`<h2 style="margin-top:0">Where did you get to?</h2>
+    <p class="dim small" style="margin-top:-4px">${esc(sess.item.label)}. Lenna didn't say, so this is a guess from how long you were away.</p>
+    <div class="mstep"><button class="btn" data-d="-300">−5 min</button><div class="mval" id="mpos"></div><button class="btn" data-d="300">+5 min</button></div>
+    <button class="btn primary block" id="msave">Save this position</button>
+    <button class="btn block" id="mdone" style="margin-top:8px">I finished it</button>
+    <button class="btn block" id="mnone" style="margin-top:8px">I didn't watch it</button>`);
+  draw();
+  $('sheetBody').querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { pos = Math.max(0, Math.min(pos + Number(b.dataset.d), dur || pos + 300)); draw(); });
+  const finish = async (p, d) => {
+    try {
+      const result = await saveSessionProgress(sess, p, d);
+      await closeSession(sid); closeSheet(); progress.rows = null;
+      if (result === 'older') { toast('Kept newer progress from another device'); route(); return; }
+      afterSaved(sess, p, d, result === 'watched');
+    } catch (e) { toast("Couldn't save. Check your connection."); }
+  };
+  $('msave').onclick = () => finish(pos, dur || Math.max(pos * 2, 3600));
+  $('mdone').onclick = () => { const d = dur || Math.max(pos, 3600); finish(d, d); };
+  $('mnone').onclick = async () => { await closeSession(sid); closeSheet(); };
+}
+
 // ------------------------------------------------------------------ downloads
 /** Best and backup for each choice: ready-to-go files first, then the size that suits the choice. */
 function pickTiers(list, episode) {
@@ -1195,6 +1425,7 @@ async function route() {
 window.addEventListener('hashchange', route);
 $('me').onclick = () => go('#/profiles');
 
+captureReturn();
 (async () => {
   try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { session = null; }
   if (!session || !session.refresh_token) { session = null; authView('in'); return; }
