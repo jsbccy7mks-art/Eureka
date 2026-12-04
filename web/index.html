@@ -214,7 +214,7 @@
   .sheet-bg { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.55); display: none; }
   .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; max-height: 88vh; overflow-y: auto; background: var(--panel); border-radius: 20px 20px 0 0; padding: 10px 16px calc(20px + var(--safe-b)); transform: translateY(100%); transition: transform .22s ease; max-width: 640px; margin: 0 auto; }
   .sheet.open { transform: none; }
-  .sheet .close { position: absolute; right: 12px; top: 12px; width: 34px; height: 34px; }
+  .sheet .close { position: absolute; right: 12px; top: 12px; width: 34px; height: 34px; z-index: 3; }
   .sheet h2 { padding-right: 44px; }
   .sheet .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 12px; }
   .tier { border: 1px solid var(--line); border-radius: var(--r); padding: 14px; margin-bottom: 10px; background: var(--panel2); }
@@ -239,6 +239,21 @@
   .mstep { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 18px 0; }
   .mval { font-size: 26px; font-weight: 800; text-align: center; flex: 1; line-height: 1.1; }
   .mval small { display: block; font-size: 12px; font-weight: 500; color: var(--faint); }
+  .ico { display: inline-grid; place-items: center; vertical-align: -2px; }
+  .ico.ready { color: var(--warn); }
+  .ico.wait { color: var(--faint); }
+  .tier .q .ico { margin-left: 8px; }
+  .srclist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .src { min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 12px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); cursor: pointer; }
+  .src:active { transform: scale(.99); }
+  .src .q { flex: none; min-width: 52px; text-align: center; font-weight: 800; font-size: 13px; padding: 6px 6px; border-radius: 9px; background: var(--panel2); }
+  .src .q2160 { background: linear-gradient(135deg, var(--a), var(--b)); color: #fff; }
+  .src .q1080 { background: color-mix(in srgb, var(--a) 30%, var(--panel2)); }
+  .src .sinfo { flex: 1; min-width: 0; }
+  .src .l1 { display: flex; align-items: center; gap: 8px; font-size: 13.5px; flex-wrap: wrap; }
+  .src .l1 span:not(.ico) { color: var(--dim); font-size: 12.5px; }
+  .src .rel { font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .src .sdl { width: 38px; height: 38px; }
   [hidden] { display: none !important; }
 
   [hidden] { display: none !important; }
@@ -260,6 +275,6 @@
 <div class="sheet-bg" id="sheetBg"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><button class="iconbtn close" id="sheetClose" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div id="sheetBody"></div></div>
 <div class="toast" id="toast"></div>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

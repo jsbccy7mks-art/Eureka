@@ -348,6 +348,7 @@ async function useProfile(p) {
   applyTheme(theme || 'aurora');
   $('me').innerHTML = avatar(p, 32);
   setting.get('player').then((v) => { if (v) try { localStorage.setItem('axon.player.' + p.id, v); } catch (e) {} });
+  setting.get('allSources').then((v) => { if (v != null) try { localStorage.setItem('axon.allsrc.' + p.id, v ? '1' : '0'); } catch (e) {} });
   setting.get('theme').then((t) => { if (t && t !== theme) { applyTheme(t); try { localStorage.setItem('axon.theme.' + p.id, t); } catch (e) {} } });
 }
 
@@ -870,7 +871,8 @@ function settingsView() {
       <button class="li add" id="adda">${icon.plus}<span>Add a Stremio add-on</span></button></div>
     <h2>Playback</h2>
     <div class="card"><div class="seg" id="seg">${[['lenna', 'Lenna'], ['browser', 'Browser']].map(([k, n]) => `<button data-pl="${k}" class="${playerChoice() === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-      <div class="faint small" style="margin-top:10px">Lenna plays every version (4K, HDR, cinema sound) and Axon saves where you stopped when you close it. The browser only plays some versions.</div></div>
+      <div class="faint small" style="margin-top:10px">Lenna plays every version (4K, HDR, cinema sound) and Axon saves where you stopped when you close it. The browser only plays some versions.</div>
+      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="allsrc" ${showAllSources() ? 'checked' : ''}><span>Show every ready source on title pages<small>A list under Play with quality, size and where it's from. Tap one to play it.</small></span></label></div>
     <h2>TorBox</h2>
     <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><div><b>${tbKey ? 'Linked' : 'Not linked'}</b><div class="faint small">Streams and downloads come from your TorBox account.</div></div>${tbKey ? '<span class="badge ready">Ready</span>' : ''}</div>
       <a class="btn block" style="margin-top:14px" href="#/torbox">${tbKey ? 'Change TorBox key' : 'Link TorBox'}</a></div>
@@ -896,6 +898,7 @@ function settingsView() {
   const out = $('out'); if (out) out.onclick = signOut;
   const adda = $('adda'); if (adda) adda.onclick = () => addonSheet(() => route());
   view.querySelectorAll('[data-ma]').forEach((b) => b.onclick = () => addonManage(userAddons[Number(b.dataset.ma)]));
+  const as = $('allsrc'); if (as) as.onchange = () => setShowAllSources(as.checked);
   view.querySelectorAll('[data-pl]').forEach((b) => b.onclick = () => {
     setPlayerChoice(b.dataset.pl);
     view.querySelectorAll('[data-pl]').forEach((x) => x.classList.toggle('on', x === b));
@@ -1013,6 +1016,7 @@ async function drawTitle(m, type, id) {
         <button class="iconbtn lg" id="dl" aria-label="Download">${icon.download}</button>
         <button class="iconbtn lg" id="add" aria-label="Watchlist">${library.has(m.id) ? icon.check : icon.plus}</button></div>
       <div id="resumeNote" class="faint small"></div>
+      ${showAllSources() ? '<div id="srcs"></div>' : ''}
       <p class="desc clamp" id="desc">${esc(m.description || '')}</p>
       ${director.length || cast.length ? `<div class="people">${director.length ? `<div><span class="faint">Director</span> ${esc(director.join(', '))}</div>` : ''}${cast.length ? `<div><span class="faint">Starring</span> ${esc(cast.slice(0, 5).join(', '))}</div>` : ''}</div>` : ''}
       ${type === 'series' ? '<h2>Episodes</h2><div class="chips" id="seasons"></div><div id="eps"></div>' : ''}
@@ -1033,6 +1037,7 @@ async function drawTitle(m, type, id) {
     if (p && !p.watched && p.pos > 30) { $('play').innerHTML = `${icon.play} Resume`; $('resumeNote').textContent = `Stopped at ${clock(p.pos)} · ${minsLeft(p.dur - p.pos)}`; }
     $('play').onclick = () => playAny(item);
     $('dl').onclick = () => downloads(item);
+    sourcesList(item);
     return;
   }
   const eps = (m.videos || []).filter((v) => v.season != null && v.episode != null);
@@ -1043,6 +1048,7 @@ async function drawTitle(m, type, id) {
     if (u.v.name || u.v.title) $('resumeNote').textContent = (u.v.name || u.v.title) + (u.resume > 30 ? ` · stopped at ${clock(u.resume)}` : '');
     $('play').onclick = () => playAny(episodeItem(m, u.v));
     $('dl').onclick = () => downloads(episodeItem(m, u.v));
+    sourcesList(episodeItem(m, u.v));
   } else { $('play').disabled = true; $('dl').disabled = true; }
   let pick = (u && u.v.season) ?? seasons.find((s) => s > 0) ?? seasons[0];
   const drawSeason = () => {
@@ -1072,6 +1078,60 @@ async function drawTitle(m, type, id) {
   if (seasons.length) drawSeason(); else $('eps').innerHTML = '<p class="faint">No episodes listed.</p>';
 }
 
+// ------------------------------------------------------------------ every ready source, on the title page
+function showAllSources() { try { return localStorage.getItem('axon.allsrc.' + (profile && profile.id)) === '1'; } catch (e) { return false; } }
+function setShowAllSources(on) {
+  try { localStorage.setItem('axon.allsrc.' + profile.id, on ? '1' : '0'); } catch (e) {}
+  setting.set('allSources', on);
+}
+const qLabel = (r) => r === 2160 ? '4K' : r ? r + 'p' : 'SD';
+const codecLabel = (s) => [s.video === 'hevc' ? 'HEVC' : s.video === 'h264' ? 'H.264' : s.video === 'av1' ? 'AV1' : '', /\bdv\b|dolby.?vision/i.test(s.release) ? 'DV' : /hdr/i.test(s.release) ? 'HDR' : '',
+  ({ truehd: 'TrueHD', dts: 'DTS', eac3: 'DD+', ac3: 'DD', aac: 'AAC', flac: 'FLAC', opus: 'Opus', mp3: 'MP3' })[s.audio] || ''].filter(Boolean).join(' · ');
+
+/** Every ready source for [item], best first, under the Play button. */
+async function sourcesList(item) {
+  const box = $('srcs'); if (!box) return;
+  box.innerHTML = `<h2>Sources${item.episodeFile ? ' · ' + esc(epCode(item.season, item.episode)) : ''}</h2><div class="srclist">${Array.from({ length: 4 }, () => '<div class="src sk" style="height:58px"></div>').join('')}</div>`;
+  let all;
+  try { all = await fetchStreams(item); }
+  catch (e) { if ($('srcs')) $('srcs').innerHTML = `<h2>Sources</h2><p class="faint small">${esc(e && e.friendly ? e.message : "Couldn't get sources right now.")}</p>`; return; }
+  const list = all.filter((x) => x.cached && !x.junk).sort((a, b) => (b.res - a.res) || (b.gb - a.gb));
+  const el = $('srcs'); if (!el) return;
+  if (!list.length) { el.innerHTML = `<h2>Sources</h2><p class="faint small">Nothing ready right now.</p>`; return; }
+  const LIMIT = 15;
+  const draw = (n) => {
+    el.innerHTML = `<h2>Sources${item.episodeFile ? ' · ' + esc(epCode(item.season, item.episode)) : ''} <span class="faint small">${list.length} ready</span></h2>
+      <div class="srclist">${list.slice(0, n).map((x, i) => `<div class="src" data-i="${i}">
+        <span class="q q${x.res || 0}">${qLabel(x.res)}</span>
+        <div class="sinfo"><div class="l1">${x.readyKnown ? `<span class="ico ready">${icon.bolt}</span>` : ''}${x.gb ? `<b>${fmtSize(x.gb)}</b>` : ''}${codecLabel(x) ? `<span>${esc(codecLabel(x))}</span>` : ''}${playable(x) === 2 ? `<span class="ico" title="Plays in the browser">${icon.phone}</span>` : ''}</div>
+          <div class="rel">${x.source ? `<b>${esc(x.source)}</b> · ` : ''}${esc(x.release)}</div></div>
+        <button class="iconbtn sdl" aria-label="Download this one">${icon.download}</button></div>`).join('')}</div>
+      ${list.length > n ? `<button class="btn block" id="srcMore" style="margin-top:8px">Show all ${list.length}</button>` : ''}`;
+    el.querySelectorAll('.src').forEach((row) => row.onclick = (ev) => {
+      const x = list[Number(row.dataset.i)];
+      if (ev.target.closest('.sdl')) return downloadOne(item, x);
+      playChosen(item, x);
+    });
+    const more = $('srcMore'); if (more) more.onclick = () => draw(list.length);
+  };
+  draw(LIMIT);
+}
+async function playChosen(item, x) {
+  if (playerChoice() === 'lenna') {
+    await progress.load();
+    const saved = progress.get(item.id);
+    return launchLenna(item, x, saved && !saved.watched && saved.pos > 30 ? saved.pos : 0);
+  }
+  play(item, x);
+}
+async function downloadOne(item, x) {
+  if (x.url) { const a = document.createElement('a'); a.href = x.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; document.body.append(a); a.click(); a.remove(); toast('Download starting…'); return; }
+  const w = window.open('', '_blank');
+  toast('Getting the link from TorBox…');
+  try { await urlOf(x, item); if (w) w.location.href = x.url; else location.href = x.url; }
+  catch (e) { if (w) w.close(); toast(e.friendly ? e.message : "Couldn't open that one. Try another."); }
+}
+
 // ------------------------------------------------------------------ icons
 const svg = (d, w = 20) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const icon = {
@@ -1081,6 +1141,9 @@ const icon = {
   download: svg('<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>'),
   search: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>', 18),
   edit: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/>', 18),
+  bolt: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-label="Ready"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+  wait: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', 14),
+  phone: svg('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>', 13),
 };
 
 // ------------------------------------------------------------------ sources (TorBox via Torrentio)
@@ -1172,7 +1235,15 @@ function servesStreams(m, type, id) {
 const inlineStreams = new Map();
 
 /** Sources for [item]: from your add-ons that handle it, else Torrentio with your TorBox key (films and series). */
+const streamCache = new Map();
 async function fetchStreams(item) {
+  const c = streamCache.get(item.id);
+  if (c && Date.now() - c.at < 120000) return c.list;
+  const list = await fetchStreamsFresh(item);
+  streamCache.set(item.id, { at: Date.now(), list });
+  return list;
+}
+async function fetchStreamsFresh(item) {
   const givers = [];
   for (const a of userAddons.filter((x) => x.hasStreams !== false)) {
     const m = await manifestOf(a);
@@ -1288,7 +1359,7 @@ function needTorBox() {
 }
 
 // ------------------------------------------------------------------ playing in the browser
-async function play(item) {
+async function play(item, chosen = null) {
   if (!hasSources()) return needTorBox();
   clearInterval(upNextTimer);
   const old = $('vid'); if (old) { old.pause(); old.removeAttribute('src'); old.load(); }
@@ -1297,10 +1368,14 @@ async function play(item) {
   const startAt = saved && !saved.watched && saved.pos > 30 ? saved.pos : 0;
   openSheet(`<h2 style="margin-top:0">${esc(item.label)}</h2><div class="spin"></div>`);
   let list;
-  try { list = playOrder(await fetchStreams(item), !!item.episodeFile, saved && saved.release); }
+  try {
+    const all = await fetchStreams(item);
+    list = playOrder(all, !!item.episodeFile, saved && saved.release);
+    if (chosen) { list = list.filter((x) => x.hash !== chosen.hash); list.unshift({ ...chosen, ok: playable(chosen) || 1 }); }
+  }
   catch (e) {
     $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(item.label)}</h2><div class="msg err">${esc(e && e.friendly ? e.message : "Couldn't get sources right now. Check your connection (and VPN) and try again.")}</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
-    $('again').onclick = () => play(item);
+    $('again').onclick = () => play(item, chosen);
     return;
   }
   if (!list.length) {
@@ -1643,7 +1718,7 @@ async function downloads(item) {
     return;
   }
   const tiers = pickTiers(streams, !!item.episodeFile);
-  const badge = (s) => !s.cached ? '<span class="badge wait">Not ready</span>' : s.readyKnown ? '<span class="badge ready">Ready</span>' : '';
+  const badge = (s) => !s.cached ? `<span class="ico wait" title="Not ready yet">${icon.wait}</span>` : s.readyKnown ? `<span class="ico ready" title="Ready">${icon.bolt}</span>` : '';
   const card = (t, i) => {
     if (!t.best) return `<div class="empty"><b>${t.q}</b> · none found</div>`;
     const b = t.best, k = t.backup;
@@ -1652,7 +1727,7 @@ async function downloads(item) {
       <div class="rel">${b.source ? `<b>${esc(b.source)}</b> · ` : ''}${esc(b.release)}</div>
       <div class="btns">
         <button class="btn primary" data-t="${i}" data-w="best">Download</button>
-        ${k ? `<button class="btn" data-t="${i}" data-w="backup">Backup · ${fmtSize(k.gb)}${k.cached ? '' : ' ⏳'}</button>` : '<button class="btn" disabled>No backup</button>'}
+        ${k ? `<button class="btn" data-t="${i}" data-w="backup">Backup · ${fmtSize(k.gb)}${k.cached ? '' : ` <span class="ico wait">${icon.wait}</span>`}</button>` : '<button class="btn" disabled>No backup</button>'}
       </div>
     </div>`;
   };
@@ -1711,7 +1786,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 10;
+const VERSION = 11;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
