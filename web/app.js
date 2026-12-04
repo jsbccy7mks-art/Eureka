@@ -460,7 +460,7 @@ const library = {
   async toggle(m) {
     await this.load();
     const on = !this.has(m.id);
-    const data = { type: m.type, name: m.name, poster: m.poster || '', background: m.background || '' };
+    const data = { type: m.type, name: m.name, poster: m.poster || '', background: m.background || '', aid: m.aid || null };
     if (on) this.rows.set(m.id, { ...data, at: Date.now() }); else this.rows.delete(m.id);
     try { await rest('POST', 'sync_items?on_conflict=user_id,kind,key', { user_id: session.user.id, kind: 'library', key: pk(m.id), device: 'web', deleted: !on, data }, 'resolution=merge-duplicates,return=minimal'); }
     catch (e) { toast("Couldn't save that. Try again."); }
@@ -488,8 +488,8 @@ const progress = {
   body(item, pos, dur, release, profileId) {
     const watched = dur > 0 && pos / dur >= WATCHED_AT;
     return { user_id: session.user.id, kind: 'progress', key: profileId ? keyFor(profileId, item.id) : pk(item.id), device: 'web', deleted: false,
-      data: { type: item.type, metaId: item.metaId, name: item.name, poster: item.poster || '', background: item.background || '',
-        season: item.season ?? null, episode: item.episode ?? null, epName: item.epName || '', pos: Math.floor(pos), dur: Math.floor(dur), release: release || '', watched } };
+      data: { type: item.type, metaId: item.metaId, aid: item.aid || null, name: item.name, poster: item.poster || '', background: item.background || '',
+        season: item.season ?? null, episode: item.episode ?? null, videoId: item.aid ? item.id : null, epName: item.epName || '', pos: Math.floor(pos), dur: Math.floor(dur), release: release || '', watched } };
   },
   async save(item, pos, dur, release, leaving = false) {
     if (!session || !profile || !(dur > 0) || pos < 5) return;
@@ -522,10 +522,10 @@ function nextEpisode(meta, s, e) {
   return eps.find((v) => (v.season > s || (v.season === s && v.episode > e)) && (!v.released || Date.parse(v.released) <= now)) || null;
 }
 function episodeItem(meta, v) {
-  return { type: 'series', id: `${meta.id}:${v.season}:${v.episode}`, metaId: meta.id, name: meta.name, poster: meta.poster, background: meta.background,
+  return { type: 'series', id: v.id && !/^tt\d+:\d+:\d+$/.test(v.id) && meta.aid ? v.id : `${meta.id}:${v.season}:${v.episode}`, metaId: meta.id, aid: meta.aid || null, name: meta.name, poster: meta.poster, background: meta.background,
     season: v.season, episode: v.episode, epName: v.name || v.title || '', label: `${meta.name} · ${epCode(v.season, v.episode)}`, episodeFile: true };
 }
-const movieItem = (meta) => ({ type: 'movie', id: meta.id, metaId: meta.id, name: meta.name, poster: meta.poster, background: meta.background, label: meta.name });
+const movieItem = (meta) => ({ type: meta.type || 'movie', id: meta.id, metaId: meta.id, aid: meta.aid || null, name: meta.name, poster: meta.poster, background: meta.background, label: meta.name });
 
 /** For a series: the episode you're part-way through, else the one after the last you finished, else the first. */
 function upNextFor(m) {
@@ -559,8 +559,8 @@ async function continueItems() {
     seen.add(r.metaId);
     if (!r.watched) {
       out.push({ item: r.type === 'series'
-        ? { type: 'series', id: `${r.metaId}:${r.season}:${r.episode}`, metaId: r.metaId, name: r.name, poster: r.poster, background: r.background, season: r.season, episode: r.episode, epName: r.epName, label: `${r.name} · ${epCode(r.season, r.episode)}`, episodeFile: true }
-        : { type: 'movie', id: r.metaId, metaId: r.metaId, name: r.name, poster: r.poster, background: r.background, label: r.name }, r });
+        ? { type: 'series', id: r.videoId || `${r.metaId}:${r.season}:${r.episode}`, metaId: r.metaId, aid: r.aid || null, name: r.name, poster: r.poster, background: r.background, season: r.season, episode: r.episode, epName: r.epName, label: `${r.name} · ${epCode(r.season, r.episode)}`, episodeFile: true }
+        : { type: r.type || 'movie', id: r.metaId, metaId: r.metaId, aid: r.aid || null, name: r.name, poster: r.poster, background: r.background, label: r.name }, r });
     } else if (r.type === 'series') {
       try {
         const m = await meta('series', r.metaId);
@@ -607,7 +607,8 @@ function logoHtml(m, cls = 'logo') {
 const KIDS_GENRES = ['Animation', 'Family', 'Kids', 'Children'];
 const kidsOk = (m) => !profile || !profile.kids || (m.genres || []).some((g) => KIDS_GENRES.includes(g));
 
-const posterHtml = (m) => `<a class="poster" href="#/title/${m.type}/${encodeURIComponent(m.id)}"><div class="ph">${pic(art.poster(m), '', m.name)}</div><div class="t">${esc(m.name)}</div></a>`;
+const titleLink = (m) => m.aid ? `#/item/${m.aid}/${m.type}/${encodeURIComponent(m.id)}` : `#/title/${m.type}/${encodeURIComponent(m.id)}`;
+const posterHtml = (m) => `<a class="poster" href="${titleLink(m)}"><div class="ph">${pic(m.aid ? m.poster : art.poster(m), '', m.name)}</div><div class="t">${esc(m.name)}</div></a>`;
 const skeletonRow = (n = 6, wide = false) => Array.from({ length: n }, () => `<div class="${wide ? 'cw' : 'poster'}"><div class="${wide ? 'img' : 'ph'} sk"></div><div class="t sk-line"></div></div>`).join('');
 
 function rowSection(title, loader, opts = {}) {
@@ -627,6 +628,61 @@ function rowSection(title, loader, opts = {}) {
   return `<section><h2>${esc(title)}</h2><div class="row" id="${id}">${skeletonRow()}</div></section>`;
 }
 
+// ------------------------------------------------------------------ catalogues from your own add-ons
+const addonId = (base) => { let h = 5381; for (const ch of base) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0; return h.toString(36); };
+const addonById = (aid) => userAddons.find((a) => addonId(a.base) === aid);
+const resourceNames = (m) => (m.resources || []).map((r) => typeof r === 'string' ? r : r.name);
+const looksAdult = (m) => !!((m.behaviorHints && m.behaviorHints.adult) || /\b(porn\w*|adult|nsfw|xxx|18\+)/i.test(`${m.name || ''} ${m.description || ''} ${m.id || ''}`));
+async function manifestOf(a) { try { return await getJson(a.base + '/manifest.json'); } catch (e) { return null; } }
+/** Whether this profile sees [a]'s catalogues: never kids; adult add-ons only where you've switched them on. */
+function catalogsShownTo(a, p = profile) {
+  if (!p || p.kids) return false;
+  if (!a.catalogsFor || a.catalogsFor === 'all') return !a.adult;
+  return a.catalogsFor.includes(p.id);
+}
+const addonMetaCache = new Map();
+async function addonCatalog(a, type, id, extra) {
+  try {
+    const d = await getJson(`${a.base}/catalog/${type}/${encodeURIComponent(id)}${extra ? '/' + extra : ''}.json`);
+    const aid = addonId(a.base);
+    return (d.metas || []).filter((m) => m.id && m.name).map((m) => {
+      const x = { ...m, type: m.type || type, aid };
+      addonMetaCache.set(aid + '|' + x.id, x);
+      return x;
+    });
+  } catch (e) { return []; }
+}
+/** Catalogues that list without anything typed: one row each on Home. */
+async function addonRowsHtml() {
+  const out = [];
+  for (const a of userAddons.filter((x) => catalogsShownTo(x))) {
+    const m = await manifestOf(a);
+    if (!m) continue;
+    for (const c of m.catalogs || []) {
+      const required = (c.extra || []).some((e) => e.isRequired) || (c.extraRequired || []).length;
+      if (required) continue;
+      out.push(rowSection(`${c.name || (c.type === 'series' ? 'Series' : 'Films')} · ${a.name}`, () => addonCatalog(a, c.type, c.id)));
+      if (out.length >= 12) return out.join('');
+    }
+  }
+  return out.join('');
+}
+/** Searchable catalogues of your add-ons. */
+async function addonSearch(text) {
+  const tasks = [];
+  for (const a of userAddons.filter((x) => catalogsShownTo(x))) {
+    const m = await manifestOf(a);
+    for (const c of (m && m.catalogs) || []) {
+      const can = (c.extra || []).some((e) => e.name === 'search') || (c.extraSupported || []).includes('search');
+      if (can) tasks.push(addonCatalog(a, c.type, c.id, 'search=' + encodeURIComponent(text)).then((list) => ({ a, list })));
+    }
+  }
+  const res = await Promise.all(tasks);
+  const by = new Map();
+  for (const { a, list } of res) by.set(a.name, [...(by.get(a.name) || []), ...list]);
+  return [...by.entries()].filter(([, l]) => l.length);
+}
+
 // ------------------------------------------------------------------ home
 let heroTimer = 0;
 async function homeView() {
@@ -642,6 +698,7 @@ async function homeView() {
   ] : [
     rowSection('Popular films', () => catalog('movie', 'top')),
     rowSection('Popular series', () => catalog('series', 'top')),
+    '<div id="addonRows"></div>',
     rowSection(`New in ${year}`, async () => { const a = await catalog('movie', 'year', `genre=${year}`); return a.length ? a : catalog('movie', 'year', `genre=${year - 1}`); }),
     '<div id="because"></div>',
     rowSection('Top rated films', () => catalog('movie', 'imdbRating')),
@@ -662,6 +719,7 @@ async function homeView() {
     </div>`;
   drawHero(kids);
   drawContinue();
+  if (!kids) addonRowsHtml().then((h) => { const box = $('addonRows'); if (box) box.outerHTML = h; });
   if (!kids) drawBecause();
 }
 
@@ -709,7 +767,7 @@ function wideCard(c, i) {
   const r = c.r, pct = r && r.dur ? Math.min(100, Math.round((r.pos / r.dur) * 100)) : 0;
   const sub = c.item.type === 'series' ? (c.next ? 'Next · ' : '') + epCode(c.item.season, c.item.episode) + (c.item.epName ? ' · ' + c.item.epName : '') : (r ? minsLeft(r.dur - r.pos) : '');
   const m = { id: c.item.metaId, background: c.item.background, poster: c.item.poster, name: c.item.name };
-  return `<div class="cw" data-i="${i}"><div class="img">${pic(art.bg(m), 'bg')}<div class="cwshade"></div>${logoHtml(m, 'cwlogo')}
+  return `<div class="cw" data-i="${i}"><div class="img">${pic(c.item.aid ? (m.background || m.poster) : art.bg(m), 'bg')}<div class="cwshade"></div>${c.item.aid ? `<div class="cwlogo logo none"><span class="logotext">${esc(m.name)}</span></div>` : logoHtml(m, 'cwlogo')}
     <span class="playmark">${icon.play}</span><button class="x" data-x="${i}" aria-label="Remove from Continue watching">×</button>${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
     <div class="t">${esc(c.item.name)}</div><div class="s">${esc(sub)}</div></div>`;
 }
@@ -765,7 +823,11 @@ function searchView(q = '') {
       all = metas.filter(kidsOk);
     }
     history.replaceState(null, '', '#/search/' + enc);
-    $('res').innerHTML = all.length ? `<div class="grid">${all.map(posterHtml).join('')}</div>` : '<p class="faint" style="text-align:center;margin-top:30px">Nothing found.</p>';
+    const extra = profile && profile.kids ? [] : await addonSearch(text).catch(() => []);
+    if (input.value.trim() !== text) return;
+    const html = (all.length ? `<div class="grid">${all.map(posterHtml).join('')}</div>` : '')
+      + extra.map(([n, l]) => `<h2>From ${esc(n)}</h2><div class="grid">${l.slice(0, 30).map(posterHtml).join('')}</div>`).join('');
+    $('res').innerHTML = html || '<p class="faint" style="text-align:center;margin-top:30px">Nothing found.</p>';
     $('res').querySelectorAll('a.poster').forEach((el) => el.addEventListener('click', () => rememberSearch(text)));
   };
   input.oninput = () => { clearTimeout(timer); timer = setTimeout(() => run(input.value.trim()), 350); };
@@ -786,7 +848,7 @@ async function libraryView() {
   const wl = [...lib.entries()].map(([id, d]) => ({ id, ...d }));
   if ($('wl')) $('wl').innerHTML = wl.length ? wl.map(posterHtml).join('') : '<p class="faint small empty">Tap + on any film or series to save it here.</p>';
   const done = new Map();
-  for (const r of [...rows.values()].sort((a, b) => b.at - a.at)) if (r.watched && !done.has(r.metaId)) done.set(r.metaId, { id: r.metaId, type: r.type, name: r.name, poster: r.poster });
+  for (const r of [...rows.values()].sort((a, b) => b.at - a.at)) if (r.watched && !done.has(r.metaId)) done.set(r.metaId, { id: r.metaId, type: r.type, name: r.name, poster: r.poster, aid: r.aid });
   if ($('wd')) { if (done.size) $('wd').innerHTML = [...done.values()].map(posterHtml).join(''); else $('wdbox').remove(); }
 }
 
@@ -803,7 +865,7 @@ function settingsView() {
     <h2>Theme</h2>
     <div class="themes">${THEMES.map((t) => `<button class="theme" data-t="${t.id}" style="background:${t.bg}"><i style="background:linear-gradient(135deg,${t.a},${t.b})"></i><span>${t.name}</span></button>`).join('')}</div>
     <h2>Sources</h2>
-    <div class="card list">${userAddons.map((a, i) => `<div class="li"><div class="grow"><b>${esc(a.name)}</b><small>${esc(a.host)}</small></div><button class="iconbtn" data-rma="${i}" aria-label="Remove ${esc(a.name)}">×</button></div>`).join('')}
+    <div class="card list">${userAddons.map((a, i) => `<button class="li" data-ma="${i}"><div class="grow"><b>${esc(a.name)}${a.adult ? ' <span class="badge wait">18+</span>' : ''}</b><small>${esc([a.hasStreams !== false ? 'Sources' : '', a.hasCatalogs ? (catalogsShownTo(a) ? 'Catalogues on' : 'Catalogues off') + ' for this profile' : ''].filter(Boolean).join(' · '))}</small></div>${icon.edit}</button>`).join('')}
       ${userAddons.length ? '' : `<div class="li"><div class="grow"><b>Torrentio</b><small>${tbKey ? 'Built in, with your TorBox key. Add your own add-on to use that instead.' : 'Needs your TorBox key, or add your own add-on.'}</small></div></div>`}
       <button class="li add" id="adda">${icon.plus}<span>Add a Stremio add-on</span></button></div>
     <h2>Playback</h2>
@@ -833,21 +895,40 @@ function settingsView() {
   const add = $('addp'); if (add) add.onclick = () => profileEditor(null);
   const out = $('out'); if (out) out.onclick = signOut;
   const adda = $('adda'); if (adda) adda.onclick = () => addonSheet(() => route());
-  view.querySelectorAll('[data-rma]').forEach((b) => b.onclick = async () => {
-    const a = userAddons[Number(b.dataset.rma)];
-    if (!confirm(`Remove ${a.name}?`)) return;
-    try { await saveAddons(userAddons.filter((x) => x !== a)); toast('Removed'); route(); } catch (e) { toast("Couldn't save. Try again."); }
-  });
+  view.querySelectorAll('[data-ma]').forEach((b) => b.onclick = () => addonManage(userAddons[Number(b.dataset.ma)]));
   view.querySelectorAll('[data-pl]').forEach((b) => b.onclick = () => {
     setPlayerChoice(b.dataset.pl);
     view.querySelectorAll('[data-pl]').forEach((x) => x.classList.toggle('on', x === b));
   });
 }
 
+/** One add-on: which profiles see its catalogues, or remove it. */
+function addonManage(a) {
+  const grown = profiles.filter((p) => !p.kids);
+  const on = (p) => catalogsShownTo(a, p);
+  openSheet(`<h2 style="margin-top:0">${esc(a.name)}${a.adult ? ' <span class="badge wait">18+</span>' : ''}</h2>
+    <p class="dim small" style="margin-top:-4px">${esc(a.host)} · ${esc([a.hasStreams !== false ? 'sources to play' : '', a.hasCatalogs ? 'catalogues' : ''].filter(Boolean).join(' and '))}</p>
+    ${a.hasCatalogs ? `<h2 style="font-size:15px">Show its catalogues to</h2>
+      ${grown.map((p) => `<label class="toggle"><input type="checkbox" data-pp="${esc(p.id)}" ${on(p) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('')}
+      ${profiles.some((p) => p.kids) ? '<p class="faint small">Kids profiles never see add-on catalogues.</p>' : ''}
+      <button class="btn primary block" id="msave" style="margin-top:14px">Save</button>` : ''}
+    <button class="btn block danger" id="mrm" style="margin-top:10px">Remove add-on</button><div class="msg" id="mm"></div>`);
+  const save = $('msave');
+  if (save) save.onclick = async () => {
+    const ids = [...$('sheetBody').querySelectorAll('[data-pp]')].filter((x) => x.checked).map((x) => x.dataset.pp);
+    try { await saveAddons(userAddons.map((x) => x === a ? { ...x, catalogsFor: ids } : x)); closeSheet(); toast('Saved'); route(); }
+    catch (e) { msg($('mm'), 'err', "Couldn't save. Try again."); }
+  };
+  $('mrm').onclick = async () => {
+    if (!confirm(`Remove ${a.name}?`)) return;
+    try { await saveAddons(userAddons.filter((x) => x !== a)); closeSheet(); toast('Removed'); route(); } catch (e) { msg($('mm'), 'err', "Couldn't save. Try again."); }
+  };
+}
+
 /** Adding your own Stremio add-on: paste its link (from its "Configure" page), we check it has sources. */
 function addonSheet(done) {
   openSheet(`<h2 style="margin-top:0">Add a Stremio add-on</h2>
-    <p class="dim small">Paste the add-on's install link: on Debridio's (or any add-on's) configure page, copy the link instead of installing it. It holds your key, so it's encrypted before it's saved to your account.</p>
+    <p class="dim small">Paste the add-on's install link: on its configure or install page, copy the link instead of installing it. Add-ons can give sources to play (like Debridio), catalogues to browse, or both. Links can hold your keys, so they're encrypted before they're saved to your account.</p>
     <div class="field"><label for="aurl">Add-on link</label><input id="aurl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…/manifest.json"></div>
     <button class="btn primary block" id="ago">Add</button><div class="msg" id="amsg"></div>`);
   setTimeout(() => $('aurl') && $('aurl').focus(), 250);
@@ -859,13 +940,16 @@ function addonSheet(done) {
     msg($('amsg'), 'work', 'Checking the add-on…');
     try {
       const m = await fetch(base + '/manifest.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
-      const res = (m.resources || []).map((r) => typeof r === 'string' ? r : r.name);
-      if (!res.includes('stream')) throw new Error("That add-on doesn't give sources to play.");
+      const res = resourceNames(m);
+      const hasStreams = res.includes('stream'), hasCatalogs = res.includes('catalog') && (m.catalogs || []).length > 0;
+      if (!hasStreams && !hasCatalogs) throw new Error("That add-on doesn't give sources or catalogues.");
       if (!(await idbGet('vault:' + session.user.id))) { closeSheet(); unlockView(); return; }
       if (userAddons.some((a) => a.base === base)) throw new Error("That add-on's already added.");
-      await saveAddons([...userAddons, { name: m.name || 'Add-on', base, host: new URL(base).host }]);
+      const adult = looksAdult(m);
+      // Adult catalogues start on just this profile; anything else on every grown-up profile.
+      await saveAddons([...userAddons, { name: m.name || 'Add-on', base, host: new URL(base).host, hasStreams, hasCatalogs, adult, catalogsFor: adult ? (profile.kids ? [] : [profile.id]) : 'all' }]);
       closeSheet();
-      toast(`${m.name || 'Add-on'} added: Axon gets sources from it now`);
+      toast(`${m.name || 'Add-on'} added` + (hasCatalogs ? (adult ? ': its catalogues show on this profile only' : ': its catalogues are on Home') : ': Axon gets sources from it now'));
       if (done) done();
     } catch (e) {
       msg($('amsg'), 'err', /Failed to fetch|NetworkError|^\d+$/.test(e.message) ? "Couldn't reach that add-on. Check the link and your connection." : e.message);
@@ -881,6 +965,25 @@ async function titleView(type, id) {
   const m = await meta(type, id);
   if (!m) { view.innerHTML = '<p class="dim" style="margin-top:30vh;text-align:center">Couldn\'t load this title.</p>'; return; }
   m.type = type;
+  return drawTitle(m, type, id);
+}
+
+/** A title from one of your add-ons: its own details where it has them, else what its catalogue said. */
+async function itemView(aid, type, id) {
+  setTab(null);
+  const a = addonById(aid);
+  if (!a || !catalogsShownTo(a)) { view.innerHTML = `<div class="page" style="text-align:center;margin-top:28vh"><h1>Not available</h1><p class="dim">This add-on isn't shown on this profile.</p><a class="btn" href="#/">Back home</a></div>`; return; }
+  view.innerHTML = `<div class="dhero sk"></div>`;
+  let m = addonMetaCache.get(aid + '|' + id) || null;
+  const man = await manifestOf(a);
+  const hasMeta = man && (man.resources || []).some((r) => (typeof r === 'string' ? r === 'meta' : r.name === 'meta' && (!r.types || r.types.includes(type))));
+  if (hasMeta) { try { const d = await getJson(`${a.base}/meta/${type}/${encodeURIComponent(id)}.json`); if (d && d.meta) m = { ...m, ...d.meta }; } catch (e) {} }
+  if (!m) { view.innerHTML = '<p class="dim" style="margin-top:30vh;text-align:center">Couldn\'t load this title.</p>'; return; }
+  m = { ...m, id, type, aid, background: m.background || m.poster };
+  return drawTitle(m, type, id);
+}
+
+async function drawTitle(m, type, id) {
   if (!kidsOk(m)) {
     view.innerHTML = `<div class="page" style="text-align:center;margin-top:28vh"><h1>Not in Kids</h1><p class="dim">This one isn't for the Kids profile.</p><a class="btn" href="#/">Back home</a></div>`;
     return;
@@ -891,8 +994,8 @@ async function titleView(type, id) {
   const cast = (m.cast || []).slice(0, 12);
   const director = (m.director || []).slice(0, 2);
   view.innerHTML = `
-    <div class="dhero">${pic(art.bg(m), 'bg')}<div class="shade"></div>
-      <div class="dinfo">${logoHtml(m)}
+    <div class="dhero">${pic(m.aid ? m.background : art.bg(m), 'bg')}<div class="shade"></div>
+      <div class="dinfo">${m.aid ? (m.logo ? logoHtml(m) : `<div class="logo none"><span class="logotext">${esc(m.name)}</span></div>`) : logoHtml(m)}
         <div class="meta">${[year, m.runtime, (m.genres || []).slice(0, 3).join(' · '), m.imdbRating ? '★ ' + m.imdbRating : ''].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join('')}</div></div></div>
     <div class="page">
       <div class="dact"><button class="btn primary big" id="play">${icon.play} Play</button>
@@ -912,9 +1015,9 @@ async function titleView(type, id) {
   if (t) t.onclick = () => { t.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(t.dataset.yt)}?autoplay=1&playsinline=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Trailer"></iframe>`; };
   view.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => go('#/search/' + encodeURIComponent(b.dataset.c)));
   const g = (m.genres || [])[0];
-  if (g) $('more').outerHTML = rowSection('More like this', () => catalog(type, 'top', `genre=${encodeURIComponent(g)}`), { skip: m.id });
+  if (g && !m.aid) $('more').outerHTML = rowSection('More like this', () => catalog(type, 'top', `genre=${encodeURIComponent(g)}`), { skip: m.id });
 
-  if (type === 'movie') {
+  if (type !== 'series') {
     const item = movieItem(m), p = progress.get(id);
     if (p && !p.watched && p.pos > 30) { $('play').innerHTML = `${icon.play} Resume`; $('resumeNote').textContent = `Stopped at ${clock(p.pos)} · ${minsLeft(p.dur - p.pos)}`; }
     $('play').onclick = () => playAny(item);
@@ -1045,7 +1148,8 @@ function playable(s) {
 
 /** Sources from your own add-ons; Torrentio with your TorBox key when you haven't added any. */
 async function fetchStreams(item) {
-  const list = userAddons.length ? userAddons : (tbKey ? [{ name: 'Torrentio', base: `${TORRENTIO}/torbox=${encodeURIComponent(tbKey)}` }] : []);
+  const givers = userAddons.filter((a) => a.hasStreams !== false);
+  const list = givers.length ? givers : (tbKey ? [{ name: 'Torrentio', base: `${TORRENTIO}/torbox=${encodeURIComponent(tbKey)}` }] : []);
   const results = await Promise.allSettled(list.map((a) =>
     fetch(`${a.base}/stream/${item.type}/${encodeURIComponent(item.id)}.json`)
       .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
@@ -1418,7 +1522,7 @@ function pickTiers(list, episode) {
     { q: 'Smaller', items: ok.filter((s) => s.res && s.res <= 720 && s.gb <= small * 1.6).sort(rank((s) => (s.gb <= small ? 100 : 0) + s.res / 100 + Math.min(s.seeds, 50) / 25)) },
   ];
   // No small file at 720p or below: the smallest 1080p instead.
-  if (!tiers[2].items.length) tiers[2].items = ok.filter((s) => s.res === 1080 && s.gb <= small * 2.5).sort(rank((s) => -s.gb));
+  if (!tiers[2].items.length) tiers[2].items = ok.filter((s) => s.res === 1080 && s.gb <= small * 2.5 && s !== tiers[1].items[0]).sort(rank((s) => -s.gb));
   for (const t of tiers) {
     const best = t.items[0];
     t.best = best;
@@ -1484,8 +1588,9 @@ async function route() {
   if (parts[0] === 'torbox') return setupView(true);
   chrome(true);
   window.scrollTo(0, 0);
-  $('top').classList.toggle('over', !parts.length || parts[0] === 'title');
+  $('top').classList.toggle('over', !parts.length || parts[0] === 'title' || parts[0] === 'item');
   if (parts[0] === 'title' && parts[2]) return titleView(parts[1], decodeURIComponent(parts[2]));
+  if (parts[0] === 'item' && parts[3]) return itemView(parts[1], parts[2], decodeURIComponent(parts.slice(3).join('/')));
   if (parts[0] === 'search') return searchView(parts[1] ? decodeURIComponent(parts[1]) : '');
   if (parts[0] === 'library') return libraryView();
   if (parts[0] === 'settings') return settingsView();
@@ -1497,7 +1602,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 7;
+const VERSION = 8;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
