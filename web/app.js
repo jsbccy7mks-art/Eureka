@@ -626,7 +626,37 @@ function rowSection(title, loader, opts = {}) {
     }, { rootMargin: '400px 0px' });
     io.observe(el);
   });
-  return `<section><h2>${esc(title)}</h2><div class="row" id="${id}">${skeletonRow()}</div></section>`;
+  return `<section><h2 class="rowhead"><span>${esc(title)}</span>${opts.see ? `<a class="seeall" href="${opts.see}">See all</a>` : ''}</h2><div class="row" id="${id}">${skeletonRow()}</div></section>`;
+}
+const seeLink = (src, type, cat, extra, title) => `#/see/${src}/${type}/${encodeURIComponent(cat)}/${encodeURIComponent(extra || '-')}/${encodeURIComponent(title)}`;
+const cine = (title, type, cat, extra) => rowSection(title, () => catalog(type, cat, extra), { see: seeLink('c', type, cat, extra, title) });
+
+/** A whole catalogue as a grid, loading more as you scroll. */
+async function seeAllView(src, type, cat, extra, title) {
+  setTab(null);
+  const a = src === 'c' ? null : addonById(src);
+  if (src !== 'c' && (!a || !catalogsShownTo(a))) { go('#/'); return; }
+  view.innerHTML = `<div class="page"><h1 class="pagetitle">${esc(title)}</h1><div class="grid" id="sall"></div><div id="sallEnd" class="spin"></div></div>`;
+  const seen = new Set();
+  let skip = 0, done = false, busy = false;
+  const more = async () => {
+    if (done || busy) return;
+    busy = true;
+    const ex = [extra, skip ? `skip=${skip}` : ''].filter(Boolean).join('&');
+    const page = a ? await addonCatalog(a, type, cat, ex) : await catalog(type, cat, ex);
+    const fresh = page.filter((m) => !seen.has(m.id) && seen.add(m.id));
+    skip += page.length;
+    const grid = $('sall'); if (!grid) return;
+    grid.insertAdjacentHTML('beforeend', fresh.filter(kidsOk).map(posterHtml).join(''));
+    if (!page.length || !fresh.length) { done = true; const end = $('sallEnd'); if (end) end.remove(); if (!grid.children.length) grid.innerHTML = '<p class="faint empty">Nothing here.</p>'; }
+    busy = false;
+    // Short page on a tall screen: keep going until the screen's filled.
+    const end = $('sallEnd');
+    if (!done && end && end.getBoundingClientRect().top < innerHeight + 600) more();
+  };
+  const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) more(); }, { rootMargin: '800px 0px' });
+  io.observe($('sallEnd'));
+  more();
 }
 
 // ------------------------------------------------------------------ catalogues from your own add-ons
@@ -662,7 +692,8 @@ async function addonRowsHtml() {
     for (const c of m.catalogs || []) {
       const required = (c.extra || []).some((e) => e.isRequired) || (c.extraRequired || []).length;
       if (required) continue;
-      out.push(rowSection(`${c.name || (c.type === 'series' ? 'Series' : 'Films')} · ${a.name}`, () => addonCatalog(a, c.type, c.id)));
+      const t = `${c.name || (c.type === 'series' ? 'Series' : 'Films')} · ${a.name}`;
+      out.push(rowSection(t, () => addonCatalog(a, c.type, c.id), { see: seeLink(addonId(a.base), c.type, c.id, '', t) }));
       if (out.length >= 12) return out.join('');
     }
   }
@@ -691,26 +722,26 @@ async function homeView() {
   const kids = profile && profile.kids;
   const year = new Date().getFullYear();
   const rows = kids ? [
-    rowSection('Animated films', () => catalog('movie', 'top', 'genre=Animation')),
-    rowSection('Family films', () => catalog('movie', 'top', 'genre=Family')),
-    rowSection('Animated series', () => catalog('series', 'top', 'genre=Animation')),
-    rowSection('Family series', () => catalog('series', 'top', 'genre=Family')),
-    rowSection('Top rated family films', () => catalog('movie', 'imdbRating', 'genre=Family')),
+    cine('Animated films', 'movie', 'top', 'genre=Animation'),
+    cine('Family films', 'movie', 'top', 'genre=Family'),
+    cine('Animated series', 'series', 'top', 'genre=Animation'),
+    cine('Family series', 'series', 'top', 'genre=Family'),
+    cine('Top rated family films', 'movie', 'imdbRating', 'genre=Family'),
   ] : [
-    rowSection('Popular films', () => catalog('movie', 'top')),
-    rowSection('Popular series', () => catalog('series', 'top')),
+    cine('Popular films', 'movie', 'top'),
+    cine('Popular series', 'series', 'top'),
     '<div id="addonRows"></div>',
-    rowSection(`New in ${year}`, async () => { const a = await catalog('movie', 'year', `genre=${year}`); return a.length ? a : catalog('movie', 'year', `genre=${year - 1}`); }),
+    rowSection(`New in ${year}`, async () => { const a = await catalog('movie', 'year', `genre=${year}`); return a.length ? a : catalog('movie', 'year', `genre=${year - 1}`); }, { see: seeLink('c', 'movie', 'year', `genre=${year}`, `New in ${year}`) }),
     '<div id="because"></div>',
-    rowSection('Top rated films', () => catalog('movie', 'imdbRating')),
-    rowSection('Top rated series', () => catalog('series', 'imdbRating')),
-    rowSection('Action', () => catalog('movie', 'top', 'genre=Action')),
-    rowSection('Comedy', () => catalog('movie', 'top', 'genre=Comedy')),
-    rowSection('Sci-fi', () => catalog('movie', 'top', 'genre=Sci-Fi')),
-    rowSection('Thrillers', () => catalog('movie', 'top', 'genre=Thriller')),
-    rowSection('Horror', () => catalog('movie', 'top', 'genre=Horror')),
-    rowSection('Animation', () => catalog('movie', 'top', 'genre=Animation')),
-    rowSection('Documentaries', () => catalog('movie', 'top', 'genre=Documentary')),
+    cine('Top rated films', 'movie', 'imdbRating'),
+    cine('Top rated series', 'series', 'imdbRating'),
+    cine('Action', 'movie', 'top', 'genre=Action'),
+    cine('Comedy', 'movie', 'top', 'genre=Comedy'),
+    cine('Sci-fi', 'movie', 'top', 'genre=Sci-Fi'),
+    cine('Thrillers', 'movie', 'top', 'genre=Thriller'),
+    cine('Horror', 'movie', 'top', 'genre=Horror'),
+    cine('Animation', 'movie', 'top', 'genre=Animation'),
+    cine('Documentaries', 'movie', 'top', 'genre=Documentary'),
   ];
   view.innerHTML = `
     <section class="hero" id="hero"><div class="slides" id="slides"><div class="slide sk"></div></div><div class="dots" id="dots"></div></section>
@@ -791,7 +822,7 @@ async function drawBecause() {
   const m = await meta(last.type, last.metaId);
   const g = m && (m.genres || [])[0];
   const box = $('because'); if (!g || !box) return;
-  box.outerHTML = rowSection(`Because you watched ${m.name}`, () => catalog(last.type, 'top', `genre=${encodeURIComponent(g)}`), { skip: m.id });
+  box.outerHTML = rowSection(`Because you watched ${m.name}`, () => catalog(last.type, 'top', `genre=${encodeURIComponent(g)}`), { skip: m.id, see: seeLink('c', last.type, 'top', `genre=${encodeURIComponent(g)}`, `More ${g}`) });
 }
 
 // ------------------------------------------------------------------ search
@@ -1030,7 +1061,7 @@ async function drawTitle(m, type, id) {
   if (t) t.onclick = () => { t.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(t.dataset.yt)}?autoplay=1&playsinline=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Trailer"></iframe>`; };
   view.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => go('#/search/' + encodeURIComponent(b.dataset.c)));
   const g = (m.genres || [])[0];
-  if (g && !m.aid) $('more').outerHTML = rowSection('More like this', () => catalog(type, 'top', `genre=${encodeURIComponent(g)}`), { skip: m.id });
+  if (g && !m.aid) $('more').outerHTML = rowSection('More like this', () => catalog(type, 'top', `genre=${encodeURIComponent(g)}`), { skip: m.id, see: seeLink('c', type, 'top', `genre=${encodeURIComponent(g)}`, `More ${g}`) });
 
   if (type !== 'series') {
     const item = movieItem(m), p = progress.get(id);
@@ -1775,6 +1806,7 @@ async function route() {
   $('top').classList.toggle('over', !parts.length || parts[0] === 'title' || parts[0] === 'item');
   if (parts[0] === 'title' && parts[2]) return titleView(parts[1], decodeURIComponent(parts[2]));
   if (parts[0] === 'item' && parts[3]) return itemView(parts[1], parts[2], decodeURIComponent(parts.slice(3).join('/')));
+  if (parts[0] === 'see' && parts[5]) { const d = (x) => decodeURIComponent(x); return seeAllView(parts[1], parts[2], d(parts[3]), parts[4] === '-' ? '' : d(parts[4]), d(parts.slice(5).join('/'))); }
   if (parts[0] === 'search') return searchView(parts[1] ? decodeURIComponent(parts[1]) : '');
   if (parts[0] === 'library') return libraryView();
   if (parts[0] === 'settings') return settingsView();
@@ -1786,7 +1818,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 11;
+const VERSION = 12;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
