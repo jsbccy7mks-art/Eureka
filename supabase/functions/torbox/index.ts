@@ -41,9 +41,10 @@ Deno.serve(async (req) => {
   });
   if (!who.ok) return reply({ success: false, error: "NO_AUTH", detail: "Your Axon sign-in has run out. Sign in again." }, 401, headers);
 
-  // Which TorBox call: everything after /torbox/ in the address.
+  // Which TorBox call: everything after the function's own name in the address
+  // (…/functions/v1/<name>/torrents/mylist → torrents/mylist), whatever the function is called.
   const url = new URL(req.url);
-  const path = url.pathname.replace(/^.*?\/torbox\/?/, "");
+  const path = url.pathname.replace(/^\/(functions\/v1\/)?[^/]+\/?/, "");
   if (!ALLOWED_PATHS.includes(path)) return reply({ success: false, error: "INVALID_OPTION", detail: "Not something Axon asks TorBox for." }, 400, headers);
 
   const key = req.headers.get("x-torbox-key") || "";
