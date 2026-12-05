@@ -1218,7 +1218,8 @@ function parseStream(s, source = '') {
   const video = /x\.?265|h\.?265|hevc/.test(low) ? 'hevc' : /\bav1\b/.test(low) ? 'av1' : /x\.?264|h\.?264|\bavc\b/.test(low) ? 'h264' : null;
   const audio = /truehd/.test(low) ? 'truehd' : /\bdts/.test(low) ? 'dts' : /ddp|dd\+|e-?ac-?3/.test(low) ? 'eac3'
     : /\bdd[ .]?[25]|\bac-?3\b|\bdd\b|dolby ?digital/.test(low) ? 'ac3' : /\baac/.test(low) ? 'aac' : /\bopus\b/.test(low) ? 'opus' : /\bflac\b/.test(low) ? 'flac' : /\bmp3\b/.test(low) ? 'mp3' : null;
-  const torrent = !s.url && s.infoHash ? { hash: s.infoHash.toLowerCase(), fileIdx: s.fileIdx ?? null } : null;
+  const trackers = (s.sources || []).filter((x) => typeof x === 'string' && x.startsWith('tracker:')).map((x) => x.slice(8)).slice(0, 20);
+  const torrent = !s.url && s.infoHash ? { hash: s.infoHash.toLowerCase(), fileIdx: s.fileIdx ?? null, trackers, name: (filename || '').slice(0, 120) } : null;
   return { url: s.url || null, torrent, cached: ready !== false, readyKnown: ready !== null, res, gb, seeds, release, junk, hash: s.infoHash ? s.infoHash + ':' + (s.fileIdx ?? '') : s.url,
     ext, video, audio, remux: /remux|bdmv|full.?disc/.test(low), tenbit: /10.?bit|hi10/.test(low), source };
 }
@@ -1312,11 +1313,29 @@ async function fetchStreamsFresh(item) {
 // Some add-ons only give a torrent (no link). TorBox can turn one it already has into a link: we ask
 // which are ready, and when you pick one, add it (only if cached) and get its file's link.
 const TB = 'https://api.torbox.app/v1/api';
+/** TorBox's answer in words: its error code where we know it, and its own detail. */
+function tbReason(d, status) {
+  const code = String(d.error || '').toUpperCase();
+  const known = {
+    ACTIVE_LIMIT: "you've hit your plan's limit of downloads running at once. Remove one in TorBox or Library, or wait for one to finish",
+    MONTHLY_LIMIT: "you've used this month's download allowance on your TorBox plan",
+    COOLDOWN_LIMIT: 'TorBox asks you to wait a little before adding another',
+    DOWNLOAD_TOO_LARGE: "it's bigger than your TorBox plan allows",
+    PLAN_RESTRICTED_FEATURE: "your TorBox plan doesn't include this",
+    BOZO_TORRENT: 'TorBox flagged this torrent as fake or spam. Try another version',
+    DOWNLOAD_SERVER_ERROR: 'TorBox had a problem on its side. Try again in a minute',
+    DATABASE_ERROR: 'TorBox had a problem on its side. Try again in a minute',
+    INVALID_OPTION: "TorBox didn't accept the request",
+    NO_AUTH: "TorBox didn't accept your key", BAD_TOKEN: "TorBox didn't accept your key", AUTH_ERROR: "TorBox didn't accept your key",
+  };
+  const words = known[code] || d.detail || d.message || (status ? `TorBox answered ${status}` : 'TorBox refused that');
+  return words + (code && !known[code] ? ` (${code})` : '') + (code && known[code] && d.detail ? ` (${d.detail})` : '');
+}
 async function tb(path, opts = {}) {
   const r = await fetch(TB + path, { ...opts, headers: { Authorization: 'Bearer ' + tbKey, ...(opts.headers || {}) } });
   const d = await r.json().catch(() => ({}));
   if (r.status === 401 || r.status === 403) throw Object.assign(new Error("TorBox didn't accept your key. Add it again in Settings."), { friendly: true });
-  if (!r.ok || d.success === false) throw Object.assign(new Error(d.detail || 'TorBox refused that.'), { status: r.status, body: d });
+  if (!r.ok || d.success === false) throw Object.assign(new Error(tbReason(d, r.status)), { status: r.status, body: d, code: d.error || null });
   return d.data;
 }
 async function markTorrentsReady(list) {
@@ -1329,6 +1348,12 @@ async function markTorrentsReady(list) {
     for (const x of t) { x.cached = have.has(x.torrent.hash); x.readyKnown = true; }
   } catch (e) { /* can't ask: leave them unknown */ }
 }
+// Well-known public trackers, for torrents whose add-on didn't list any.
+const TRACKERS = ['udp://tracker.opentrackr.org:1337/announce', 'udp://open.stealth.si:80/announce', 'udp://tracker.torrent.eu.org:451/announce', 'udp://exodus.desync.com:6969/announce', 'udp://tracker.openbittorrent.com:6969/announce', 'udp://open.demonii.com:1337/announce'];
+function magnetOf(t) {
+  const trs = (t.trackers && t.trackers.length ? t.trackers : TRACKERS);
+  return `magnet:?xt=urn:btih:${t.hash}${t.name ? '&dn=' + encodeURIComponent(t.name) : ''}${trs.map((x) => '&tr=' + encodeURIComponent(x)).join('')}`;
+}
 const isVideo = (n) => /\.(mkv|mp4|m4v|mov|avi|webm|ts|m2ts|wmv)$/i.test(n || '');
 /** A playable link for [s]: its own, or for a torrent, TorBox's link to the right file. */
 async function urlOf(s, item) {
@@ -1338,7 +1363,7 @@ async function urlOf(s, item) {
   const mine = await fetches.load().then((m) => m.get(s.torrent.hash)).catch(() => null);
   if (mine && mine.torrentId) { try { return await linkFromTorrent(mine.torrentId, s, item); } catch (e) { if (e.friendly) throw e; } }
   const form = new FormData();
-  form.append('magnet', 'magnet:?xt=urn:btih:' + s.torrent.hash);
+  form.append('magnet', magnetOf(s.torrent));
   form.append('add_only_if_cached', 'true');
   form.append('allow_zip', 'false');
   let created;
@@ -1423,14 +1448,14 @@ async function startFetch(item, s, { quiet = false } = {}) {
   const have = (await fetches.load()).get(s.torrent.hash);
   if (have) { if (!quiet) toast('Already fetching. Its progress is on the title page and in Library.'); drawFetches(); return null; }
   const form = new FormData();
-  form.append('magnet', 'magnet:?xt=urn:btih:' + s.torrent.hash);
+  form.append('magnet', magnetOf(s.torrent));
   form.append('allow_zip', 'false');
   let created;
   try { created = await tb('/torrents/createtorrent', { method: 'POST', body: form }); }
   catch (e) {
     if (e.friendly) return fail(e.message);
     if (e.status === undefined) return fail("Couldn't reach TorBox. Check your connection and VPN.");
-    return fail(`TorBox wouldn't fetch it${e.message && e.message !== 'TorBox refused that.' ? ': ' + e.message : ''}.`);
+    return fail(`TorBox wouldn't fetch it: ${e.message}.`);
   }
   const id = created && (created.torrent_id || created.id) || null;
   const queuedId = created && created.queued_id || null;
@@ -2005,7 +2030,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 16;
+const VERSION = 17;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
