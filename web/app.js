@@ -671,7 +671,7 @@ async function manifestOf(a) { try { return await getJson(a.base + '/manifest.js
 /** Whether this profile may see [a]'s catalogues at all (the per-profile switches). */
 function catalogsAllowed(a, p = profile) {
   if (!p || p.kids) return false;
-  if (!a.catalogsFor || a.catalogsFor === 'all') return !a.adult;
+  if (!a.catalogsFor || a.catalogsFor === 'all') return true;
   return a.catalogsFor.includes(p.id);
 }
 /** …and whether they show right now: adult ones only while unlocked with the adult PIN. */
@@ -994,7 +994,7 @@ function settingsView() {
     <h2>Theme</h2>
     <div class="themes">${THEMES.map((t) => `<button class="theme" data-t="${t.id}" style="background:${t.bg}"><i style="background:linear-gradient(135deg,${t.a},${t.b})"></i><span>${t.name}</span></button>`).join('')}</div>
     <h2>Sources</h2>
-    <div class="card list">${userAddons.map((a, i) => `<button class="li" data-ma="${i}"><div class="grow"><b>${esc(a.name)}${a.adult ? ' <span class="badge wait">Private</span>' : ''}</b><small>${esc([a.hasStreams !== false ? 'Sources' : '', a.hasCatalogs ? (catalogsShownTo(a) ? 'Catalogues on' : 'Catalogues off') + ' for this profile' : ''].filter(Boolean).join(' · '))}</small></div>${icon.edit}</button>`).join('')}
+    <div class="card list">${userAddons.map((a, i) => `<button class="li" data-ma="${i}"><div class="grow"><b>${esc(a.name)}${a.adult ? ' <span class="badge wait">Private</span>' : ''}</b><small>${esc([a.hasStreams !== false ? 'Sources' : '', a.hasCatalogs ? (catalogsAllowed(a) ? 'Catalogues on' : 'Catalogues off') + ' for this profile' : ''].filter(Boolean).join(' · '))}</small></div>${icon.edit}</button>`).join('')}
       ${userAddons.length ? '' : `<div class="li"><div class="grow"><b>Torrentio</b><small>${tbKey ? 'Built in, with your TorBox key. Add your own add-on to use that instead.' : 'Needs your TorBox key, or add your own add-on.'}</small></div></div>`}
       <button class="li add" id="adda">${icon.plus}<span>Add a Stremio add-on</span></button>
       ${hasAdultAddons() ? `<button class="li" id="apinset"><div class="grow"><b>Private catalogues</b><small>${adultUnlocked() ? 'Showing until you close Axon' : 'Hidden. Hold the Axon logo (or tap it 3 times) to show them'}</small></div>${icon.edit}</button>` : ''}</div>
@@ -1056,19 +1056,36 @@ function adultLockSheet() {
 /** One add-on: which profiles see its catalogues, or remove it. */
 function addonManage(a) {
   const grown = profiles.filter((p) => !p.kids);
-  const on = (p) => catalogsShownTo(a, p);
-  openSheet(`<h2 style="margin-top:0">${esc(a.name)}${a.adult ? ' <span class="badge wait">Private</span>' : ''}</h2>
+  const on = (p) => catalogsAllowed(a, p);
+  const at = userAddons.indexOf(a);
+  openSheet(`<h2 style="margin-top:0">${esc(a.name)}</h2>
     <p class="dim small" style="margin-top:-4px">${esc(a.host)} · ${esc([a.hasStreams !== false ? 'sources to play' : '', a.hasCatalogs ? 'catalogues' : ''].filter(Boolean).join(' and '))}</p>
+    <label class="toggle"><input type="checkbox" id="mpriv" ${a.adult ? 'checked' : ''}><span>Private<small>Its catalogues, titles and history stay hidden until you hold the Axon logo and enter your PIN.</small></span></label>
     ${a.hasCatalogs ? `<h2 style="font-size:15px">Show its catalogues to</h2>
       ${grown.map((p) => `<label class="toggle"><input type="checkbox" data-pp="${esc(p.id)}" ${on(p) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('')}
-      ${profiles.some((p) => p.kids) ? '<p class="faint small">Kids profiles never see add-on catalogues.</p>' : ''}
-      <button class="btn primary block" id="msave" style="margin-top:14px">Save</button>` : ''}
+      ${profiles.some((p) => p.kids) ? '<p class="faint small">Kids profiles never see add-on catalogues.</p>' : ''}` : ''}
+    ${userAddons.length > 1 ? `<h2 style="font-size:15px">Order</h2><p class="faint small" style="margin-top:-6px">Its rows show in this order on Home.</p>
+      <div class="btns2"><button class="btn" id="mup" ${at === 0 ? 'disabled' : ''}>↑ Move up</button><button class="btn" id="mdown" ${at === userAddons.length - 1 ? 'disabled' : ''}>↓ Move down</button></div>` : ''}
+    <button class="btn primary block" id="msave" style="margin-top:14px">Save</button>
     <button class="btn block danger" id="mrm" style="margin-top:10px">Remove add-on</button><div class="msg" id="mm"></div>`);
-  const save = $('msave');
-  if (save) save.onclick = async () => {
-    const ids = [...$('sheetBody').querySelectorAll('[data-pp]')].filter((x) => x.checked).map((x) => x.dataset.pp);
-    try { await saveAddons(userAddons.map((x) => x === a ? { ...x, catalogsFor: ids } : x)); closeSheet(); toast('Saved'); route(); }
-    catch (e) { msg($('mm'), 'err', "Couldn't save. Try again."); }
+  const move = async (d) => {
+    const list = [...userAddons], k = list.indexOf(a), t = k + d;
+    if (t < 0 || t >= list.length) return;
+    [list[k], list[t]] = [list[t], list[k]];
+    try { await saveAddons(list); addonManage(a); toast(d < 0 ? 'Moved up' : 'Moved down'); } catch (e) { msg($('mm'), 'err', "Couldn't save. Try again."); }
+  };
+  const up = $('mup'); if (up) up.onclick = () => move(-1);
+  const dn = $('mdown'); if (dn) dn.onclick = () => move(1);
+  $('msave').onclick = async () => {
+    const priv = $('mpriv').checked;
+    const boxes = [...$('sheetBody').querySelectorAll('[data-pp]')];
+    const ids = boxes.length ? boxes.filter((x) => x.checked).map((x) => x.dataset.pp) : (a.catalogsFor || 'all');
+    try {
+      await saveAddons(userAddons.map((x) => x === a ? { ...x, adult: priv, catalogsFor: ids } : x));
+      closeSheet();
+      if (priv && !(await adultPin())) { toast('Saved. Now choose the PIN that shows private catalogues'); unlockAdult(() => route()); return; }
+      toast(priv ? 'Saved: now private' : 'Saved'); route();
+    } catch (e) { msg($('mm'), 'err', "Couldn't save. Try again."); }
   };
   $('mrm').onclick = async () => {
     if (!confirm(`Remove ${a.name}?`)) return;
@@ -2210,7 +2227,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 23;
+const VERSION = 24;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
