@@ -557,7 +557,7 @@ async function continueItems() {
   const rows = await progress.load(true);
   const seen = new Set(), out = [];
   for (const [, r] of [...rows.entries()].sort((a, b) => b[1].at - a[1].at)) {
-    if (!r.metaId || seen.has(r.metaId)) continue;
+    if (!r.metaId || seen.has(r.metaId) || !adultOk(r)) continue;
     seen.add(r.metaId);
     if (!r.watched) {
       out.push({ item: r.type === 'series'
@@ -667,11 +667,60 @@ const resourceNames = (m) => (m.resources || []).map((r) => typeof r === 'string
 const looksAdult = (m) => !!((m.behaviorHints && m.behaviorHints.adult) || /\b(porn\w*|adult|nsfw|xxx|18\+)/i.test(`${m.name || ''} ${m.description || ''} ${m.id || ''}`));
 async function manifestOf(a) { try { return await getJson(a.base + '/manifest.json'); } catch (e) { return null; } }
 /** Whether this profile sees [a]'s catalogues: never kids; adult add-ons only where you've switched them on. */
-function catalogsShownTo(a, p = profile) {
+/** Whether this profile may see [a]'s catalogues at all (the per-profile switches). */
+function catalogsAllowed(a, p = profile) {
   if (!p || p.kids) return false;
   if (!a.catalogsFor || a.catalogsFor === 'all') return !a.adult;
   return a.catalogsFor.includes(p.id);
 }
+/** …and whether they show right now: adult ones only while unlocked with the adult PIN. */
+function catalogsShownTo(a, p = profile) { return catalogsAllowed(a, p) && (!a.adult || adultUnlocked()); }
+
+// ------------------------------------------------------------------ the adult lock
+// Adult catalogues, titles and fetches stay hidden until the adult PIN is entered; closing the app locks
+// them again (the unlock lives only as long as this open page). The PIN is one for the whole account.
+const ADULT_KEY = 'adultPin';
+function adultUnlocked() { try { return sessionStorage.getItem('axon.adult') === '1'; } catch (e) { return false; } }
+function setAdultUnlocked(on) { try { if (on) sessionStorage.setItem('axon.adult', '1'); else sessionStorage.removeItem('axon.adult'); } catch (e) {} }
+const hasAdultAddons = () => userAddons.some((a) => a.adult && catalogsAllowed(a));
+const isAdultAid = (aid) => { const a = aid && addonById(aid); return !!(a && a.adult); };
+/** Hide things from adult add-ons while locked. */
+const adultOk = (x) => !x || !isAdultAid(x.aid) || adultUnlocked();
+async function adultPin() {
+  try { const r = await rest('GET', `sync_items?kind=eq.setting&key=eq.${ADULT_KEY}&deleted=eq.false&select=data`); return r && r[0] ? r[0].data.value : null; } catch (e) { return null; }
+}
+async function saveAdultPin(pin) {
+  const salt = b64(crypto.getRandomValues(new Uint8Array(8)));
+  const value = pin ? { salt, hash: await pinHash(pin, salt), len: pin.length } : null;
+  await rest('POST', 'sync_items?on_conflict=user_id,kind,key', { user_id: session.user.id, kind: 'setting', key: ADULT_KEY, device: 'web', deleted: !pin, data: { value } }, 'resolution=merge-duplicates,return=minimal');
+}
+/** Asks for the adult PIN (or to choose one, the first time); then [then]. */
+async function unlockAdult(then) {
+  const pin = await adultPin();
+  if (!pin) {
+    openSheet(`<h2 style="margin-top:0">Choose an adult PIN</h2><p class="dim small">Adult catalogues and everything from them stay hidden until this PIN is entered. Closing Axon hides them again.</p>
+      <div style="text-align:center"><input id="apin" class="pinbox" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div><p class="faint small" style="text-align:center;margin:-2px 0 12px">4 to 6 numbers</p>
+      <button class="btn primary block" id="aset">Set PIN and unlock</button><div class="msg" id="amsg"></div>`);
+    setTimeout(() => $('apin') && $('apin').focus(), 250);
+    $('aset').onclick = async () => {
+      const v = $('apin').value.trim();
+      if (!/^\d{4,6}$/.test(v)) { msg($('amsg'), 'err', 'Use 4 to 6 numbers.'); return; }
+      try { await saveAdultPin(v); setAdultUnlocked(true); closeSheet(); toast('Adult catalogues unlocked'); then && then(); }
+      catch (e) { msg($('amsg'), 'err', "Couldn't save the PIN. Try again."); }
+    };
+    return;
+  }
+  openSheet(`<div style="text-align:center"><h2 style="margin:0 0 4px">18+</h2><p class="dim small">Enter the adult PIN</p>
+    <input id="apin" class="pinbox" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"><div class="msg" id="amsg"></div></div>`);
+  const box = $('apin');
+  setTimeout(() => box.focus(), 250);
+  box.oninput = async () => {
+    if (box.value.length < 4) return;
+    if (await pinHash(box.value, pin.salt) === pin.hash) { setAdultUnlocked(true); closeSheet(); toast('Adult catalogues unlocked'); then && then(); }
+    else if (box.value.length >= (pin.len || 4)) { msg($('amsg'), 'err', "That's not the PIN."); box.value = ''; }
+  };
+}
+function lockAdult() { setAdultUnlocked(false); toast('Adult catalogues hidden'); route(); }
 const addonMetaCache = new Map();
 async function addonCatalog(a, type, id, extra) {
   try {
@@ -685,17 +734,19 @@ async function addonCatalog(a, type, id, extra) {
   } catch (e) { return []; }
 }
 /** Catalogues that list without anything typed: one row each on Home. */
-async function addonRowsHtml() {
+async function addonRowsHtml(filter = 'all') {
   const out = [];
-  for (const a of userAddons.filter((x) => catalogsShownTo(x))) {
+  // Adult catalogues only under the 18+ chip; everything else under All, Films and Series.
+  for (const a of userAddons.filter((x) => catalogsShownTo(x) && (filter === 'adult' ? x.adult : !x.adult))) {
     const m = await manifestOf(a);
     if (!m) continue;
     for (const c of m.catalogs || []) {
+      if ((filter === 'movie' || filter === 'series') && c.type !== filter) continue;
       const required = (c.extra || []).some((e) => e.isRequired) || (c.extraRequired || []).length;
       if (required) continue;
       const t = `${c.name || (c.type === 'series' ? 'Series' : 'Films')} · ${a.name}`;
       out.push(rowSection(t, () => addonCatalog(a, c.type, c.id), { see: seeLink(addonId(a.base), c.type, c.id, '', t) }));
-      if (out.length >= 12) return out.join('');
+      if (out.length >= (filter === 'adult' ? 40 : 12)) return out.join('');
     }
   }
   return out.join('');
@@ -732,6 +783,7 @@ async function homeView() {
     cine('Popular films', 'movie', 'top'),
     cine('Popular series', 'series', 'top'),
     '<div id="addonRows"></div>',
+
     rowSection(`New in ${year}`, async () => { const a = await catalog('movie', 'year', `genre=${year}`); return a.length ? a : catalog('movie', 'year', `genre=${year - 1}`); }, { see: seeLink('c', 'movie', 'year', `genre=${year}`, `New in ${year}`) }),
     '<div id="because"></div>',
     cine('Top rated films', 'movie', 'imdbRating'),
@@ -744,17 +796,31 @@ async function homeView() {
     cine('Animation', 'movie', 'top', 'genre=Animation'),
     cine('Documentaries', 'movie', 'top', 'genre=Documentary'),
   ];
+  // The chips: everything, films only, series only, or (with the adult PIN) your adult catalogues.
+  if (homeFilter === 'adult' && !adultUnlocked()) homeFilter = 'all';
+  const adultChip = !kids && hasAdultAddons();
+  const chips = kids ? '' : `<div class="homechips">${[['all', 'All'], ['movie', 'Films'], ['series', 'Series']].map(([k, n]) => `<button data-hf="${k}" class="${homeFilter === k ? 'on' : ''}">${n}</button>`).join('')}
+    ${adultChip ? `<button data-hf="adult" class="${homeFilter === 'adult' ? 'on' : ''}">${adultUnlocked() ? '🔓' : '🔒'} 18+</button>${adultUnlocked() ? '<button data-hf="lock" class="lockchip">Lock</button>' : ''}` : ''}</div>`;
+  const pick = (html) => homeFilter === 'all' || (homeFilter !== 'adult' && html.includes(`/see/c/${homeFilter}/`));
+  const shown = kids ? rows : homeFilter === 'adult' ? ['<div id="addonRows"></div>'] : rows.filter((r) => r.includes('addonRows') || pick(r));
   view.innerHTML = `
-    <section class="hero" id="hero"><div class="slides" id="slides"><div class="slide sk"></div></div><div class="dots" id="dots"></div></section>
-    <div class="page">
-      <section id="cw" hidden><h2>Continue watching</h2><div class="row" id="r0">${skeletonRow(3, true)}</div></section>
-      ${rows.join('')}
+    ${homeFilter === 'adult' ? '' : '<section class="hero" id="hero"><div class="slides" id="slides"><div class="slide sk"></div></div><div class="dots" id="dots"></div></section>'}
+    <div class="page${homeFilter === 'adult' ? ' nohero' : ''}">
+      ${chips}
+      ${homeFilter === 'adult' ? '' : `<section id="cw" hidden><h2>Continue watching</h2><div class="row" id="r0">${skeletonRow(3, true)}</div></section>`}
+      ${shown.join('')}
     </div>`;
-  drawHero(kids);
-  drawContinue();
-  if (!kids) addonRowsHtml().then((h) => { const box = $('addonRows'); if (box) box.outerHTML = h; });
-  if (!kids) drawBecause();
+  view.querySelectorAll('[data-hf]').forEach((b) => b.onclick = () => {
+    const k = b.dataset.hf;
+    if (k === 'lock') { homeFilter = 'all'; lockAdult(); return; }
+    if (k === 'adult' && !adultUnlocked()) { unlockAdult(() => { homeFilter = 'adult'; route(); }); return; }
+    homeFilter = k; route();
+  });
+  if (homeFilter !== 'adult') { drawHero(kids); drawContinue(); }
+  if (!kids) addonRowsHtml(homeFilter).then((h) => { const box = $('addonRows'); if (box) box.outerHTML = h || (homeFilter === 'adult' ? '<p class="faint" style="margin-top:20px">No adult catalogues to show on this profile.</p>' : ''); });
+  if (!kids && homeFilter === 'all') drawBecause();
 }
+let homeFilter = 'all';
 
 async function drawHero(kids) {
   const [a, b] = kids
@@ -873,17 +939,22 @@ function searchView(q = '') {
 async function libraryView() {
   setTab('library');
   view.innerHTML = `<div class="page"><h1 class="pagetitle">Library</h1>
-    <div data-fetches=""></div>
+    ${hasAdultAddons() ? `<div class="homechips" style="margin-top:6px">${adultUnlocked() ? '<button id="libLock" class="lockchip">🔓 18+ shown · Lock</button>' : '<button id="libUnlock">🔒 Show 18+</button>'}</div>` : ''}
+    <div data-fetches="" data-running="1"></div>
+    <section id="fdbox" hidden><h2>Fetched</h2><div class="grid" id="fd"></div></section>
     <section id="lcw" hidden><h2>Continue watching</h2><div class="row" id="lr0">${skeletonRow(3, true)}</div></section>
     <section><h2>Watchlist</h2><div class="grid" id="wl">${skeletonRow(6)}</div></section>
     <section id="wdbox"><h2>Watched</h2><div class="grid" id="wd"></div></section></div>`;
   drawContinue('lr0', 'lcw');
   drawFetches();
+  drawFetched();
+  const lu = $('libUnlock'); if (lu) lu.onclick = () => unlockAdult(() => route());
+  const ll = $('libLock'); if (ll) ll.onclick = lockAdult;
   const [lib, rows] = await Promise.all([library.load(true), progress.load(true)]);
-  const wl = [...lib.entries()].map(([id, d]) => ({ id, ...d }));
+  const wl = [...lib.entries()].map(([id, d]) => ({ id, ...d })).filter(adultOk);
   if ($('wl')) $('wl').innerHTML = wl.length ? wl.map(posterHtml).join('') : '<p class="faint small empty">Tap + on any film or series to save it here.</p>';
   const done = new Map();
-  for (const r of [...rows.values()].sort((a, b) => b.at - a.at)) if (r.watched && !done.has(r.metaId)) done.set(r.metaId, { id: r.metaId, type: r.type, name: r.name, poster: r.poster, aid: r.aid });
+  for (const r of [...rows.values()].sort((a, b) => b.at - a.at)) if (r.watched && adultOk(r) && !done.has(r.metaId)) done.set(r.metaId, { id: r.metaId, type: r.type, name: r.name, poster: r.poster, aid: r.aid });
   if ($('wd')) { if (done.size) $('wd').innerHTML = [...done.values()].map(posterHtml).join(''); else $('wdbox').remove(); }
 }
 
@@ -902,7 +973,8 @@ function settingsView() {
     <h2>Sources</h2>
     <div class="card list">${userAddons.map((a, i) => `<button class="li" data-ma="${i}"><div class="grow"><b>${esc(a.name)}${a.adult ? ' <span class="badge wait">18+</span>' : ''}</b><small>${esc([a.hasStreams !== false ? 'Sources' : '', a.hasCatalogs ? (catalogsShownTo(a) ? 'Catalogues on' : 'Catalogues off') + ' for this profile' : ''].filter(Boolean).join(' · '))}</small></div>${icon.edit}</button>`).join('')}
       ${userAddons.length ? '' : `<div class="li"><div class="grow"><b>Torrentio</b><small>${tbKey ? 'Built in, with your TorBox key. Add your own add-on to use that instead.' : 'Needs your TorBox key, or add your own add-on.'}</small></div></div>`}
-      <button class="li add" id="adda">${icon.plus}<span>Add a Stremio add-on</span></button></div>
+      <button class="li add" id="adda">${icon.plus}<span>Add a Stremio add-on</span></button>
+      ${hasAdultAddons() ? `<button class="li" id="apinset"><div class="grow"><b>Adult lock</b><small>${adultUnlocked() ? 'Unlocked until you close Axon' : 'Hidden until the adult PIN is entered'}</small></div>${icon.edit}</button>` : ''}</div>
     <h2>Playback</h2>
     <div class="card"><div class="seg" id="seg">${[['lenna', 'Lenna'], ['browser', 'Browser']].map(([k, n]) => `<button data-pl="${k}" class="${playerChoice() === k ? 'on' : ''}">${n}</button>`).join('')}</div>
       <div class="faint small" style="margin-top:10px">Lenna plays every version (4K, HDR, cinema sound) and Axon saves where you stopped when you close it. The browser only plays some versions.</div>
@@ -931,12 +1003,31 @@ function settingsView() {
   const add = $('addp'); if (add) add.onclick = () => profileEditor(null);
   const out = $('out'); if (out) out.onclick = signOut;
   const adda = $('adda'); if (adda) adda.onclick = () => addonSheet(() => route());
+  const aps = $('apinset'); if (aps) aps.onclick = () => adultLockSheet();
   view.querySelectorAll('[data-ma]').forEach((b) => b.onclick = () => addonManage(userAddons[Number(b.dataset.ma)]));
   const as = $('allsrc'); if (as) as.onchange = () => setShowAllSources(as.checked);
   view.querySelectorAll('[data-pl]').forEach((b) => b.onclick = () => {
     setPlayerChoice(b.dataset.pl);
     view.querySelectorAll('[data-pl]').forEach((x) => x.classList.toggle('on', x === b));
   });
+}
+
+function adultLockSheet() {
+  const go2 = () => {
+    openSheet(`<h2 style="margin-top:0">Adult lock</h2>
+      <p class="dim small">Adult catalogues, their titles, Continue watching entries and fetches stay hidden until the adult PIN is entered (Home → 18+). Closing Axon hides them again.</p>
+      <div class="field"><label for="anew">New PIN (4 to 6 numbers)</label><input id="anew" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div>
+      <button class="btn primary block" id="asave">Change PIN</button>
+      ${adultUnlocked() ? '<button class="btn block" id="alock" style="margin-top:8px">Lock now</button>' : ''}<div class="msg" id="amsg"></div>`);
+    $('asave').onclick = async () => {
+      const v = $('anew').value.trim();
+      if (!/^\d{4,6}$/.test(v)) { msg($('amsg'), 'err', 'Use 4 to 6 numbers.'); return; }
+      try { await saveAdultPin(v); closeSheet(); toast('Adult PIN changed'); } catch (e) { msg($('amsg'), 'err', "Couldn't save. Try again."); }
+    };
+    const l = $('alock'); if (l) l.onclick = () => { closeSheet(); lockAdult(); };
+  };
+  // Changing the PIN needs the current one.
+  if (adultUnlocked()) go2(); else unlockAdult(go2);
 }
 
 /** One add-on: which profiles see its catalogues, or remove it. */
@@ -1016,6 +1107,11 @@ async function titleView(type, id) {
 async function itemView(aid, type, id) {
   setTab(null);
   const a = addonById(aid);
+  if (a && catalogsAllowed(a) && a.adult && !adultUnlocked()) {
+    view.innerHTML = `<div class="page" style="text-align:center;margin-top:28vh"><h1>🔒 18+</h1><p class="dim">Enter the adult PIN to open this.</p><button class="btn primary" id="ul">Unlock</button></div>`;
+    $('ul').onclick = () => unlockAdult(() => route());
+    return;
+  }
   if (!a || !catalogsShownTo(a)) { view.innerHTML = `<div class="page" style="text-align:center;margin-top:28vh"><h1>Not available</h1><p class="dim">This add-on isn't shown on this profile.</p><a class="btn" href="#/">Back home</a></div>`; return; }
   view.innerHTML = `<div class="dhero sk"></div>`;
   let m = addonMetaCache.get(aid + '|' + id) || null;
@@ -1529,9 +1625,13 @@ async function drawFetches() {
   let running = false;
   for (const box of boxes) {
     const only = box.dataset.fetches;
-    const mineRecs = recs.filter((r) => !only || r.item.metaId === only);
+    const mineRecs = recs.filter((r) => (!only || r.item.metaId === only) && adultOk(r.item) && !(box.dataset.running && r.done));
     if (!mineRecs.length) { box.innerHTML = ''; continue; }
-    for (const r of mineRecs) { const t = statusOf(r, st); if (t && !r.torrentId) { r.torrentId = t.id; fetches.save(r).catch(() => {}); } }
+    for (const r of mineRecs) {
+      const t = statusOf(r, st);
+      if (t && !r.torrentId) { r.torrentId = t.id; fetches.save(r).catch(() => {}); }
+      if (t && !r.done && fetchState(r, t).done) { r.done = true; fetches.save(r).catch(() => {}); setTimeout(drawFetched, 50); }
+    }
     box.innerHTML = `<h2>Fetching on TorBox</h2>${mineRecs.map((r) => fetchCard(r, statusOf(r, st))).join('')}`;
     for (const r of mineRecs) if (!fetchState(r, statusOf(r, st)).done) running = true;
     box.querySelectorAll('.fetch').forEach((el) => el.querySelectorAll('[data-fa]').forEach((b) => b.onclick = async () => {
@@ -1553,13 +1653,47 @@ async function drawFetches() {
   }
   if (running) fetchTimer = setTimeout(() => { if (!document.hidden) { tbStatusAt = 0; drawFetches(); } }, 5000);
 }
+/** Library's Fetched shelf: everything TorBox has finished for you, until you remove it. */
+async function drawFetched() {
+  const grid = $('fd'); if (!grid) return;
+  const recs = [...(await fetches.load()).values()].filter((r) => adultOk(r.item));
+  // Older notes didn't record finishing: ask TorBox once.
+  if (recs.some((r) => !r.done) && tbKey) {
+    const st = await torboxStatus();
+    for (const r of recs) if (!r.done && fetchState(r, statusOf(r, st)).done) { r.done = true; fetches.save(r).catch(() => {}); }
+  }
+  const done = recs.filter((r) => r.done).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
+  const box = $('fdbox'); if (!box) return;
+  box.hidden = !done.length;
+  grid.innerHTML = done.map((r, i) => `<a class="poster" href="javascript:void 0" data-fr="${i}"><div class="ph">${pic(r.item.poster || (r.item.aid ? '' : art.poster({ id: r.item.metaId })), '', r.item.name)}<span class="qtag">${esc(qLabel(r.res))}</span></div>
+    <div class="t">${esc(r.item.episodeFile ? epCode(r.item.season, r.item.episode) + ' · ' + r.item.name : r.item.name)}</div></a>`).join('');
+  grid.querySelectorAll('[data-fr]').forEach((el) => el.onclick = (ev) => { ev.preventDefault(); fetchedSheet(done[Number(el.dataset.fr)]); });
+}
+function fetchedSheet(rec) {
+  const it = itemFor(rec);
+  openSheet(`<h2 style="margin-top:0">${esc(it.label || it.name)}</h2>
+    <p class="dim small" style="margin-top:-4px">${rec.source ? `<b>${esc(rec.source)}</b> · ` : ''}${esc(rec.release || '')}${rec.gb ? ' · ' + fmtSize(rec.gb) : ''}</p>
+    <button class="btn primary block" id="fp">${icon.play} Play</button>
+    <button class="btn block" id="fdl" style="margin-top:8px">${icon.download} Download</button>
+    <a class="btn block" id="fopen" style="margin-top:8px" href="${titleLink({ id: it.metaId, type: it.type, aid: it.aid })}">Open its page</a>
+    <button class="btn block danger" id="frm" style="margin-top:8px">Remove from TorBox</button>`);
+  $('fp').onclick = () => { closeSheet(); playChosen(it, sourceFor(rec)); };
+  $('fdl').onclick = () => downloadOne(it, sourceFor(rec));
+  $('fopen').onclick = closeSheet;
+  $('frm').onclick = async () => {
+    if (!confirm('Remove it from your TorBox?')) return;
+    try { if (rec.torrentId) await tb('/torrents/controltorrent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ torrent_id: rec.torrentId, operation: 'delete' }) }); } catch (e) {}
+    await fetches.forget(rec.hash); streamCache.clear(); closeSheet(); toast('Removed'); route();
+  };
+}
+
 /** When Axon opens: say which fetches finished while you were away. */
 async function announceFetches() {
   if (!tbKey) return;
   const recs = [...(await fetches.load(true)).values()].filter((r) => !r.notified);
   if (!recs.length) return;
   const st = await torboxStatus(true);
-  const done = recs.filter((r) => fetchState(r, statusOf(r, st)).done);
+  const done = recs.filter((r) => fetchState(r, statusOf(r, st)).done && adultOk(r.item));
   if (!done.length) return;
   toast(done.length === 1 ? `Ready to watch: ${done[0].item.label || done[0].item.name}` : `${done.length} fetched videos are ready (Library)`);
   for (const r of done) fetches.save({ ...r, notified: true }).catch(() => {});
@@ -2054,7 +2188,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 21;
+const VERSION = 22;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });

@@ -276,6 +276,13 @@
   .fetch .btns { display: flex; gap: 8px; }
   .fetch .btns .btn { padding: 9px 14px; font-size: 14px; }
   .fetch .btns .btn.primary { flex: 1; }
+  .homechips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 14px -16px 0; padding: 0 16px 2px; }
+  .homechips::-webkit-scrollbar { display: none; }
+  .homechips button { flex: none; padding: 8px 15px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--dim); font-weight: 600; font-size: 13.5px; cursor: pointer; }
+  .homechips button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .homechips .lockchip { color: var(--warn); }
+  .page.nohero { padding-top: calc(56px + var(--safe-t)); }
+  .poster .qtag { position: absolute; left: 6px; top: 6px; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,.65); color: #fff; }
   [hidden] { display: none !important; }
 
   [hidden] { display: none !important; }
@@ -297,6 +304,6 @@
 <div class="sheet-bg" id="sheetBg"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><button class="iconbtn close" id="sheetClose" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div id="sheetBody"></div></div>
 <div class="toast" id="toast"></div>
-<script src="app.js?v=21"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>
