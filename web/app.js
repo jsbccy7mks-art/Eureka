@@ -1169,7 +1169,7 @@ async function downloadOne(item, x) {
   const w = window.open('', '_blank');
   toast('Getting the link from TorBox…');
   try { await urlOf(x, item); if (w) w.location.href = x.url; else location.href = x.url; }
-  catch (e) { if (w) w.close(); toast(e.friendly ? e.message : "Couldn't open that one. Try another."); }
+  catch (e) { if (w) w.close(); if (e.notReady) return offerFetch(item, x); toast(e.friendly ? e.message : "Couldn't open that one. Try another."); }
 }
 
 // ------------------------------------------------------------------ icons
@@ -1343,9 +1343,9 @@ async function urlOf(s, item) {
   form.append('allow_zip', 'false');
   let created;
   try { created = await tb('/torrents/createtorrent', { method: 'POST', body: form }); }
-  catch (e) { if (e.friendly) throw e; throw Object.assign(new Error("TorBox doesn't have this one ready. Pick another."), { friendly: true }); }
+  catch (e) { if (e.friendly) throw e; throw Object.assign(new Error("TorBox doesn't have this one yet."), { friendly: true, notReady: true }); }
   const id = created && created.torrent_id;
-  if (!id) throw Object.assign(new Error("TorBox doesn't have this one ready. Pick another."), { friendly: true });
+  if (!id) throw Object.assign(new Error("TorBox doesn't have this one yet."), { friendly: true, notReady: true });
   return linkFromTorrent(id, s, item);
 }
 /** The link to the right video file in a torrent that's in your TorBox account. */
@@ -1492,6 +1492,17 @@ async function announceFetches() {
   for (const r of done) fetches.save({ ...r, notified: true }).catch(() => {});
 }
 
+/** A torrent TorBox doesn't have: say so, and offer to fetch it. */
+function offerFetch(item, s) {
+  s.cached = false; s.readyKnown = true; streamCache.delete(item.id);
+  openSheet(`<h2 style="margin-top:0">TorBox doesn't have this one yet</h2>
+    <p class="dim small">${s.source ? `<b>${esc(s.source)}</b> · ` : ''}${esc(s.release || '')}${s.gb ? ' · ' + fmtSize(s.gb) : ''}</p>
+    <p class="dim small">TorBox can fetch it into your account. That can take a few minutes, or much longer if few people share it. You'll see the progress on the title page and in Library.</p>
+    <button class="btn primary block" id="doFetch">Fetch it with TorBox</button><button class="btn block" style="margin-top:8px" id="noFetch">Not now</button>`);
+  $('doFetch').onclick = async () => { $('doFetch').disabled = true; await startFetch(item, s); closeSheet(); route(); };
+  $('noFetch').onclick = closeSheet;
+}
+
 /** Best first for watching on a phone: sure-to-play, then 1080p at a streamable size, then the rest. */
 function playOrder(list, episode, preferRelease) {
   const sane = episode ? [0.3, 4] : [1, 10];
@@ -1558,6 +1569,7 @@ async function play(item, chosen = null) {
     <h2 style="font-size:15px;margin:16px 0 2px">Other versions</h2><div class="faint small" style="margin-bottom:8px">No sound or stuck? Pick another one.</div><div id="vers"></div>`;
   const vid = $('vid');
   let idx = -1, watchdog = 0, lastSave = 0, failed = new Set();
+  const notThere = [];
   const current = () => list[idx];
   const save = (leaving) => { const s = current(); if (s && vid.duration) progress.save(item, vid.currentTime, vid.duration, s.release, leaving); };
   const drawList = () => {
@@ -1569,7 +1581,11 @@ async function play(item, chosen = null) {
     failed.add(idx);
     const at = vid.currentTime || startAt;
     const n = list.findIndex((_, i) => i > idx && !failed.has(i));
-    if (n < 0) { $('now').innerHTML = `<span style="color:var(--err)">No version played here. Use Download and VLC instead.</span>`; drawList(); return; }
+    if (n < 0) {
+      $('now').innerHTML = `<span style="color:var(--err)">No version played here.${notThere.length ? ' TorBox didn\'t have them yet.' : ' Use Download and VLC instead.'}</span>${notThere.length ? '<button class="btn primary block" id="fetchBest" style="margin-top:10px">Fetch one with TorBox</button>' : ''}`;
+      const fb = $('fetchBest'); if (fb) fb.onclick = () => offerFetch(item, notThere[0]);
+      drawList(); return;
+    }
     toast(why + ' Trying another version…');
     start(n, at);
   };
@@ -1579,7 +1595,7 @@ async function play(item, chosen = null) {
     const s = current();
     $('now').textContent = `${s.res ? (s.res === 2160 ? '4K' : s.res + 'p') : ''} · ${fmtSize(s.gb)} · ${s.release}`;
     drawList();
-    try { await urlOf(s, item); } catch (e) { next(e.friendly ? e.message : "That version couldn't be opened."); return; }
+    try { await urlOf(s, item); } catch (e) { if (e.notReady) notThere.push(s); next(e.friendly ? e.message : "That version couldn't be opened."); return; }
     if (idx !== i) return;
     vid.src = s.url;
     vid.load();
@@ -1698,7 +1714,7 @@ async function playExternal(item) {
 async function launchLenna(item, s, startAt) {
   if (!s.url) {
     toast('Getting the link from TorBox…');
-    try { await urlOf(s, item); } catch (e) { toast(e.friendly ? e.message : "Couldn't open that version. Try another."); return; }
+    try { await urlOf(s, item); } catch (e) { if (e.notReady) return offerFetch(item, s); toast(e.friendly ? e.message : "Couldn't open that version. Try another."); return; }
   }
   const sid = Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('');
   const m = await meta(item.type, item.metaId);
@@ -1911,7 +1927,7 @@ async function downloads(item) {
       const w = window.open('', '_blank');
       toast('Getting the link from TorBox…');
       try { await urlOf(s, item); if (w) w.location.href = s.url; else location.href = s.url; toast('Download starting…'); }
-      catch (e) { if (w) w.close(); toast(e.friendly ? e.message : "Couldn't open that version. Try another."); }
+      catch (e) { if (w) w.close(); if (e.notReady) return offerFetch(item, s); toast(e.friendly ? e.message : "Couldn't open that version. Try another."); }
       return;
     }
     if (!s.cached) {
@@ -1956,7 +1972,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 14;
+const VERSION = 15;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
