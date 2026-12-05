@@ -1286,11 +1286,17 @@ async function fetchStreams(item) {
 }
 async function fetchStreamsFresh(item) {
   const givers = [];
+  const film = /^tt\d/.test(item.id);
   for (const a of userAddons.filter((x) => x.hasStreams !== false)) {
     const m = await manifestOf(a);
-    if (!m || servesStreams(m, item.type, item.id)) givers.push(a);
+    if (m && !servesStreams(m, item.type, item.id)) continue;
+    // Adult add-ons only for their own titles: for ordinary films they'd just say nothing.
+    if (film && a.adult && !((m && m.idPrefixes) || []).includes('tt')) continue;
+    givers.push(a);
   }
-  if (!givers.length && tbKey && /^tt\d/.test(item.id)) givers.push({ name: 'Torrentio', base: `${TORRENTIO}/torbox=${encodeURIComponent(tbKey)}` });
+  // Ordinary films and series always get Torrentio too, unless one of your add-ons already covers them.
+  const torrentio = { name: 'Torrentio', base: `${TORRENTIO}/torbox=${encodeURIComponent(tbKey)}` };
+  if (film && tbKey && !givers.some((a) => !a.adult)) givers.push(torrentio);
   const inline = inlineStreams.get(item.id) || [];
   if (!givers.length && !inline.length) {
     const e = new Error(item.aid ? "This add-on only lists titles; none of your add-ons give links for them. Add one that does (Settings → Sources)." : 'Add a source first: your TorBox key or a Stremio add-on (Settings → Sources).');
@@ -1300,7 +1306,11 @@ async function fetchStreamsFresh(item) {
     fetch(`${a.base}/stream/${item.type}/${encodeURIComponent(item.id)}.json`)
       .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then((d) => (d.streams || []).map((x) => parseStream(x, a.name)))));
-  const ok = results.filter((r) => r.status === 'fulfilled');
+  let ok = results.filter((r) => r.status === 'fulfilled');
+  if (film && tbKey && !givers.includes(torrentio) && !ok.some((r) => r.value.length)) {
+    const extra = await fetch(`${torrentio.base}/stream/${item.type}/${encodeURIComponent(item.id)}.json`).then((r) => r.ok ? r.json() : { streams: [] }).catch(() => ({ streams: [] }));
+    ok = [...ok, { status: 'fulfilled', value: (extra.streams || []).map((x) => parseStream(x, 'Torrentio')) }];
+  }
   if (!ok.length && !inline.length) throw new Error('no sources');
   const seen = new Set();
   const all = [...inline.map(([x, n]) => parseStream(x, n)), ...ok.flatMap((r) => r.value)]
@@ -2030,7 +2040,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 17;
+const VERSION = 18;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
