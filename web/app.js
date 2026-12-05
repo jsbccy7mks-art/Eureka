@@ -1348,7 +1348,7 @@ const TB_FUNCTION = 'bright-handler';   // the function's name on Supabase
 async function tbFetch(path, opts) {
   if (tbViaProxy) {
     try {
-      const r = await fetch(`${SUPABASE_URL}/functions/v1/${TB_FUNCTION}${path}`, { ...opts, headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + await token(), 'x-torbox-key': tbKey, ...(opts.headers || {}) } });
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/${TB_FUNCTION}/torbox${path}`, { ...opts, headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + await token(), 'x-torbox-key': tbKey, ...(opts.headers || {}) } });
       if (r.status !== 404 || (r.headers.get('content-type') || '').includes('json') && (await r.clone().json().catch(() => ({}))).error) return r;
       tbViaProxy = false;   // not set up yet
     } catch (e) { /* fall through */ }
@@ -2054,7 +2054,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 20;
+const VERSION = 21;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });

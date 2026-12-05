@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
   // Which TorBox call: everything after the function's own name in the address
   // (…/functions/v1/<name>/torrents/mylist → torrents/mylist), whatever the function is called.
   const url = new URL(req.url);
-  const path = url.pathname.replace(/^\/(functions\/v1\/)?[^/]+\/?/, "");
+  const path = url.pathname.replace(/^\/(functions\/v1\/)?[^/]+\/?/, "").replace(/^torbox\//, "");
   if (!ALLOWED_PATHS.includes(path)) return reply({ success: false, error: "INVALID_OPTION", detail: "Not something Axon asks TorBox for." }, 400, headers);
 
   const key = req.headers.get("x-torbox-key") || "";
