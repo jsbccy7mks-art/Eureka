@@ -265,6 +265,7 @@ async function signOut() {
 // ------------------------------------------------------------------ the app frame
 /** Shows or hides the header and tab bar (hidden on the sign-in screens). */
 function chrome(on) {
+  if (on) privateGesture();
   $('top').hidden = !on;
   $('tabs').hidden = !on;
   document.body.classList.toggle('framed', on);
@@ -698,29 +699,51 @@ async function saveAdultPin(pin) {
 async function unlockAdult(then) {
   const pin = await adultPin();
   if (!pin) {
-    openSheet(`<h2 style="margin-top:0">Choose an adult PIN</h2><p class="dim small">Adult catalogues and everything from them stay hidden until this PIN is entered. Closing Axon hides them again.</p>
+    openSheet(`<h2 style="margin-top:0">Choose a PIN</h2><p class="dim small">Private catalogues and everything from them stay hidden until this PIN is entered. Closing Axon hides them again.</p>
       <div style="text-align:center"><input id="apin" class="pinbox" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div><p class="faint small" style="text-align:center;margin:-2px 0 12px">4 to 6 numbers</p>
       <button class="btn primary block" id="aset">Set PIN and unlock</button><div class="msg" id="amsg"></div>`);
     setTimeout(() => $('apin') && $('apin').focus(), 250);
     $('aset').onclick = async () => {
       const v = $('apin').value.trim();
       if (!/^\d{4,6}$/.test(v)) { msg($('amsg'), 'err', 'Use 4 to 6 numbers.'); return; }
-      try { await saveAdultPin(v); setAdultUnlocked(true); closeSheet(); toast('Adult catalogues unlocked'); then && then(); }
+      try { await saveAdultPin(v); setAdultUnlocked(true); closeSheet(); toast('Unlocked'); then && then(); }
       catch (e) { msg($('amsg'), 'err', "Couldn't save the PIN. Try again."); }
     };
     return;
   }
-  openSheet(`<div style="text-align:center"><h2 style="margin:0 0 4px">18+</h2><p class="dim small">Enter the adult PIN</p>
+  openSheet(`<div style="text-align:center"><h2 style="margin:0 0 4px">Enter PIN</h2><p class="dim small">&nbsp;</p>
     <input id="apin" class="pinbox" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"><div class="msg" id="amsg"></div></div>`);
   const box = $('apin');
   setTimeout(() => box.focus(), 250);
   box.oninput = async () => {
     if (box.value.length < 4) return;
-    if (await pinHash(box.value, pin.salt) === pin.hash) { setAdultUnlocked(true); closeSheet(); toast('Adult catalogues unlocked'); then && then(); }
+    if (await pinHash(box.value, pin.salt) === pin.hash) { setAdultUnlocked(true); closeSheet(); toast('Unlocked'); then && then(); }
     else if (box.value.length >= (pin.len || 4)) { msg($('amsg'), 'err', "That's not the PIN."); box.value = ''; }
   };
 }
-function lockAdult() { setAdultUnlocked(false); toast('Adult catalogues hidden'); route(); }
+function lockAdult() { setAdultUnlocked(false); if (homeFilter === 'adult') homeFilter = 'all'; toast('Hidden'); route(); }
+/** The hidden way in: hold the Axon logo for a second, or tap it three times quickly. */
+function privateGesture() {
+  const logo = document.querySelector('.brand');
+  if (!logo || logo.dataset.wired) return;
+  logo.dataset.wired = '1';
+  let held = 0, taps = [];
+  const open = () => {
+    if (!profile || profile.kids || !hasAdultAddons()) return;
+    const show = () => { homeFilter = 'adult'; if (location.hash === '#/' || !location.hash) route(); else go('#/'); };
+    if (adultUnlocked()) show(); else unlockAdult(show);
+  };
+  logo.addEventListener('touchstart', () => { clearTimeout(held); held = setTimeout(() => { held = -1; open(); }, 900); }, { passive: true });
+  logo.addEventListener('touchend', () => { if (held !== -1) clearTimeout(held); });
+  logo.addEventListener('touchmove', () => clearTimeout(held), { passive: true });
+  logo.addEventListener('contextmenu', (e) => e.preventDefault());
+  logo.addEventListener('click', (e) => {
+    if (held === -1) { e.preventDefault(); held = 0; return; }
+    const now = Date.now();
+    taps = [...taps.filter((t) => now - t < 700), now];
+    if (taps.length >= 3) { e.preventDefault(); taps = []; open(); }
+  });
+}
 const addonMetaCache = new Map();
 async function addonCatalog(a, type, id, extra) {
   try {
@@ -800,7 +823,7 @@ async function homeView() {
   if (homeFilter === 'adult' && !adultUnlocked()) homeFilter = 'all';
   const adultChip = !kids && hasAdultAddons();
   const chips = kids ? '' : `<div class="homechips">${[['all', 'All'], ['movie', 'Films'], ['series', 'Series']].map(([k, n]) => `<button data-hf="${k}" class="${homeFilter === k ? 'on' : ''}">${n}</button>`).join('')}
-    ${adultChip ? `<button data-hf="adult" class="${homeFilter === 'adult' ? 'on' : ''}">${adultUnlocked() ? '🔓' : '🔒'} 18+</button>${adultUnlocked() ? '<button data-hf="lock" class="lockchip">Lock</button>' : ''}` : ''}</div>`;
+    ${adultChip && adultUnlocked() ? `<button data-hf="adult" class="${homeFilter === 'adult' ? 'on' : ''}">Private</button><button data-hf="lock" class="lockchip">Hide</button>` : ''}</div>`;
   const pick = (html) => homeFilter === 'all' || (homeFilter !== 'adult' && html.includes(`/see/c/${homeFilter}/`));
   const shown = kids ? rows : homeFilter === 'adult' ? ['<div id="addonRows"></div>'] : rows.filter((r) => r.includes('addonRows') || pick(r));
   view.innerHTML = `
@@ -939,7 +962,7 @@ function searchView(q = '') {
 async function libraryView() {
   setTab('library');
   view.innerHTML = `<div class="page"><h1 class="pagetitle">Library</h1>
-    ${hasAdultAddons() ? `<div class="homechips" style="margin-top:6px">${adultUnlocked() ? '<button id="libLock" class="lockchip">🔓 18+ shown · Lock</button>' : '<button id="libUnlock">🔒 Show 18+</button>'}</div>` : ''}
+    ${hasAdultAddons() && adultUnlocked() ? '<div class="homechips" style="margin-top:6px"><button id="libLock" class="lockchip">Hide private</button></div>' : ''}
     <div data-fetches="" data-running="1"></div>
     <section id="fdbox" hidden><h2>Fetched</h2><div class="grid" id="fd"></div></section>
     <section id="lcw" hidden><h2>Continue watching</h2><div class="row" id="lr0">${skeletonRow(3, true)}</div></section>
@@ -971,10 +994,10 @@ function settingsView() {
     <h2>Theme</h2>
     <div class="themes">${THEMES.map((t) => `<button class="theme" data-t="${t.id}" style="background:${t.bg}"><i style="background:linear-gradient(135deg,${t.a},${t.b})"></i><span>${t.name}</span></button>`).join('')}</div>
     <h2>Sources</h2>
-    <div class="card list">${userAddons.map((a, i) => `<button class="li" data-ma="${i}"><div class="grow"><b>${esc(a.name)}${a.adult ? ' <span class="badge wait">18+</span>' : ''}</b><small>${esc([a.hasStreams !== false ? 'Sources' : '', a.hasCatalogs ? (catalogsShownTo(a) ? 'Catalogues on' : 'Catalogues off') + ' for this profile' : ''].filter(Boolean).join(' · '))}</small></div>${icon.edit}</button>`).join('')}
+    <div class="card list">${userAddons.map((a, i) => `<button class="li" data-ma="${i}"><div class="grow"><b>${esc(a.name)}${a.adult ? ' <span class="badge wait">Private</span>' : ''}</b><small>${esc([a.hasStreams !== false ? 'Sources' : '', a.hasCatalogs ? (catalogsShownTo(a) ? 'Catalogues on' : 'Catalogues off') + ' for this profile' : ''].filter(Boolean).join(' · '))}</small></div>${icon.edit}</button>`).join('')}
       ${userAddons.length ? '' : `<div class="li"><div class="grow"><b>Torrentio</b><small>${tbKey ? 'Built in, with your TorBox key. Add your own add-on to use that instead.' : 'Needs your TorBox key, or add your own add-on.'}</small></div></div>`}
       <button class="li add" id="adda">${icon.plus}<span>Add a Stremio add-on</span></button>
-      ${hasAdultAddons() ? `<button class="li" id="apinset"><div class="grow"><b>Adult lock</b><small>${adultUnlocked() ? 'Unlocked until you close Axon' : 'Hidden until the adult PIN is entered'}</small></div>${icon.edit}</button>` : ''}</div>
+      ${hasAdultAddons() ? `<button class="li" id="apinset"><div class="grow"><b>Private catalogues</b><small>${adultUnlocked() ? 'Showing until you close Axon' : 'Hidden. Hold the Axon logo (or tap it 3 times) to show them'}</small></div>${icon.edit}</button>` : ''}</div>
     <h2>Playback</h2>
     <div class="card"><div class="seg" id="seg">${[['lenna', 'Lenna'], ['browser', 'Browser']].map(([k, n]) => `<button data-pl="${k}" class="${playerChoice() === k ? 'on' : ''}">${n}</button>`).join('')}</div>
       <div class="faint small" style="margin-top:10px">Lenna plays every version (4K, HDR, cinema sound) and Axon saves where you stopped when you close it. The browser only plays some versions.</div>
@@ -1014,15 +1037,15 @@ function settingsView() {
 
 function adultLockSheet() {
   const go2 = () => {
-    openSheet(`<h2 style="margin-top:0">Adult lock</h2>
-      <p class="dim small">Adult catalogues, their titles, Continue watching entries and fetches stay hidden until the adult PIN is entered (Home → 18+). Closing Axon hides them again.</p>
+    openSheet(`<h2 style="margin-top:0">Private catalogues</h2>
+      <p class="dim small">Private catalogues, their titles, Continue watching entries and fetches stay hidden. To show them, hold the Axon logo at the top for a second (or tap it three times) and enter this PIN. Closing Axon hides them again.</p>
       <div class="field"><label for="anew">New PIN (4 to 6 numbers)</label><input id="anew" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"></div>
       <button class="btn primary block" id="asave">Change PIN</button>
-      ${adultUnlocked() ? '<button class="btn block" id="alock" style="margin-top:8px">Lock now</button>' : ''}<div class="msg" id="amsg"></div>`);
+      ${adultUnlocked() ? '<button class="btn block" id="alock" style="margin-top:8px">Hide now</button>' : ''}<div class="msg" id="amsg"></div>`);
     $('asave').onclick = async () => {
       const v = $('anew').value.trim();
       if (!/^\d{4,6}$/.test(v)) { msg($('amsg'), 'err', 'Use 4 to 6 numbers.'); return; }
-      try { await saveAdultPin(v); closeSheet(); toast('Adult PIN changed'); } catch (e) { msg($('amsg'), 'err', "Couldn't save. Try again."); }
+      try { await saveAdultPin(v); closeSheet(); toast('PIN changed'); } catch (e) { msg($('amsg'), 'err', "Couldn't save. Try again."); }
     };
     const l = $('alock'); if (l) l.onclick = () => { closeSheet(); lockAdult(); };
   };
@@ -1034,7 +1057,7 @@ function adultLockSheet() {
 function addonManage(a) {
   const grown = profiles.filter((p) => !p.kids);
   const on = (p) => catalogsShownTo(a, p);
-  openSheet(`<h2 style="margin-top:0">${esc(a.name)}${a.adult ? ' <span class="badge wait">18+</span>' : ''}</h2>
+  openSheet(`<h2 style="margin-top:0">${esc(a.name)}${a.adult ? ' <span class="badge wait">Private</span>' : ''}</h2>
     <p class="dim small" style="margin-top:-4px">${esc(a.host)} · ${esc([a.hasStreams !== false ? 'sources to play' : '', a.hasCatalogs ? 'catalogues' : ''].filter(Boolean).join(' and '))}</p>
     ${a.hasCatalogs ? `<h2 style="font-size:15px">Show its catalogues to</h2>
       ${grown.map((p) => `<label class="toggle"><input type="checkbox" data-pp="${esc(p.id)}" ${on(p) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`).join('')}
@@ -1084,7 +1107,7 @@ function addonSheet(done) {
       // Adult catalogues start on just this profile; anything else on every grown-up profile.
       await saveAddons([...userAddons, { name: m.name || 'Add-on', base, host: new URL(base).host, hasStreams, hasCatalogs, adult, catalogsFor: adult ? (profile.kids ? [] : [profile.id]) : 'all' }]);
       closeSheet();
-      toast(`${m.name || 'Add-on'} added` + (hasCatalogs ? (adult ? ': its catalogues show on this profile only' : ': its catalogues are on Home') : ': Axon gets sources from it now'));
+      toast(`${m.name || 'Add-on'} added` + (hasCatalogs ? (adult ? ': private. Hold the Axon logo to show it' : ': its catalogues are on Home') : ': Axon gets sources from it now'));
       if (done) done();
     } catch (e) {
       msg($('amsg'), 'err', /Failed to fetch|NetworkError|Load failed|expected pattern|^\d+$/.test(e.message) ? "Couldn't reach that add-on. Check it's the install link (ending in manifest.json) and that your VPN is on if you need it." : e.message);
@@ -1108,8 +1131,7 @@ async function itemView(aid, type, id) {
   setTab(null);
   const a = addonById(aid);
   if (a && catalogsAllowed(a) && a.adult && !adultUnlocked()) {
-    view.innerHTML = `<div class="page" style="text-align:center;margin-top:28vh"><h1>🔒 18+</h1><p class="dim">Enter the adult PIN to open this.</p><button class="btn primary" id="ul">Unlock</button></div>`;
-    $('ul').onclick = () => unlockAdult(() => route());
+    view.innerHTML = `<div class="page" style="text-align:center;margin-top:28vh"><h1>Not available</h1><p class="dim">This isn't available right now.</p><a class="btn" href="#/">Back home</a></div>`;
     return;
   }
   if (!a || !catalogsShownTo(a)) { view.innerHTML = `<div class="page" style="text-align:center;margin-top:28vh"><h1>Not available</h1><p class="dim">This add-on isn't shown on this profile.</p><a class="btn" href="#/">Back home</a></div>`; return; }
@@ -2188,7 +2210,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 22;
+const VERSION = 23;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });

@@ -41,7 +41,7 @@
     padding: calc(10px + var(--safe-t)) 16px 10px; transition: background-color .25s, backdrop-filter .25s; }
   header.top.over { background: linear-gradient(rgba(0,0,0,.55), transparent); }
   header.top.solid { background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
-  .brand { font-weight: 800; font-size: 24px; letter-spacing: .4px; background: linear-gradient(90deg, var(--a), var(--b)); -webkit-background-clip: text; background-clip: text; color: transparent; text-decoration: none; }
+  .brand { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; font-weight: 800; font-size: 24px; letter-spacing: .4px; background: linear-gradient(90deg, var(--a), var(--b)); -webkit-background-clip: text; background-clip: text; color: transparent; text-decoration: none; }
   .me { border: 0; background: none; padding: 0; cursor: pointer; }
   .iconbtn { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); display: grid; place-items: center; cursor: pointer; flex: none; color: var(--text); }
   .iconbtn.lg { width: 50px; height: 50px; }
@@ -304,6 +304,6 @@
 <div class="sheet-bg" id="sheetBg"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><button class="iconbtn close" id="sheetClose" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div id="sheetBody"></div></div>
 <div class="toast" id="toast"></div>
-<script src="app.js?v=22"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>
