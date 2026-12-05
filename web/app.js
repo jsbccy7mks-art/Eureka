@@ -1341,8 +1341,21 @@ function tbReason(d, status) {
   const words = known[code] || d.detail || d.message || (status ? `TorBox answered ${status}` : 'TorBox refused that');
   return words + (code && !known[code] ? ` (${code})` : '') + (code && known[code] && d.detail ? ` (${d.detail})` : '');
 }
+// Browsers can't call TorBox directly, so requests go through the "torbox" function on our Supabase
+// project (supabase/functions/torbox), which passes them on. Until it's set up, try TorBox directly.
+let tbViaProxy = true;
+async function tbFetch(path, opts) {
+  if (tbViaProxy) {
+    try {
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/torbox${path}`, { ...opts, headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + await token(), 'x-torbox-key': tbKey, ...(opts.headers || {}) } });
+      if (r.status !== 404 || (r.headers.get('content-type') || '').includes('json') && (await r.clone().json().catch(() => ({}))).error) return r;
+      tbViaProxy = false;   // not set up yet
+    } catch (e) { /* fall through */ }
+  }
+  return fetch(TB + path, { ...opts, headers: { Authorization: 'Bearer ' + tbKey, ...(opts.headers || {}) } });
+}
 async function tb(path, opts = {}) {
-  const r = await fetch(TB + path, { ...opts, headers: { Authorization: 'Bearer ' + tbKey, ...(opts.headers || {}) } });
+  const r = await tbFetch(path, opts);
   const d = await r.json().catch(() => ({}));
   if (r.status === 401 || r.status === 403) throw Object.assign(new Error("TorBox didn't accept your key. Add it again in Settings."), { friendly: true });
   if (!r.ok || d.success === false) throw Object.assign(new Error(tbReason(d, r.status)), { status: r.status, body: d, code: d.error || null });
@@ -2040,7 +2053,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 18;
+const VERSION = 19;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
