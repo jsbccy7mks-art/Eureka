@@ -603,9 +603,15 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
             )
             SettingRow(
                 title = "Autoplay next episode",
-                body = "Up next appears at the credits. On: it counts down from 10, then plays. Off: it waits for you.",
+                body = "Up next appears at the credits. On: it counts down from 10 (pausing holds it), then plays. Off: it waits for you.",
                 value = SettingValue.Toggle(s.autoNextEpisode),
                 onClick = { s.autoNextEpisode = !s.autoNextEpisode },
+            )
+            SettingRow(
+                title = "Next episode without known credits",
+                body = "Most episodes have their credits marked, and Next episode appears when they start. For ones that don't, this is when it appears.",
+                value = SettingValue.Choice(NEXT_AT_LABELS[s.nextAt.coerceIn(0, NEXT_AT_LABELS.size - 1)]),
+                onClick = { s.nextAt = (s.nextAt + 1) % NEXT_AT_LABELS.size },
             )
             SettingRow(
                 title = "Suggestions at the end",
@@ -2773,3 +2779,6 @@ internal fun Top10Pane(mvm: MediaViewModel, onDone: () -> Unit) {
         }
     }
 }
+
+/** Settings, Playback: when Next episode appears on episodes with no known credits. */
+val NEXT_AT_LABELS = listOf("When it ends", "At 97%", "At 98%", "At 99%", "1 min before the end", "2 min before the end", "3 min before the end")

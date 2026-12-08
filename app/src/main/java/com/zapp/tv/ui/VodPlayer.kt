@@ -331,7 +331,20 @@ fun VodPlayer(
     val inOutro by remember(segments) {
         derivedStateOf { segments?.outro?.let { position.value >= it.startMs && player.duration > 0 && it.startMs > player.duration / 2 } == true }
     }
-    val credits = next != null && !creditsDismissed && segments?.postCredits == null && inOutro
+    // No credits known for this episode: Settings, Playback decides (a percentage, or minutes before the end).
+    val nextAt = mvm.settings.nextAt
+    val pastFallback by remember(segments, nextAt) {
+        derivedStateOf {
+            val d = player.duration
+            segments?.outro == null && d > 0 && nextAt > 0 && position.value >= when (nextAt) {
+                1 -> (d * 0.97).toLong()
+                2 -> (d * 0.98).toLong()
+                3 -> (d * 0.99).toLong()
+                else -> d - (nextAt - 3) * 60_000L
+            }.coerceAtLeast(d / 2)
+        }
+    }
+    val credits = next != null && !creditsDismissed && segments?.postCredits == null && (inOutro || pastFallback)
 
     val suggestHere = mvm.settings.postPlaySuggest && (request.video == null || next == null) && !info.videoId.startsWith("catchup:") && request.meta.id.startsWith("tt")
     val suggestions by produceState<List<MediaViewModel.Suggestion>?>(null, info.videoId, suggestHere) {
@@ -368,9 +381,14 @@ fun VodPlayer(
         if (!credits) return@LaunchedEffect
         nextCard = true
         if (!mvm.settings.autoNextEpisode) return@LaunchedEffect
+        // Only playing time counts: pausing (or buffering) holds the number.
         for (i in 10 downTo 1) {
             countdown = i
-            delay(1_000)
+            var played = 0L
+            while (played < 1_000L) {
+                delay(250)
+                if (player.isPlaying) played += 250
+            }
         }
         countdown = -1
         next?.let { playNext(it) }
@@ -711,8 +729,15 @@ fun VodPlayer(
             )
         }
 
-        // "Skip intro" / "Skip recap": already selected, so one press of OK skips.
-        val showSkip = skipTarget != null && panel == VodPanel.None && countdown <= 0 && !endScreen &&
+        // "Skip intro" / "Skip recap": already selected, so one press of OK skips. It goes after 10
+        // seconds (the controls still have the intro marked on the seek bar).
+        var skipTimedOut by remember(skipTarget?.startMs) { mutableStateOf(false) }
+        LaunchedEffect(skipTarget?.startMs) {
+            if (skipTarget == null) return@LaunchedEffect
+            delay(10_000)
+            skipTimedOut = true
+        }
+        val showSkip = skipTarget != null && !skipTimedOut && panel == VodPanel.None && countdown <= 0 && !endScreen &&
             !((skipTarget == segments?.intro && mvm.settings.skipIntro == 2) || (skipTarget == segments?.recap && mvm.settings.skipRecap == 2))
         AnimatedVisibility(
             visible = showSkip,

@@ -34,6 +34,7 @@ object NewSettings {
         Entry("Top 10 rows", "HomeLayout"),
         Entry("Poster spacing", "HomeLayout"),
         Entry("Size of every row", "HomeLayout"),
+        Entry("Next episode without known credits", "Playback", "Episodes and endings"),
     )
 
     private var settings: com.zapp.tv.data.Settings? = null

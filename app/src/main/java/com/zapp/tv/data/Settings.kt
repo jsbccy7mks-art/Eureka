@@ -787,6 +787,15 @@ class Settings(context: Context) {
             prefs.edit().putBoolean("autoNextEpisode", value).apply()
         }
 
+    private val nextAtState = mutableIntStateOf(prefs.getInt("nextAt", 3))
+    /**
+     * When Next episode appears on episodes with no known credits: 0 when it ends, 1-3 at 97, 98
+     * or 99%, 4-6 one, two or three minutes before the end.
+     */
+    var nextAt: Int
+        get() = nextAtState.intValue
+        set(value) { nextAtState.intValue = value; prefs.edit().putInt("nextAt", value).apply() }
+
     private val profileState = mutableLongStateOf(prefs.getLong("profileId", 1L))
     /** The profile in use. Progress, library and Home rows follow it. */
     var profileId: Long

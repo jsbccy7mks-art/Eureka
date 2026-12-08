@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.96.0
+
+**New**
+- Settings → Playback → Episodes and endings → "Next episode without known credits": when Next
+  episode appears on episodes whose credits aren't marked: when it ends, at 97, 98 or 99% (99% to
+  start with), or one to three minutes before the end. It used to appear only once the episode
+  had finished.
+
+**Changed**
+- The Next episode countdown holds while you're paused (or the picture is buffering), and carries
+  on when it plays again.
+- The Skip intro and Skip recap button goes away after 10 seconds if you don't use it.
+
 ## 0.95.0
 
 **Changed**
