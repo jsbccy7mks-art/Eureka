@@ -724,6 +724,8 @@ fun CatalogRow(
     onLongPress: ((MetaPreview) -> Unit)? = null,
     subtitle: String? = null,
     top10: Boolean = false,
+    /** Shown as a last card once the row holds more than 25 titles. */
+    onSeeAll: (() -> Unit)? = null,
 ) {
     // Already got ready (see warmRows)? Then the row is simply there, with no loading cards.
     val items = remember(ref.key) { mutableStateListOf<MetaPreview>().apply { mvm.cachedPage(ref)?.let { addAll(it) } } }
@@ -789,7 +791,7 @@ fun CatalogRow(
                 // Things you disliked go to the back of the row.
                 val disliked = mvm.ratings.byId.filterValues { it.rating == com.zapp.tv.data.Rating.Dislike }.keys
                 val ordered = if (disliked.isEmpty()) items.toList() else items.sortedBy { if (it.id in disliked) 1 else 0 }
-                itemsIndexed(if (top10) ordered.take(10) else ordered, key = { _, m -> m.id }) { index, meta ->
+                itemsIndexed(ordered, key = { _, m -> m.id }) { index, meta ->
                     val requester = if (index == 0) rowStart.first else remember { FocusRequester() }
                     // An empty id means "the first card" (first start, nothing remembered yet).
                     // Always the same effect (never added or removed around the card, which can rebuild it as it takes focus).
@@ -809,7 +811,7 @@ fun CatalogRow(
                             onFocus = {
                                 rowStart.index = index
                                 onFocusItem(meta)
-                                if (!top10 && index >= items.size - 8 && !loading && !exhausted) requestMore++
+                                if (index >= items.size - 8 && !loading && !exhausted) requestMore++
                             },
                             onClick = { onOpen(meta) },
                             onLongClick = onLongPress?.let { f -> { f(meta) } },
@@ -821,50 +823,82 @@ fun CatalogRow(
                     }
                     if (numbered) TopTenItem(index + 1, width, card) else card()
                 }
+                if (onSeeAll != null && items.size > 25) {
+                    item(key = "seeAll") { SeeAllCard(width, landscape, onSeeAll) }
+                }
             }
         }
     }
 }
 
 /** Room for the number beside each Top 10 poster, as a share of the poster's width. */
-private const val TOP_TEN_SPACE = 0.72f
+private const val TOP_TEN_SPACE = 0.62f
 
 /**
- * A Top 10 place, drawn the way the big streaming services do it: a heavy, wide number nearly as
- * tall as the poster, filled with the page colour and outlined in grey, standing on the poster's
- * bottom edge, with the poster overlapping its right side. "10" is drawn narrower so it takes
- * about the same room as one digit.
+ * A Top 10 place, drawn the way the big streaming services do it: a bold number exactly as tall as
+ * the poster (its top and bottom line up with the poster's), filled with the page colour and
+ * outlined in grey, sitting partly behind the poster. Numbers of two figures are drawn narrower so
+ * they take about the same room as one.
  */
 @Composable
 internal fun TopTenItem(rank: Int, width: Dp, card: @Composable () -> Unit) {
     val h = width * 1.5f
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val outline = ZappColors.Dim.copy(alpha = 0.75f)
+    val outline = ZappColors.Dim.copy(alpha = 0.8f)
     val fill = ZappColors.Bg
     Box(Modifier.width(width * (1f + TOP_TEN_SPACE)).height(h)) {
         androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
             val hPx = size.height
-            // Inter's figures are 0.727 of the font size tall: the number stands 86% of the poster's height.
-            val fontPx = hPx * 0.86f / 0.727f
+            // Extra weight: the figures are thickened by [bold] on every side, then outlined.
+            val bold = hPx * 0.022f
+            val line = (hPx * 0.011f).coerceAtLeast(1.5f)
+            // Inter's figures are 0.727 of the font size tall; thickened, they fill the poster's height.
+            val fontPx = (hPx - 2 * bold - line) / 0.727f
             val style = androidx.compose.ui.text.TextStyle(
                 fontFamily = Inter,
                 fontWeight = FontWeight.Bold,
                 fontSize = (fontPx / density).sp,
-                letterSpacing = if (rank >= 10) (-fontPx * 0.09f / density).sp else 0.sp,
+                letterSpacing = if (rank >= 10) (-fontPx * 0.1f / density).sp else 0.sp,
             )
             val layout = measurer.measure(rank.toString(), style)
-            // Wider than the room beside the poster plus a third of it: squeezed sideways to fit.
-            val room = size.width - width.toPx() * 0.66f
-            val squeeze = (room / layout.size.width).coerceAtMost(1f)
-            val stroke = (hPx * 0.014f).coerceAtLeast(2f)
-            val top = hPx - layout.firstBaseline
-            withTransform({ scale(squeeze, 1f, pivot = androidx.compose.ui.geometry.Offset(0f, hPx)) }) {
-                // Filled with the page colour first, then the outline over it.
-                drawText(layout, color = fill, topLeft = androidx.compose.ui.geometry.Offset(stroke, top))
-                drawText(layout, color = outline, topLeft = androidx.compose.ui.geometry.Offset(stroke, top), drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            // The figures end well under the poster (about 45% of a poster's width in), like the
+            // streaming services' rows; wide numbers are squeezed to fit the room they have.
+            val posterLeft = size.width - width.toPx()
+            val end = posterLeft + width.toPx() * 0.45f
+            val inkWidth = layout.size.width + 2 * bold
+            val squeeze = (end / inkWidth).coerceAtMost(1f)
+            val x = end - inkWidth * squeeze + bold
+            val top = hPx - bold - line / 2 - layout.firstBaseline
+            val at = androidx.compose.ui.geometry.Offset(x, top)
+            val round = androidx.compose.ui.graphics.StrokeJoin.Round
+            withTransform({ scale(squeeze, 1f, pivot = androidx.compose.ui.geometry.Offset(x, hPx)) }) {
+                // Outline (the thickened shape plus the line), then the thickened shape in the page colour over it.
+                drawText(layout, color = outline, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2 * bold + 2 * line, join = round))
+                drawText(layout, color = fill, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2 * bold, join = round))
+                drawText(layout, color = fill, topLeft = at)
             }
         }
         Box(Modifier.align(Alignment.BottomEnd)) { card() }
+    }
+}
+
+/** The last card of a row: everything in it. */
+@Composable
+fun SeeAllCard(width: Dp, landscape: Boolean, onClick: () -> Unit) {
+    FocusSurface(
+        onClick = onClick,
+        modifier = Modifier.width(width).aspectRatio(if (landscape) WideAspect else 2f / 3f),
+        shape = RoundedCornerShape(10.dp),
+        focusScale = 1f,
+        restColor = ZappColors.Glass,
+        focusColor = ZappColors.Glass,
+        ring = true,
+    ) {
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("→", fontSize = 26.sp, color = ZappColors.Text)
+            Spacer(Modifier.height(6.dp))
+            Text("See all", fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, color = ZappColors.Text)
+        }
     }
 }
 

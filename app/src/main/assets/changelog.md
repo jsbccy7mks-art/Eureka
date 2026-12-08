@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.94.0
+
+**Changed**
+- Top 10 numbers are bolder, line up with the top and bottom of the poster, and sit partly
+  behind it, as on the big streaming services.
+- Top 10 rows carry on past 10 when the catalogue has more (11, 12 and on, in both looks).
+- Any catalogue row on Home with more than 25 titles ends with a See all card, which opens the
+  whole catalogue as a grid that keeps loading as you go down.
+
 ## 0.93.0
 
 **Changed**

@@ -563,6 +563,7 @@ fun HomeScreen(
                     landscape = row.landscape,
                     top10 = row.top10 == true,
                     showTitles = false,
+                    onSeeAll = { seeAll = row.id to row.label },
                     onLongPress = { m -> options = RowOptions(row.id, meta = m) },
                 )
             }
@@ -571,7 +572,11 @@ fun HomeScreen(
 
     // See all, for a kids row: everything in it, in a grid that keeps loading as you go down.
     seeAll?.let { (id, title) ->
-        KidsGrid(mvm, id, title, gridTick, onOpen = onOpenTitle) {
+        val ref = catalogs.firstOrNull { it.key == id }
+        KidsGrid(
+            mvm, id, title, gridTick, onOpen = onOpenTitle,
+            load = if (ref != null) ({ _, skip -> mvm.page(ref, skip) }) else ({ page, _ -> mvm.kidsRow(id, page).items }),
+        ) {
             seeAll = null
             pending = HomeFocus(id, "")
         }
@@ -878,41 +883,30 @@ private fun <T> retrying(initial: T, vararg keys: Any?, enough: (T) -> Boolean, 
         }
     }
 
-/** The last card of a row: everything in it. */
-@Composable
-private fun SeeAllCard(width: androidx.compose.ui.unit.Dp, landscape: Boolean, onClick: () -> Unit) {
-    FocusSurface(
-        onClick = onClick,
-        modifier = Modifier.width(width).aspectRatio(if (landscape) WideAspect else 2f / 3f),
-        shape = RoundedCornerShape(10.dp),
-        focusScale = 1f,
-        restColor = ZappColors.Glass,
-        focusColor = ZappColors.Glass,
-        ring = true,
-    ) {
-        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("→", fontSize = 26.sp, color = ZappColors.Text)
-            Spacer(Modifier.height(6.dp))
-            Text("See all", fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, color = ZappColors.Text)
-        }
-    }
-}
-
 /**
  * A kids row in full: a grid of everything in it (up to the profile's age limit), loading more as
  * you go down. Back returns to Home; back from a title returns to the card you opened.
  */
 @Composable
-private fun KidsGrid(mvm: MediaViewModel, id: String, title: String, focusTick: Int, onOpen: (MetaPreview) -> Unit, onClose: () -> Unit) {
+private fun KidsGrid(
+    mvm: MediaViewModel,
+    id: String,
+    title: String,
+    focusTick: Int,
+    onOpen: (MetaPreview) -> Unit,
+    /** A page of titles: by page number (kids rows) or by how many are already there (catalogues). */
+    load: suspend (page: Int, skip: Int) -> List<MetaPreview>,
+    onClose: () -> Unit,
+) {
     androidx.activity.compose.BackHandler(onBack = onClose)
     val items = remember(id) { androidx.compose.runtime.mutableStateListOf<MetaPreview>() }
     var page by remember(id) { mutableIntStateOf(1) }
     var loadedPage by remember(id) { mutableIntStateOf(0) }
     var finished by remember(id) { mutableStateOf(false) }
     LaunchedEffect(id, page) {
-        val got = runCatching { mvm.kidsRow(id, page).items }.getOrDefault(emptyList())
+        val got = runCatching { load(page, items.size) }.getOrDefault(emptyList())
         val more = got.filter { m -> items.none { it.id == m.id } }
-        if (got.isEmpty() || page >= 15) finished = true
+        if (more.isEmpty() || page >= 40) finished = true
         items.addAll(more)
         loadedPage = page
     }
