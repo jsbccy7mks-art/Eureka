@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.92.0
+
+**Changed**
+- A new look for the TV guide, in the style of the UK's own TV guides:
+  - What you're on is large across the top: the title, "3:00 PM to 3:45 PM", Live and minutes
+    left, "Replay available" on catch-up, and what it's about.
+  - Its picture fills the top right and fades into the page. Resting on a channel plays it live
+    there (with Channel previews on), as before, and OK still watches it full screen.
+  - Channels show their number and a big logo (the name only when there's no logo).
+  - Programmes are a single line: just the title, with a play mark on what you can watch now or
+    replay. No more times in every block.
+  - A "Today 8 Dec" chip over the channels, and a thin line for now.
+
 ## 0.91.0
 
 **Changed**
