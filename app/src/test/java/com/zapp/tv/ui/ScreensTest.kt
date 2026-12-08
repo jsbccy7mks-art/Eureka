@@ -90,6 +90,7 @@ class ScreensTest {
 
     private fun settings(section: String, downs: Int, ok: Boolean = false, name: String = "settings-$section") {
         assumeTrue(System.getenv("SCREENS") == "1")
+        SettingsFolds.closeAll()
         val app = RuntimeEnvironment.getApplication() as ZappApp
         val vm = AppViewModel(app)
         val mvm = MediaViewModel(app)
@@ -746,14 +747,16 @@ class ScreensTest {
         save("hdr-3-after-right")
     }
 
-    @Test fun playback() = settings("Playback", 4)
-    @Test fun formatCheck1() { com.zapp.tv.data.FormatCheck.last.value = com.zapp.tv.data.FormatCheck.sample(); settings("Playback", 21, name = "format-check-1") }
-    @Test fun formatCheck2() { com.zapp.tv.data.FormatCheck.last.value = com.zapp.tv.data.FormatCheck.sample(); settings("Playback", 23, name = "format-check-2") }
-    @Test fun formatCheck3() { com.zapp.tv.data.FormatCheck.last.value = com.zapp.tv.data.FormatCheck.sample(); settings("Playback", 23, ok = true, name = "format-check-3") }
+    @Test fun playback() = settings("Playback", 0)
+    @Test fun formatCheck1() { com.zapp.tv.data.FormatCheck.last.value = com.zapp.tv.data.FormatCheck.sample(); settings("Playback", 4, ok = true, name = "format-check-1") }
+    @Test fun formatCheck2() { com.zapp.tv.data.FormatCheck.last.value = com.zapp.tv.data.FormatCheck.sample(); settings("Playback", 0, ok = true, name = "settings-Playback-starting") }
+    @Test fun formatCheck3() { com.zapp.tv.data.FormatCheck.last.value = com.zapp.tv.data.FormatCheck.sample(); settings("Playback", 1, ok = true, name = "settings-Playback-sources") }
     @Test fun appearance() = settings("Appearance", 2)
     @Test fun accounts() = settings("Accounts", 1)
     @Test fun system() = settings("About", 1)
     @Test fun home() = settings("HomeLayout", 1)
     @Test fun live() = settings("Live", 0)
+    @Test fun liveOpen() = settings("Live", 0, ok = true, name = "settings-Live-open")
+    @Test fun appearanceOpen() = settings("Appearance", 0, ok = true, name = "settings-Appearance-open")
     @Test fun playlists() = settings("Sources", 0)
 }

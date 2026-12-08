@@ -6,6 +6,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -254,18 +255,29 @@ fun SettingsScreen(
                     }
                     .focusable(),
             )
-            when (section) {
-                SettingsSection.Phone -> PhoneSetupPane(vm, phoneTab)
-                SettingsSection.Sources -> SourcesPane(vm, onForm, onWatchPlaylist, onPhone = { openPhone("xtream") })
-                SettingsSection.Addons -> AddonsPane(vm, mvm) { openPhone("addon") }
-                SettingsSection.Appearance -> AppearancePane(vm)
-                SettingsSection.Profiles -> ProfilesPane(mvm)
-                SettingsSection.Backup -> BackupPane(vm) { openPhone("backup") }
-                SettingsSection.HomeLayout -> HomeLayoutPane(mvm)
-                SettingsSection.Live -> LiveSettingsPane(vm, playback)
-                SettingsSection.Playback -> PlaybackSettingsPane(vm)
-                SettingsSection.Accounts -> AccountsPane(vm, mvm) { openPhone(it) }
-                SettingsSection.About -> AboutPane(vm, onPhoneSetup = { openPhone("xtream") }) { openPhone("help") }
+            // Changing section: the new page eases in from a little below as the old one fades.
+            androidx.compose.animation.AnimatedContent(
+                targetState = section,
+                transitionSpec = {
+                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)) +
+                        androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { 24 }) togetherWith
+                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
+                },
+                label = "section",
+            ) { shown ->
+                when (shown) {
+                    SettingsSection.Phone -> PhoneSetupPane(vm, phoneTab)
+                    SettingsSection.Sources -> SourcesPane(vm, onForm, onWatchPlaylist, onPhone = { openPhone("xtream") })
+                    SettingsSection.Addons -> AddonsPane(vm, mvm) { openPhone("addon") }
+                    SettingsSection.Appearance -> AppearancePane(vm)
+                    SettingsSection.Profiles -> ProfilesPane(mvm)
+                    SettingsSection.Backup -> BackupPane(vm) { openPhone("backup") }
+                    SettingsSection.HomeLayout -> HomeLayoutPane(mvm)
+                    SettingsSection.Live -> LiveSettingsPane(vm, playback)
+                    SettingsSection.Playback -> PlaybackSettingsPane(vm)
+                    SettingsSection.Accounts -> AccountsPane(vm, mvm) { openPhone(it) }
+                    SettingsSection.About -> AboutPane(vm, onPhoneSetup = { openPhone("xtream") }) { openPhone("help") }
+                }
             }
         }
         HelpFoot()
@@ -292,7 +304,7 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        SettingsGroup("Watching", "") {
+        SettingsGroup("Watching", listOfNotNull(if (vm.settings.liveRewind) "Pause live TV on" else "Pause live TV off", if (vm.settings.preview) "previews on" else null, if (vm.settings.startLastChannel) "starts on last channel" else null).joinToString(", ")) {
             SettingRow(
                 title = "Pause live TV",
                 body = "Keeps the last 5 minutes of the channel you're watching, so you can pause, rewind and catch up. Cleared when you change channel. Uses about 100–400 MB while watching.",
@@ -327,7 +339,7 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                 onClick = { vm.settings.startLastChannel = !vm.settings.startLastChannel },
             )
         }
-        SettingsGroup("Channel lists", "") {
+        SettingsGroup("Channel lists", "Sorting, categories and hidden channels") {
             SettingRow(
                 title = "Sort channels",
                 body = "How channels are listed in Live TV and the guide, and the order you zap through. For your own order, hold OK on a channel and choose Move up or down (or Move to top or bottom).",
@@ -445,7 +457,7 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                 }
             }
         }
-        SettingsGroup("Guide and playlists", "") {
+        SettingsGroup("Guide and playlists", if (vm.settings.guideHours == 0) "Guide updates off" else "Guide updates every ${vm.settings.guideHours} hours") {
             SettingRow(
                 title = "Guide updates",
                 body = "How often the TV guide is downloaded again while the app is open.",
@@ -488,7 +500,7 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        SettingsGroup("Starting", "") {
+        SettingsGroup("Starting", listOf(if (s.autoPlayFirst) "Plays automatically" else "Shows sources first", if (s.autoRetry) "retries on" else "retries off", if (s.prepareLinks) "prepares in the background" else "").filter { it.isNotEmpty() }.joinToString(", ")) {
             SettingRow(
                 title = "Play automatically",
                 body = "Starts the best source straight away instead of showing the list. You can still pick one with \"Let me choose\".",
@@ -515,6 +527,8 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                     onClick = { s.warmStream = !s.warmStream },
                 )
             }
+        }
+        SettingsGroup("Choosing sources", listOfNotNull(when (s.maxQuality) { 1 -> "Up to 1080p"; 2 -> "Up to 720p"; else -> "Any quality" }, if (s.cachedOnly) "instant only" else null, if (s.bestFirst) "best first" else null, if (s.trustedGroups) "trusted groups first" else null).joinToString(", ")) {
             SettingRow(
                 title = "Instant sources only",
                 body = "Only lists sources that play straight away: direct links and torrents your debrid service already has.",
@@ -568,7 +582,7 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 },
             )
         }
-        SettingsGroup("Episodes and endings", "") {
+        SettingsGroup("Episodes and endings", listOf("Intros: " + listOf("off", "button", "skipped")[s.skipIntro.coerceIn(0, 2)], if (s.autoNextEpisode) "next episode plays" else "next episode waits").joinToString(", ")) {
             SettingRow(
                 title = "Skip intros",
                 body = "Uses IntroDB's community timings, where an episode has them.",
@@ -600,7 +614,7 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 onClick = { s.postPlaySuggest = !s.postPlaySuggest },
             )
         }
-        SettingsGroup("Picture", "") {
+        SettingsGroup("Picture", "Frame rate: " + listOf("off", "on", "on, switches back")[s.frameRateMode.coerceIn(0, 2)] + ", HDR: " + com.zapp.tv.data.PictureFilter.label(s.hdrMode)) {
             val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
             val system = activity?.let { DisplayMatch.systemPreference(it) }
             SettingRow(
@@ -621,7 +635,8 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 onClick = { s.matchResolution = !s.matchResolution },
             )
         }
-        SettingsGroup("Sound", "") {
+        FormatCheckSettings(vm)
+        SettingsGroup("Sound", languageLabel(s.audioLanguage) + if (s.largeBuffer) ", bigger buffer" else "") {
             SettingRow(
                 title = "Audio language",
                 body = "Used when there's more than one language. You can still switch in the player.",
@@ -635,7 +650,6 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 onClick = { s.largeBuffer = !s.largeBuffer },
             )
         }
-        FormatCheckSettings(vm)
         SubtitleSettings(vm)
         Text(
             "In the player: OK for controls, Left for channels, Right for what's on, Up and Down to change channel.",
@@ -651,7 +665,7 @@ private fun SubtitleSettings(vm: AppViewModel) {
     val s = vm.settings
     val sizes = listOf("Small", "Medium", "Large", "Extra large")
     val styles = listOf("Shadow", "Dark box", "Yellow")
-    SettingsGroup("Subtitles", "") {
+    SettingsGroup("Subtitles", listOf(if (s.vodSubtitlesOn) "On for films" else "Off for films", languageLabel(s.subtitleLanguage), sizes[s.subtitleSize.coerceIn(0, 3)], styles[s.subtitleStyle.coerceIn(0, 2)]).joinToString(", ")) {
         // How they'll look.
         Box(
             Modifier
@@ -742,7 +756,7 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
             }
         }
         val u = vm.update
-        SettingsGroup("Updates", "") {
+        SettingsGroup("Updates", "Build ${vm.currentBuild}" + if (u is UpdateState.Available) ", a new version is ready" else "") {
             SettingRow(
                 title = "Check for updates",
                 body = when (u) {
@@ -786,15 +800,13 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
                 onClick = { WhatsNewState.notes = Changelog.read(context).take(3).ifEmpty { null } },
             )
         }
-        SettingsGroup("Phone", "") {
+        SettingsGroup("Tools", "Phone setup, checks and counters") {
             SettingRow(
                 title = "Phone setup",
                 body = "Add playlists, add-ons, keys and accounts by typing on your phone instead of the remote.",
                 value = SettingValue.Action,
                 onClick = onPhoneSetup,
             )
-        }
-        SettingsGroup("Checks", "") {
             var trailerTest by remember { mutableStateOf<String?>(null) }
             val testScope = androidx.compose.runtime.rememberCoroutineScope()
             SettingRow(
@@ -1693,7 +1705,7 @@ private fun AppearancePane(vm: AppViewModel) {
             onClick = { s.focusGlow = !s.focusGlow },
         )
         }
-        SettingsGroup("Motion and sound", "") {
+        SettingsGroup("Motion and sound", listOfNotNull(if (s.performanceMode) "Performance mode" else null, if (s.trailers) "trailers on" else "trailers off", if (s.drift) "moving artwork" else null).joinToString(", ").replaceFirstChar { it.uppercase() }) {
         SettingRow(
             title = "Performance mode",
             body = "For slower TV boxes: turns off everything that keeps moving or glowing (glows, blurs, moving artwork, snow, colour washes and picture fades), so scrolling stays smooth.",
@@ -2271,12 +2283,22 @@ fun SettingRow(
             when (value) {
                 is SettingValue.Toggle -> Switch(value.on, focused)
                 is SettingValue.Choice -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        value.label,
-                        color = if (focused) ZappColors.OnFocusDim else ZappColors.Dim,
-                        fontSize = TextSize.Body,
-                        maxLines = 1,
-                    )
+                    // A changed value slides in from below as the old one goes.
+                    androidx.compose.animation.AnimatedContent(
+                        targetState = value.label,
+                        transitionSpec = {
+                            (androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(220)) { it / 2 } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220))) togetherWith
+                                (androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(180)) { -it / 2 } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)))
+                        },
+                        label = "choice",
+                    ) { label ->
+                        Text(
+                            label,
+                            color = if (focused) ZappColors.OnFocusDim else ZappColors.Dim,
+                            fontSize = TextSize.Body,
+                            maxLines = 1,
+                        )
+                    }
                     Spacer(Modifier.width(6.dp))
                     ChevronGlyph(if (focused) ZappColors.OnFocusDim else ZappColors.Faint, 9.dp, down = false)
                 }
@@ -2322,20 +2344,31 @@ private fun Switch(checked: Boolean, focused: Boolean) {
  * them (for long blocks such as accounts); otherwise it's a small capitals caption, always open.
  */
 @Composable
-fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, collapsible: Boolean = false, help: String = summary, content: @Composable () -> Unit) {
-    if (!collapsible) {
-        Column(Modifier.fillMaxWidth()) {
-            SettingsCaption(title)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }
-        }
-        return
-    }
-    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(startOpen) }
-    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 90f else 0f, androidx.compose.animation.core.tween(200), label = "chevron")
+fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, collapsible: Boolean = true, help: String = summary, content: @Composable () -> Unit) {
+    // Every group folds away, and starts folded. Which ones you opened is kept while Axon runs, so
+    // Settings looks the same when you come back to it.
+    val open = SettingsFolds.isOpen(title)
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 90f else 0f, androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "chevron")
     val atFoot = LocalHelpAtFoot.current
-    Column(Modifier.fillMaxWidth()) {
+    // Opened: once it has slid open, scroll so as much of it as fits is in view.
+    val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    var opened by remember { mutableIntStateOf(0) }
+    LaunchedEffect(opened) {
+        if (opened == 0) return@LaunchedEffect
+        delay(280)
+        runCatching { bring.bringIntoView() }
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp)
+            .bringIntoViewRequester(bring),
+    ) {
         FocusSurface(
-            onClick = { open = !open },
+            onClick = {
+                SettingsFolds.toggle(title)
+                if (!open) opened++
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .drawBehind {
@@ -2346,24 +2379,34 @@ fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, co
             shape = Shapes.Row,
             focusScale = 1.01f,
         ) { focused ->
-            if (focused && atFoot) androidx.compose.runtime.SideEffect { SettingsHelp.show(title, help) }
-            Row(Modifier.heightIn(min = 46.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, fontSize = TextSize.Body, fontWeight = FontWeight.Medium, color = if (focused) ZappColors.OnFocus else ZappColors.Text)
-                if (NewSettings.groupHasNew(title)) {
+            if (focused && atFoot) androidx.compose.runtime.SideEffect { SettingsHelp.show(title, help.ifBlank { summary }) }
+            Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, color = if (focused) ZappColors.OnFocus else ZappColors.Text)
+                val dot by androidx.compose.animation.core.animateFloatAsState(if (NewSettings.groupHasNew(title)) 1f else 0f, androidx.compose.animation.core.tween(300), label = "newDot")
+                if (dot > 0f) {
                     Spacer(Modifier.width(8.dp))
-                    NewDot()
+                    NewDot(Modifier.graphicsLayer { alpha = dot; scaleX = dot; scaleY = dot })
                 }
                 Spacer(Modifier.width(16.dp))
-                Text(
-                    summary,
-                    fontSize = TextSize.Body,
-                    color = if (focused) ZappColors.OnFocusDim else ZappColors.Dim,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
+                // The summary fades out while open (the rows say it all) and back when folded.
+                val summaryAlpha by androidx.compose.animation.core.animateFloatAsState(if (open) 0f else 1f, androidx.compose.animation.core.tween(200), label = "summary")
+                androidx.compose.animation.AnimatedContent(
+                    targetState = summary,
+                    transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)) },
+                    modifier = Modifier.weight(1f).graphicsLayer { alpha = summaryAlpha },
+                    label = "summaryText",
+                ) { text ->
+                    Text(
+                        text,
+                        fontSize = TextSize.Small,
+                        color = if (focused) ZappColors.OnFocusDim else ZappColors.Dim,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
                 Box(Modifier.graphicsLayer { rotationZ = turn }) {
                     ChevronGlyph(if (focused) ZappColors.OnFocusDim else ZappColors.Faint, 10.dp, down = false)
                 }
@@ -2371,8 +2414,10 @@ fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, co
         }
         androidx.compose.animation.AnimatedVisibility(
             visible = open,
-            enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(240)) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240)),
-            exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(200)) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)),
+            enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing), expandFrom = Alignment.Top) +
+                androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 40)),
+            exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = Alignment.Top) +
+                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)),
         ) {
             Column(
                 Modifier.padding(start = 12.dp, top = 4.dp, bottom = 10.dp),
@@ -2380,6 +2425,15 @@ fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, co
             ) { content() }
         }
     }
+}
+
+/** Which Settings groups are open (all folded to start with), kept while Axon runs. */
+object SettingsFolds {
+    private val open = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+    fun isOpen(title: String) = open[title] == true
+    fun toggle(title: String) { open[title] = !isOpen(title) }
+    /** Everything folded again (screen tests). */
+    fun closeAll() = open.clear()
 }
 
 /** Small capitals over a set of rows. */
@@ -2514,6 +2568,7 @@ private fun FormatCheckSettings(vm: AppViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val result = com.zapp.tv.data.FormatCheck.last.value
+    val fc0 = com.zapp.tv.data.FormatCheck
     var checking by remember { mutableStateOf(false) }
     val check = {
         if (!checking) {
@@ -2526,7 +2581,7 @@ private fun FormatCheckSettings(vm: AppViewModel) {
             }
         }
     }
-    SettingsGroup("Format check", "") {
+    SettingsGroup("Format check", result?.let { r -> "${fc0.probes.count { r.plays(it.id) }} of ${fc0.probes.size} video formats play" + com.zapp.tv.data.FormatCheck.suggestions(r, s).size.let { n -> if (n > 0) ", $n suggested change" + (if (n > 1) "s" else "") else "" } } ?: "Not checked yet") {
         SettingRow(
             title = "Check this box",
             body = "Tests which picture and sound formats this box and your TV really play, by opening the box's own decoders with each one. Takes a few seconds." +

@@ -24,10 +24,10 @@ object NewSettings {
         Entry("group:Categories", "Live"),
         Entry("group:Hidden channels", "Live"),
         // 0.63.0
-        Entry("HDR", "Playback", "Starting"),
+        Entry("HDR", "Playback", "Choosing sources"),
         // 0.89.0
-        Entry("Prefer trusted release groups", "Playback", "Starting"),
-        Entry("Put formats this box can't play last", "Playback", "Starting"),
+        Entry("Prefer trusted release groups", "Playback", "Choosing sources"),
+        Entry("Put formats this box can't play last", "Playback", "Choosing sources"),
         Entry("Check this box", "Playback", "Format check"),
         Entry("group:AI for Picks", "Accounts"),
         // 0.90.0

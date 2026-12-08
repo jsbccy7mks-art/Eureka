@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.91.0
+
+**Changed**
+- Settings is tidier: every group in every section now folds away and starts folded, so each
+  section opens as a short list. A folded group shows what it's set to ("Plays automatically,
+  retries on"), and Axon remembers which ones you opened while it's running.
+- Smoother all round: groups slide open and closed, the page scrolls gently to show the one you
+  opened, changing section eases the new page in, and changed values slide into place.
+- Playback has a new "Choosing sources" group (quality limit, instant sources, best quality first,
+  trusted release groups and the like), and the format check now sits next to Picture. In System,
+  Phone and Checks are one "Tools" group.
+
 ## 0.90.0
 
 **New**

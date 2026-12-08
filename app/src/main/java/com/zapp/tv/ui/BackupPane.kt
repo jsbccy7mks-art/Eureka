@@ -78,7 +78,7 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
     }
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        SettingsGroup("Back up", "") {
+        SettingsGroup("Back up", last ?: "Save everything, locked with a passphrase") {
             SettingRow(
                 "Back up now",
                 last ?: "Saves your profiles, playlists, add-ons, settings, sign-ins and what you've watched, locked with a passphrase you choose.",
@@ -92,7 +92,7 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
                 onPhone,
             )
         }
-        SettingsGroup("Restore", "") {
+        SettingsGroup("Restore", if (entries.isEmpty()) "No backups on this TV yet" else "${entries.size} backup" + (if (entries.size == 1) "" else "s") + " on this TV") {
             if (entries.isEmpty()) {
                 SettingRow("No backups on this TV yet", "Back up first, or restore one from your phone or a file.", SettingValue.Action, {})
             }
