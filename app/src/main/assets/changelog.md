@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.97.0
+
+**Changed**
+- Up next, reworked:
+  - It now looks exactly like Continue watching (same cards, size and spacing), with each show's
+    next episode and "Up next", "New" or the date where the time left would be.
+  - Shows you've watched in the last 14 days, with the episode after the furthest one you've
+    finished. An episode counts as finished when it's marked watched or you got to 90%.
+  - A show you're part-way through an episode of stays in Continue watching, and moves here with
+    the next episode once you finish it.
+  - Shows you're caught up on that have more coming in the next six months, with the date.
+  - At most 15, most recently watched first.
+- Trailers on details pages now fill the whole screen, edge to edge, with no blur or soft edges,
+  and a shade in your theme's colour behind the logo and along the bottom. Any press brings the
+  page back.
+
 ## 0.96.0
 
 **New**

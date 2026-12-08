@@ -1131,7 +1131,14 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A card in the Up next row: the show, which episode, and its badge ("Up next", "New", "In 5 days"). */
-    data class UpNextItem(val meta: MetaPreview, val episode: String, val badge: String, val upcoming: Boolean)
+    data class UpNextItem(val meta: MetaPreview, val episode: String, val badge: String, val upcoming: Boolean, val thumbnail: String? = null) {
+        /** As a Continue watching card: the show, the episode and its badge in place of the time left. */
+        fun asCard() = WatchProgress(
+            videoId = "upnext:${meta.id}", metaId = meta.id, type = "series", name = meta.name,
+            episodeLabel = episode, poster = meta.poster, background = thumbnail ?: meta.background,
+            position = 0, duration = 0, watched = false, hidden = false, updatedAt = 0,
+        )
+    }
 
     /**
      * Up next: one card per show. First the next episodes after ones you finished, then episodes
@@ -1146,23 +1153,28 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             if (!shows.add(p.metaId)) continue
             out.add(UpNextItem(p.asPreview(), p.episodeLabel?.substringBefore(",").orEmpty(), "Up next", false))
         }
-        // Every series you've watched an episode of (most recent first), then your library's series.
+        // Series you've watched in the last 14 days (most recent first), and your library's series.
         val progress = runCatching { zapp.mediaDao.allProgress(settings.profileId) }.getOrDefault(emptyList())
+        fun finished(w: WatchProgress) = w.watched || (w.duration > 0 && w.position >= w.duration * 0.9) || (w.percent ?: 0.0) >= 90.0
         val bySeries = progress.filter { it.type == "series" && it.videoId != it.metaId }.groupBy { it.metaId }
         val lastSeen = bySeries.mapValues { (_, rows) -> rows.maxOf { it.updatedAt } }
-        val candidates = (lastSeen.entries.sortedByDescending { it.value }.map { it.key } + library.filter { it.type == "series" }.map { it.metaId })
-            .distinct().filter { it !in shows }.take(30)
+        val recent = now - 14 * 86_400_000L
+        val inLibrary = library.filter { it.type == "series" }.map { it.metaId }.toSet()
+        val candidates = (lastSeen.entries.sortedByDescending { it.value }.map { it.key } + inLibrary)
+            .distinct().filter { it !in shows && (it in inLibrary || (lastSeen[it] ?: 0L) >= recent) }.take(40)
         val ready = ArrayList<Pair<UpNextItem, Long>>()
         val soon = ArrayList<Pair<UpNextItem, Long>>()
         kotlinx.coroutines.coroutineScope {
             candidates.map { id ->
                 async {
                     val rows = bySeries[id].orEmpty()
-                    val watched = rows.filter { it.watched }.map { it.videoId }.toSet()
-                    if (watched.isEmpty()) return@async null
-                    // An episode part-watched since the last finished one is in Continue watching already.
-                    val lastFinished = rows.filter { it.watched }.maxOf { it.updatedAt }
-                    if (rows.any { !it.watched && !it.hidden && it.position > 0 && it.updatedAt > lastFinished }) return@async null
+                    val done = rows.filter { finished(it) }
+                    if (done.isEmpty()) return@async null
+                    val watched = done.map { it.videoId }.toSet()
+                    // Part-way through an episode since the last one you finished: that's in Continue
+                    // watching. Once you finish it, the show comes here with the one after.
+                    val lastFinished = done.maxOf { it.updatedAt }
+                    if (rows.any { !finished(it) && !it.hidden && it.position > 0 && it.updatedAt > lastFinished }) return@async null
                     val d = runCatching { repo.meta("series", id) }.getOrNull() ?: return@async null
                     val eps = d.videos.filter { (it.season ?: 0) > 0 }.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
                     // The episode after the furthest one you've finished, that you haven't watched.
@@ -1171,21 +1183,28 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                     val next = eps.drop(last + 1).firstOrNull { it.id !in watched } ?: return@async null
                     val label = "S${next.season} E${next.episode}"
                     val at = releasedAt(next.released)
+                    val seen = lastSeen[id] ?: 0L
                     if (at == null || at <= now) {
+                        // Ready to watch: only shows you've watched in the last 14 days.
+                        if (seen < recent) return@async null
                         val badge = if (at != null && now - at <= 10 * 86_400_000L) "New" else "Up next"
-                        Triple(true, UpNextItem(d.preview, label, badge, false), lastSeen[id] ?: 0L)
+                        Triple(true, UpNextItem(d.preview, label, badge, false, next.thumbnail), seen)
                     } else if (at - now <= 180 * 86_400_000L) {
-                        // Coming in the next few months.
-                        Triple(false, UpNextItem(d.preview, label, airsIn(at, now), true), at)
+                        // Caught up, and more is coming in the next few months.
+                        Triple(false, UpNextItem(d.preview, label, airsIn(at, now), true, next.thumbnail), at)
                     } else {
                         null
                     }
                 }
-            }.awaitAll().filterNotNull().forEach { (isReady, item, key) -> if (isReady) ready.add(item to key) else soon.add(item to key) }
+            }.awaitAll().filterNotNull().forEach { (isReady, item, key) ->
+                if (isReady) ready.add(item to key) else soon.add(item to key)
+                // The show's logo and artwork for its card, like Continue watching's.
+                if (!showArt.containsKey(item.meta.id)) showArt[item.meta.id] = ShowArt(item.meta.background, item.meta.logo, item.meta.name)
+            }
         }
         out += ready.sortedByDescending { it.second }.map { it.first }
         out += soon.sortedBy { it.second }.map { it.first }
-        return out
+        return out.take(15)
     }
 
     private fun airsIn(at: Long, now: Long): String {

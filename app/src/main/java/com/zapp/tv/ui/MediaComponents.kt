@@ -334,6 +334,8 @@ fun ContinueCard(
     onLongClick: () -> Unit,
     width: Dp = 220.dp,
     art: MediaViewModel.ShowArt? = null,
+    /** Up next: its badge ("Up next", "New", "18 Jan") in place of the time left, and no progress line. */
+    note: String? = null,
 ) {
     val name = art?.name?.takeIf { progress.name.isBlank() || progress.name.startsWith("tt") } ?: progress.name
     FocusSurface(
@@ -350,7 +352,7 @@ fun ContinueCard(
         ring = true,
         ringCorner = 12.dp,
     ) {
-        Artwork(art?.background ?: progress.background ?: progress.poster, name)
+        Artwork(if (note != null) progress.background ?: art?.background ?: progress.poster else art?.background ?: progress.background ?: progress.poster, name)
         Box(
             Modifier
                 .fillMaxSize()
@@ -378,7 +380,7 @@ fun ContinueCard(
             }
             Spacer(Modifier.width(8.dp))
             Text(
-                listOfNotNull(progress.episodeLabel?.substringBefore(","), minutesLeft(progress)).joinToString("  ·  "),
+                listOfNotNull(progress.episodeLabel?.substringBefore(","), note ?: minutesLeft(progress)).joinToString("  ·  "),
                 fontSize = TextSize.Tag,
                 fontWeight = FontWeight.Medium,
                 color = Color.White.copy(alpha = 0.9f),
@@ -386,7 +388,7 @@ fun ContinueCard(
                 style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), androidx.compose.ui.geometry.Offset(0f, 1f), 4f)),
             )
         }
-        ProgressLine(
+        if (note == null) ProgressLine(
             if (progress.duration > 1) (progress.position.toFloat() / progress.duration).coerceIn(0f, 1f)
             else ((progress.percent ?: 0.0) / 100).toFloat().coerceIn(0f, 1f),
             Modifier

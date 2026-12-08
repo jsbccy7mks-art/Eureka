@@ -175,7 +175,9 @@ fun DetailScreen(
     }
     val textAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 0f else 1f, androidx.compose.animation.core.tween(if (breathe) 700 else 250), label = "detailText")
     val logoAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 1f else 0f, androidx.compose.animation.core.tween(if (breathe) 700 else 200), label = "detailLogo")
-    // The trailer stays where it is on details pages (only Home's header moves it to the middle).
+    // Once the trailer is really playing it fills the whole screen, edge to edge, with a shade in
+    // the theme's colour behind the logo; any press brings the page back.
+    val full by androidx.compose.animation.core.animateFloatAsState(if (breathe) 1f else 0f, androidx.compose.animation.core.tween(if (breathe) 700 else 300), label = "trailerFull")
     val grow = 0f
     // Have the trailer's streams ready before Trailer is pressed (or Play rested on).
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -247,8 +249,8 @@ fun DetailScreen(
         Box(
             Modifier
                 .align(Alignment.TopEnd)
-                .fillMaxWidth(0.78f)
-                .fillMaxHeight(if (section == 1) 0.72f else 0.9f)
+                .fillMaxWidth(0.78f + 0.22f * full)
+                .fillMaxHeight((if (section == 1) 0.72f else 0.9f).let { it + (1f - it) * full })
                 // While the trailer plays it glides to the middle of the screen (moved and scaled
                 // only, never re-laid out, so it stays smooth).
                 .graphicsLayer {
@@ -262,13 +264,15 @@ fun DetailScreen(
                 .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
+                    // Full screen: no soft edges at all.
+                    if (full >= 0.98f) return@drawWithContent
                     // A long soft fade on the left at rest; just a slight one on each side while playing.
-                    drawRect(Brush.horizontalGradient(*easedMask(start = 0f, end = 0.55f - 0.33f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    drawRect(Brush.horizontalGradient(*easedMask(start = 0f, end = (0.55f - 0.33f * grow) * (1f - full))), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                     if (grow > 0f) {
                         drawRect(Brush.horizontalGradient(*easedMask(start = 1f, end = 1f - 0.22f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                         drawRect(Brush.verticalGradient(*easedMask(start = 0f, end = 0.1f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                     }
-                    drawRect(Brush.verticalGradient(*easedMask(start = 1f, end = 0.5f)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    drawRect(Brush.verticalGradient(*easedMask(start = 1f, end = 0.5f + 0.5f * full)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                 },
         ) {
             androidx.compose.animation.Crossfade(targetState = backdrop, animationSpec = androidx.compose.animation.core.tween(600), label = "detailArt", modifier = Modifier.fillMaxSize()) { u ->
@@ -287,7 +291,19 @@ fun DetailScreen(
                 )
             }
         }
-        AmbientGlow(0.6f, tint = rememberArtColor(meta?.poster ?: meta?.background))
+        // The shade over the full-screen trailer, in the theme's colour: deepest top left, where the
+        // logo is, and along the bottom.
+        if (full > 0f) {
+            val shade = androidx.compose.ui.graphics.lerp(ZappColors.Bg, ZappColors.Brand1, 0.35f)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = full }
+                    .background(Brush.linearGradient(0f to shade.copy(alpha = 0.8f), 0.4f to shade.copy(alpha = 0.25f), 0.65f to Color.Transparent, start = androidx.compose.ui.geometry.Offset.Zero, end = androidx.compose.ui.geometry.Offset.Infinite))
+                    .background(Brush.verticalGradient(0.7f to Color.Transparent, 1f to shade.copy(alpha = 0.6f))),
+            )
+        }
+        AmbientGlow(0.6f * (1f - full), tint = rememberArtColor(meta?.poster ?: meta?.background))
 
         if (!done && meta == null) {
             // The page's shape while it loads: logo, facts, story and buttons, shimmering.

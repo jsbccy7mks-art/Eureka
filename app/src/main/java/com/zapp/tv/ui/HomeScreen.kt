@@ -479,7 +479,31 @@ fun HomeScreen(
                     onOpen = onOpenTitle,
                     onLongPress = { m -> options = RowOptions(row.id, meta = m) },
                 )
-            } else if (row.id == BECAUSE_ROW || row.id == NEW_EPISODES_ROW || row.id == LIBRARY_ROW) {
+            } else if (row.id == NEW_EPISODES_ROW) {
+                // Up next: the Continue watching row itself (same cards, size and spacing), with each
+                // show's next episode and its badge in place of the time left.
+                val byCard = upNext.associateBy { "upnext:${it.meta.id}" }
+                val title = row.name ?: "Up next"
+                ContinueRow(
+                    title = title,
+                    art = mvm.showArt,
+                    items = upNext.map { it.asCard() },
+                    size = layout.firstOrNull { it.id == CONTINUE_ROW }?.size ?: row.size,
+                    pendingId = pending?.takeIf { it.rowKey == row.id }?.itemKey,
+                    onPendingDone = { pending = null },
+                    onFocusItem = { p ->
+                        byCard[p.videoId]?.let { u ->
+                            val a = mvm.showArt[u.meta.id]
+                            focused = HeroItem(u.meta.copy(logo = a?.logo ?: u.meta.logo, background = a?.background ?: u.meta.background), "${u.episode}  ·  ${u.badge}")
+                        }
+                        lastFocus = HomeFocus(row.id, p.videoId)
+                        moves++
+                    },
+                    onClick = { p -> byCard[p.videoId]?.let { onOpenTitle(it.meta) } },
+                    onLongPress = { p -> byCard[p.videoId]?.let { options = RowOptions(row.id, meta = it.meta) } },
+                    notes = byCard.mapValues { it.value.badge },
+                )
+            } else if (row.id == BECAUSE_ROW || row.id == LIBRARY_ROW) {
                 val title = row.name ?: when (row.id) {
                     BECAUSE_ROW -> "Because you watched ${because?.first.orEmpty()}"
                     NEW_EPISODES_ROW -> "Up next"
@@ -668,6 +692,8 @@ private fun ContinueRow(
     onFocusItem: (WatchProgress) -> Unit,
     onClick: (WatchProgress) -> Unit,
     onLongPress: (WatchProgress) -> Unit,
+    /** Up next: each card's badge, by its id. */
+    notes: Map<String, String>? = null,
 ) {
     val memory = rememberFocusMemory()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -706,6 +732,7 @@ private fun ContinueRow(
                         onClick = { onClick(p) },
                         onLongClick = { onLongPress(p) },
                         width = cardWidth(size, true),
+                        note = notes?.get(p.videoId),
                     )
                 }
             }
