@@ -29,8 +29,8 @@
   p.lead { color: var(--dim); margin: 0 0 22px; font-size: 15px; }
 
   /* Main sections */
-  .tabs { display: flex; gap: 4px; background: var(--panel); border-radius: 14px; padding: 4px; margin-bottom: 14px; }
-  .tabs button { flex: 1; border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 14px; font-weight: 600; padding: 10px 4px; border-radius: 10px; }
+  .tabs { display: flex; gap: 2px; background: var(--panel); border-radius: 14px; padding: 4px; margin-bottom: 14px; overflow-x: auto; scrollbar-width: none; }
+  .tabs button { flex: 1; border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 14px; font-weight: 600; padding: 10px 3px; white-space: nowrap; flex: 1 0 auto; font-size: 13px; letter-spacing: -0.1px; border-radius: 10px; }
   .tabs button[aria-pressed="true"] { background: var(--panel-2); color: var(--text); }
 
   /* Choices inside a section */
@@ -43,6 +43,10 @@
   .card p { color: var(--dim); font-size: 14px; margin: 0 0 16px; }
   label { display: block; font-size: 13px; color: var(--dim); margin: 0 0 6px; }
   .field { margin-bottom: 14px; }
+  .t10row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .t10row span { flex: 1; }
+  .t10row button { font: inherit; font-size: 14px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  .t10row button:disabled { opacity: .35; }
   input, select {
     width: 100%; font: inherit; color: var(--text); background: var(--bg);
     border: 1px solid var(--line); border-radius: 12px; padding: 13px 14px; outline: none;
@@ -100,6 +104,7 @@
     <button type="button" data-tab="playlist" aria-pressed="true">Playlist</button>
     <button type="button" data-tab="addon" aria-pressed="false">Add-on</button>
     <button type="button" data-tab="accounts" aria-pressed="false">Accounts</button>
+    <button type="button" data-tab="top10" aria-pressed="false">Top 10</button>
     <button type="button" data-tab="backup" aria-pressed="false">Backup</button>
     <button type="button" data-tab="help" aria-pressed="false">Help</button>
   </nav>
@@ -378,6 +383,37 @@
     <a class="ghost" id="crashLink" href="#">Open crash report</a>
   </div>
 
+  <!-- Top 10 rows -->
+  <div id="top10" hidden>
+    <div class="card">
+      <h2>Add a Top 10 row</h2>
+      <p>What's most watched on a streaming service, as a row on the TV's Home. Updated daily.</p>
+      <div class="field">
+        <label for="t10Country">Country</label>
+        <select id="t10Country"></select>
+      </div>
+      <div class="field">
+        <label for="t10Service">Service</label>
+        <select id="t10Service"></select>
+      </div>
+      <div class="field">
+        <label for="t10Type">Films or series</label>
+        <select id="t10Type">
+          <option value="both">Both (two rows)</option>
+          <option value="movie">Films</option>
+          <option value="series">Series</option>
+        </select>
+      </div>
+      <button class="primary" type="button" id="t10Add">Add to TV</button>
+      <div class="status" id="t10Status"></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Your Top 10 rows</h2>
+      <p>In the order they're on Home. Move them here, or among all your rows on the TV (Settings, Home).</p>
+      <div id="t10Rows"></div>
+    </div>
+  </div>
+
   <!-- Backup -->
   <div id="backup" hidden>
     <div class="card">
@@ -436,9 +472,11 @@
     document.querySelectorAll('.subs button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.type === type));
     document.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== type; });
     document.querySelector('[data-playlist]').hidden = !(type === 'xtream' || type === 'm3u');
-    $('form').hidden = tab === 'help' || tab === 'backup';
+    $('form').hidden = tab === 'help' || tab === 'backup' || tab === 'top10';
     $('help').hidden = tab !== 'help';
     $('backup').hidden = tab !== 'backup';
+    $('top10').hidden = tab !== 'top10';
+    if (tab === 'top10') loadTop10();
     $('submit').textContent = buttonText[type] || 'Add to TV';
     $('epgHint').textContent = type === 'xtream'
       ? "Leave empty to use your provider's own guide."
@@ -469,7 +507,7 @@
 
   function choose(t) {
     tab = t;
-    type = (t === 'help' || t === 'backup') ? t : remembered[t];
+    type = (t === 'help' || t === 'backup' || t === 'top10') ? t : remembered[t];
     show();
   }
 
@@ -493,7 +531,7 @@
   if (want === 'xtream' || want === 'm3u') { remembered.playlist = want; choose('playlist'); }
   else if (want === 'stremio' || want === 'nuvio' || want === 'simkl' || want === 'debrid' || want === 'tmdb' || want === 'mdblist' || want === 'ai' || want === 'seekr' || want === 'football' || want === 'trakt' || want === 'youtube' || want === 'sportsdb') { remembered.accounts = want; choose('accounts'); }
   else if (want === 'music') { remembered.addon = 'music'; choose('addon'); }
-  else if (want === 'addon' || want === 'help' || want === 'backup') { choose(want); }
+  else if (want === 'addon' || want === 'help' || want === 'backup' || want === 'top10') { choose(want); }
   else { show(); }
 
   function setStatus(kind, text) {
@@ -628,6 +666,53 @@
     s.className = 'status ' + kind;
     s.textContent = text;
   }
+
+  // ---- Top 10 rows
+  let t10 = null;
+  function esc(v) { return String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  function t10Services() {
+    const list = (t10 && t10.services[$('t10Country').value]) || [];
+    $('t10Service').innerHTML = list.map((s) => '<option value="' + esc(s.id) + '">' + esc(s.name) + (s.kinds === 'm' ? ' (films only)' : s.kinds === 's' ? ' (series only)' : '') + '</option>').join('');
+  }
+  function t10Draw() {
+    const rows = t10.rows;
+    $('t10Rows').innerHTML = rows.length ? rows.map((r, i) =>
+      '<div class="t10row"><span>' + esc(r.title) + '</span>' +
+      '<button type="button" data-i="' + i + '" data-a="up"' + (i === 0 ? ' disabled' : '') + ' aria-label="Move up">↑</button>' +
+      '<button type="button" data-i="' + i + '" data-a="down"' + (i === rows.length - 1 ? ' disabled' : '') + ' aria-label="Move down">↓</button>' +
+      '<button type="button" data-i="' + i + '" data-a="remove">Remove</button></div>').join('')
+      : '<p>None yet.</p>';
+  }
+  async function t10Call(change) {
+    const t = currentToken();
+    if (!t) { boxStatus('t10Status', 'err', 'Enter the code shown on your TV.'); return false; }
+    try {
+      const r = await fetch('/api/top10?t=' + encodeURIComponent(t), change ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) } : {});
+      const data = await r.json();
+      if (!data.ok) { boxStatus('t10Status', 'err', data.error || "That didn't work."); return false; }
+      const first = !t10;
+      t10 = data.top10;
+      if (first) {
+        $('t10Country').innerHTML = t10.countries.map((c) => '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>').join('');
+        t10Services();
+      }
+      t10Draw();
+      return true;
+    } catch (e) { boxStatus('t10Status', 'err', "Couldn't reach the TV."); return false; }
+  }
+  function loadTop10() { t10Call(null); }
+  $('t10Country').addEventListener('change', t10Services);
+  $('t10Add').addEventListener('click', async () => {
+    if (!t10 || !$('t10Service').value) return;
+    boxStatus('t10Status', 'work', 'Adding…');
+    if (await t10Call({ action: 'add', country: $('t10Country').value, service: $('t10Service').value, type: $('t10Type').value })) boxStatus('t10Status', 'ok', 'Added. It\'s on the TV\'s Home now.');
+  });
+  $('t10Rows').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || !t10) return;
+    const r = t10.rows[Number(b.dataset.i)];
+    t10Call({ action: b.dataset.a, country: r.country, service: r.service, type: r.type });
+  });
 
   $('bkSave').addEventListener('click', async () => {
     const t = currentToken();

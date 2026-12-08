@@ -30,6 +30,8 @@ object NewSettings {
         Entry("Put formats this box can't play last", "Playback", "Starting"),
         Entry("Check this box", "Playback", "Format check"),
         Entry("group:AI for Picks", "Accounts"),
+        // 0.90.0
+        Entry("Top 10 rows", "HomeLayout"),
     )
 
     private var settings: com.zapp.tv.data.Settings? = null

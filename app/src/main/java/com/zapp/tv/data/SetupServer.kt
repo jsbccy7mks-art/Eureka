@@ -42,6 +42,8 @@ class SetupServer(private val context: Context, private val handler: Handler) {
         suspend fun backupForPhone(passphrase: String): Pair<String, ByteArray> = throw IllegalStateException("Backups aren't available.")
         /** Restores a backup sent from the phone; Axon restarts shortly after answering. */
         suspend fun restoreFromPhone(bytes: ByteArray, passphrase: String): String = throw IllegalStateException("Backups aren't available.")
+        /** Top 10 rows for the phone page; [change] (when sent) is applied first. */
+        suspend fun top10ForPhone(change: JSONObject?): JSONObject = throw IllegalStateException("Top 10 rows aren't available.")
     }
 
     val token: String = (1..6).map { ALPHABET.random() }.joinToString("")
@@ -200,6 +202,22 @@ class SetupServer(private val context: Context, private val handler: Handler) {
                             }
 
                             else -> respondJson(out, 405, error("Method not allowed."))
+                        }
+                    }
+
+                    path == "/api/top10" -> {
+                        if (query["t"]?.trim()?.uppercase() != token) {
+                            respondJson(out, 403, error("That code doesn't match. Check the code on your TV."))
+                            return
+                        }
+                        try {
+                            val change = if (method == "POST") JSONObject(String(body, Charsets.UTF_8)) else null
+                            val state = withContext(Dispatchers.Main) { handler.top10ForPhone(change) }
+                            respondJson(out, 200, JSONObject().put("ok", true).put("top10", state))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            respondJson(out, 400, error(e.message ?: "That didn't work."))
                         }
                     }
 

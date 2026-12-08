@@ -120,7 +120,7 @@ fun HomeScreen(
     // Kids profiles: no add-on catalogues on Home, just family titles from TMDB (their sources still
     // come from the same add-ons as everyone's).
     val kids = mvm.isKids
-    val catalogs by produceState(emptyList<CatalogRef>(), addons, kids) { value = if (kids) emptyList() else mvm.catalogs(null) }
+    val catalogs by produceState(emptyList<CatalogRef>(), addons, kids, mvm.top10Version) { value = if (kids) emptyList() else mvm.catalogs(null) }
 
     val layout = remember(catalogs, mvm.settings.homeRowsJson, kids) { if (kids) mvm.kidsLayout() else mvm.homeLayout(catalogs) }
     val kidsCert = if (kids) mvm.kidsCert else ""

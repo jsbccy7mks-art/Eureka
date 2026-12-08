@@ -855,10 +855,39 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------ browsing
 
-    suspend fun catalogs(type: String?): List<CatalogRef> = repo.catalogs(type)
+    suspend fun catalogs(type: String?): List<CatalogRef> = repo.catalogs(type) + top10Refs().filter { type == null || it.def.type == type }
+
+    // ---- Top 10 rows: a built-in "add-on" whose catalogues are the charts you chose
+
+    val top10 get() = zapp.top10
+
+    /** Bumped when Top 10 rows are added, removed or moved (here or from the phone), so Home and Settings follow. */
+    val top10Version: Int get() = top10.version
+
+    private val top10Addon by lazy {
+        com.zapp.tv.addons.InstalledAddon(
+            com.zapp.tv.data.Addon(id = -1, manifestUrl = "", addonId = com.zapp.tv.data.Top10.ADDON_ID, name = "Top 10", version = "1", description = null, logo = null, manifestJson = "{}", enabled = true, sortOrder = 0, addedAt = 0),
+            com.zapp.tv.addons.Manifest(com.zapp.tv.data.Top10.ADDON_ID, "Top 10", "1", null, null, listOf("movie", "series"), null, emptyList(), emptyList(), false),
+            "",
+        )
+    }
+
+    fun top10Refs(): List<CatalogRef> = top10.rows().map { r ->
+        val name = top10.title(r).removePrefix("Top 10 films on ").removePrefix("Top 10 series on ")
+        CatalogRef(top10Addon, com.zapp.tv.addons.CatalogDef(r.type, "${r.country}|${r.service}", "Top 10 on $name", emptyList()))
+    }
+
+    private fun top10Row(ref: CatalogRef): com.zapp.tv.data.Top10.Row? {
+        if (ref.addon.addon.addonId != com.zapp.tv.data.Top10.ADDON_ID) return null
+        val (country, service) = ref.def.id.split('|').takeIf { it.size == 2 } ?: return null
+        return com.zapp.tv.data.Top10.Row(country, service, ref.def.type)
+    }
+
+    fun addTop10(rows: List<com.zapp.tv.data.Top10.Row>) = top10.add(rows)
+    fun removeTop10(r: com.zapp.tv.data.Top10.Row) = top10.remove(r)
 
     fun cachedPage(ref: CatalogRef): List<MetaPreview>? =
-        repo.cachedFirstPage(ref)?.let { list -> if (isKids) list.filter { com.zapp.tv.data.ProfileStore.kidsSafe(it.genres) } else list }
+        if (top10Row(ref) != null) top10.cached(top10Row(ref)!!) else repo.cachedFirstPage(ref)?.let { list -> if (isKids) list.filter { com.zapp.tv.data.ProfileStore.kidsSafe(it.genres) } else list }
 
     private val warmed = java.util.Collections.synchronizedSet(HashSet<String>())
 
@@ -887,7 +916,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun page(ref: CatalogRef, skip: Int): List<MetaPreview> =
-        repo.catalogPage(ref, skip).let { list -> if (isKids) list.filter { com.zapp.tv.data.ProfileStore.kidsSafe(it.genres) } else list }
+        if (top10Row(ref) != null) (if (skip > 0) emptyList() else top10.chart(top10Row(ref)!!)) else repo.catalogPage(ref, skip).let { list -> if (isKids) list.filter { com.zapp.tv.data.ProfileStore.kidsSafe(it.genres) } else list }
 
     suspend fun meta(type: String, id: String): MetaDetail? {
         val m = repo.meta(type, id) ?: return null
@@ -2537,7 +2566,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         }
         // A first "top" or "trending" catalogue becomes a Top 10 until you choose otherwise.
         val firstTop = result.firstOrNull { it.id != CONTINUE_ROW && Regex("\\b(top|trending)\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.title) }?.id
-        for (i in result.indices) if (result[i].top10 == null) result[i] = result[i].copy(top10 = result[i].id == firstTop)
+        for (i in result.indices) if (result[i].top10 == null) result[i] = result[i].copy(top10 = result[i].id == firstTop || result[i].id.startsWith(com.zapp.tv.data.Top10.ROW_PREFIX))
         // Continue watching is always the first row.
         val cont = result.first { it.id == CONTINUE_ROW }
         result.remove(cont)

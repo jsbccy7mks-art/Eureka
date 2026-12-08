@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.90.0
+
+**New**
+- Top 10 rows: what's most watched on Netflix, Prime Video, Disney+, Apple TV+, NOW and 70 more
+  services, in the UK or any of 118 other countries (or worldwide), as rows on Home in Axon's own
+  Top 10 look. Add them in Settings → Home → Top 10 rows, or from your phone on the setup page's
+  new Top 10 tab: choose a country, a service, and films, series or both.
+- They're normal Home rows: move, rename, resize or hide them like any other. On the phone you can
+  move them up and down and remove them too.
+- Charts come from FlixPatrol's daily Top 10s (as copied by the fp-crawler project), or JustWatch
+  when that has nothing, the way Ranked Poster finds them. Each title is matched to the real film
+  or series (with your TMDB key, or Cinemeta), so it opens like any other; anything that can't be
+  matched for sure is left out. Rows refresh every few hours, and keep the last chart for up to a
+  week if the sources are down.
+
 ## 0.89.0
 
 **New**

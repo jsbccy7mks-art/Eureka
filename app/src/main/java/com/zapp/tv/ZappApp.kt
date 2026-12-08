@@ -67,6 +67,8 @@ class ZappApp : Application(), coil3.SingletonImageLoader.Factory {
     val media: MediaRepository by lazy { MediaRepository(database, httpClient, settings, cacheDir) }
     val stremio: com.zapp.tv.data.StremioSync by lazy { com.zapp.tv.data.StremioSync(database, httpClient, settings) }
     val nuvio: com.zapp.tv.data.NuvioSync by lazy { com.zapp.tv.data.NuvioSync(database, httpClient, settings, tmdb) }
+    /** Top 10 rows: streaming charts by country and service. */
+    val top10: com.zapp.tv.data.Top10 by lazy { com.zapp.tv.data.Top10(this, httpClient, settings, tmdb) }
     /** Picks' Ask, with your own AI key. */
     val askAi: com.zapp.tv.data.AskAi by lazy { com.zapp.tv.data.AskAi(httpClient, settings) }
     val mdblist: com.zapp.tv.data.MdbList by lazy { com.zapp.tv.data.MdbList(httpClient, settings, tmdb) }

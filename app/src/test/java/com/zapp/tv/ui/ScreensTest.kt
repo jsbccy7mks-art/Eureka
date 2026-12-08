@@ -161,6 +161,31 @@ class ScreensTest {
         save("picks-2")
     }
 
+    @Test fun top10Builder() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        val mvm = MediaViewModel(app)
+        mvm.addTop10(listOf(com.zapp.tv.data.Top10.Row("united-kingdom", "netflix", "movie"), com.zapp.tv.data.Top10.Row("united-kingdom", "netflix", "series")))
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            ZappTheme {
+                Box(Modifier.fillMaxSize().background(ZappColors.Bg).padding(40.dp)) { Top10Pane(mvm) {} }
+            }
+        }
+        settle(1500)
+        save("top10-1")
+        repeat(4) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+        settle(800)
+        save("top10-2")
+        key(android.view.KeyEvent.KEYCODE_DPAD_UP)
+        key(android.view.KeyEvent.KEYCODE_DPAD_UP)
+        key(android.view.KeyEvent.KEYCODE_DPAD_UP)
+        key(android.view.KeyEvent.KEYCODE_DPAD_UP)
+        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        settle(1200)
+        save("top10-3-countries")
+    }
+
     @Test fun retrying() {
         assumeTrue(System.getenv("SCREENS") == "1")
         rule.mainClock.autoAdvance = false

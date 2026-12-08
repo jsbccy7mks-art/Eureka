@@ -1793,7 +1793,7 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
         return
     }
     val addons by mvm.addons.collectAsState()
-    val catalogs by androidx.compose.runtime.produceState(emptyList<com.zapp.tv.addons.CatalogRef>(), addons) { value = mvm.catalogs(null) }
+    val catalogs by androidx.compose.runtime.produceState(emptyList<com.zapp.tv.addons.CatalogRef>(), addons, mvm.top10Version) { value = mvm.catalogs(null) }
     val rows = remember(catalogs, mvm.settings.homeRowsJson) { mvm.homeLayout(catalogs) }
     val continueCount = mvm.continueWatching.collectAsState().value.size
 
@@ -1804,6 +1804,11 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
     var addingList by remember { mutableStateOf(false) }
     if (addingList) {
         AddListPane(mvm, catalogs, rows) { addingList = false }
+        return
+    }
+    var addingTop10 by remember { mutableStateOf(false) }
+    if (addingTop10) {
+        Top10Pane(mvm) { addingTop10 = false }
         return
     }
     var refocus by remember { mutableStateOf<Pair<String, Int>?>(null) }
@@ -1852,6 +1857,15 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
         }
         // ---- On Home, in order
         val shown = rows.filter { it.on }
+        item(key = "top10") {
+            val n = mvm.top10Version.let { mvm.top10.rows().size }
+            SettingRow(
+                title = "Top 10 rows",
+                body = "What's most watched on Netflix, Prime Video, Disney+ and others, in your country or any other, as rows on Home. Updated daily.",
+                value = SettingValue.Choice(if (n == 0) "Add" else "$n on Home"),
+                onClick = { addingTop10 = true },
+            )
+        }
         item(key = "addList") {
             SettingRow(
                 title = "Add a list",
@@ -2585,6 +2599,97 @@ private fun FormatCheckSettings(vm: AppViewModel) {
                     body = if (pass) "Sent to your TV or receiver as it is, for full surround." else "Your TV or receiver doesn't take it as it is, so Axon decodes it on the box instead.",
                     value = SettingValue.Choice(if (pass) "Sent as is" else "Decoded by Axon"),
                     onClick = {},
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Settings, Home, Top 10 rows: pick a country, then a service's films or series (or both), and
+ * each becomes a Home row with Axon's own Top 10 look. Move them in Home's list like any row.
+ */
+@Composable
+internal fun Top10Pane(mvm: MediaViewModel, onDone: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onDone)
+    val t = mvm.top10
+    var country by remember { mutableStateOf(t.rows().lastOrNull()?.country ?: "united-kingdom") }
+    var kinds by remember { mutableIntStateOf(0) } // 0 films and series, 1 films, 2 series
+    var choosingCountry by remember { mutableStateOf(false) }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(choosingCountry) {
+        delay(150)
+        first.tryRequest()
+    }
+    val version = mvm.top10Version
+    val mine = remember(version) { t.rowsInOrder() }
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (choosingCountry) "Choose a country" else "Top 10 rows", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            ZButton(if (choosingCountry) "Back" else "Done", { if (choosingCountry) choosingCountry = false else onDone() }, style = ButtonStyle.Primary)
+        }
+        Spacer(Modifier.height(10.dp))
+        if (choosingCountry) {
+            LazyColumn(Modifier.weight(1f).wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+                items(t.countries, key = { it.id }) { c ->
+                    SettingRow(
+                        title = c.name,
+                        body = "${t.services(c.id).size} services with Top 10s",
+                        value = SettingValue.Choice(if (c.id == country) "✓" else ""),
+                        onClick = { country = c.id; choosingCountry = false },
+                        focusRequester = if (c.id == country) first else null,
+                    )
+                }
+            }
+            return@Column
+        }
+        LazyColumn(Modifier.weight(1f).wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+            item(key = "country") {
+                SettingRow(
+                    title = "Country",
+                    body = "Whose charts to show. Each service's Top 10 is for that country.",
+                    value = SettingValue.Choice(t.country(country)?.name ?: country),
+                    onClick = { choosingCountry = true },
+                    focusRequester = first,
+                )
+            }
+            item(key = "kinds") {
+                SettingRow(
+                    title = "Add",
+                    body = "Films and series are separate rows. Choosing both adds two rows.",
+                    value = SettingValue.Choice(listOf("Films and series", "Films", "Series")[kinds]),
+                    onClick = { kinds = (kinds + 1) % 3 },
+                )
+            }
+            item(key = "svcHead") { SettingsCaption("Services in ${t.country(country)?.name ?: country}") }
+            items(t.services(country), key = { "s:" + it.first.id }) { (svc, has) ->
+                val wanted = buildList {
+                    if (kinds != 2 && 'm' in has) add(com.zapp.tv.data.Top10.Row(country, svc.id, "movie"))
+                    if (kinds != 1 && 's' in has) add(com.zapp.tv.data.Top10.Row(country, svc.id, "series"))
+                }
+                val already = wanted.isNotEmpty() && wanted.all { it in mine }
+                SettingRow(
+                    title = svc.name,
+                    body = when (has) { "m" -> "Films only"; "s" -> "Series only"; else -> "Films and series" },
+                    value = SettingValue.Choice(if (already) "On Home" else if (wanted.isEmpty()) "Not available" else "Add"),
+                    onClick = { if (!already && wanted.isNotEmpty()) mvm.addTop10(wanted) },
+                )
+            }
+            if (mine.isNotEmpty()) {
+                item(key = "mineHead") { SettingsCaption("Your Top 10 rows") }
+                items(mine, key = { "r:" + it.id }) { r ->
+                    SettingRow(
+                        title = t.title(r),
+                        body = "OK removes it from Home. Move it among your other rows in Home's list.",
+                        value = SettingValue.Choice("Remove"),
+                        onClick = { mvm.removeTop10(r) },
+                    )
+                }
+            }
+            item(key = "credit") {
+                Text(
+                    "Charts from FlixPatrol's daily Top 10s (copied by the fp-crawler project) and JustWatch, in the way Ranked Poster finds them. A row shows what's charting there, not what you can watch in your country.",
+                    color = ZappColors.Faint, fontSize = TextSize.Small, modifier = Modifier.padding(start = 6.dp, top = 14.dp, end = 20.dp),
                 )
             }
         }

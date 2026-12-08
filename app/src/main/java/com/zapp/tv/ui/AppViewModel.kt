@@ -885,6 +885,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         return array
     }
 
+    override suspend fun top10ForPhone(change: JSONObject?): JSONObject {
+        change?.let {
+            zapp.top10.fromPhone(it)
+            if (it.optString("action") == "add") showToast("Top 10 row added from your phone")
+        }
+        return zapp.top10.forPhone()
+    }
+
     override suspend fun backupForPhone(passphrase: String): Pair<String, ByteArray> = withContext(Dispatchers.Main) {
         if (busy != null) fail("Your TV is busy right now. Try again in a moment.")
         if (passphrase.length < com.zapp.tv.data.Backup.MIN_PASSPHRASE) fail("Use a passphrase of at least ${com.zapp.tv.data.Backup.MIN_PASSPHRASE} characters.")
