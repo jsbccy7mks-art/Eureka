@@ -28,7 +28,8 @@ object NewSettings {
         // 0.89.0
         Entry("Prefer trusted release groups", "Playback", "Starting"),
         Entry("Put formats this box can't play last", "Playback", "Starting"),
-        Entry("group:Format check", "Playback"),
+        Entry("Check this box", "Playback", "Format check"),
+        Entry("group:AI for Picks", "Accounts"),
     )
 
     private var settings: com.zapp.tv.data.Settings? = null
