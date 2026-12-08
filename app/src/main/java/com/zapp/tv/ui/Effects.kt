@@ -277,7 +277,7 @@ fun ClockAndAvatar(mvm: MediaViewModel) {
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebTrailer(youtubeId: String, modifier: Modifier = Modifier, sound: Boolean = false, onPlaying: () -> Unit = {}) {
+fun WebTrailer(youtubeId: String, modifier: Modifier = Modifier, sound: Boolean = false, underPlayer: Boolean = false, onPlaying: () -> Unit = {}) {
     var playing by remember(youtubeId) { mutableStateOf(false) }
     val playingNow by androidx.compose.runtime.rememberUpdatedState(onPlaying)
     LaunchedEffect(playing) { if (playing) playingNow() }
@@ -359,9 +359,13 @@ fun WebTrailer(youtubeId: String, modifier: Modifier = Modifier, sound: Boolean 
                         "Zapp",
                     )
                     loadDataWithBaseURL("https://zapp.tv/", html, "text/html", "utf-8", null)
+                    if (!underPlayer) TrailerPlayers.webs.add(this)
                 }
             },
-            onRelease = { it.destroy() },
+            onRelease = {
+                TrailerPlayers.webs.remove(it)
+                it.destroy()
+            },
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -382,6 +386,8 @@ object TrailerGate {
     var playing by mutableStateOf(false)
     /** A details page is open over Home, Movies or Series. */
     var detailOpen by mutableStateOf(false)
+    /** A film, episode or channel is starting or open (its sources screen included). */
+    var filmOpen by mutableStateOf(false)
 }
 
 /** Shows [TrailerBackground] once the same title has been on screen for a moment. [onDetail]: the details page's own trailer. */
@@ -403,10 +409,21 @@ fun DelayedTrailer(
     LaunchedEffect(youtubeId) {
         if (youtubeId != null && FocusStyle.trailers) (context.applicationContext as com.zapp.tv.ZappApp).youtube.prefetch(youtubeId, trailerHeightCap())
     }
+    // Instant trailers: once you've settled on a title, its trailer loads (paused) during the wait.
+    LaunchedEffect(key, youtubeId, allowed) {
+        if (youtubeId == null || !FocusStyle.trailers || !allowed) return@LaunchedEffect
+        delay(600)
+        val yt = (context.applicationContext as com.zapp.tv.ZappApp).youtube
+        val src = yt.resolve(youtubeId, trailerHeightCap()) ?: return@LaunchedEffect
+        if (!show) TrailerWarm.warm(context, src, 4_000L)
+    }
     LaunchedEffect(key, youtubeId, FocusStyle.trailers, FocusStyle.trailerDelay, allowed) {
         show = false
         if (youtubeId == null || !FocusStyle.trailers || !allowed) return@LaunchedEffect
-        delay(FocusStyle.trailerDelay * 1_000L)
+        // The same trailer was on screen a moment ago (Home, then its details page): it carries on
+        // almost at once instead of waiting all over again.
+        val held = (context.applicationContext as com.zapp.tv.ZappApp).youtube.cached(youtubeId, trailerHeightCap())
+        delay(if (held != null && TrailerWarm.parked(held)) 500L else FocusStyle.trailerDelay * 1_000L)
         show = true
     }
     // "Showing" means the trailer is actually on screen (its first frame), not just asked for.

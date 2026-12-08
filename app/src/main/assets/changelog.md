@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.98.0
+
+**New**
+- Instant trailers: once you settle on a title, its trailer loads quietly in the background
+  during the usual wait, so it starts the moment the wait is over. Open the details page while
+  a trailer is playing and the same trailer carries on from where it was, almost at once.
+- A version that keeps stopping to load (three times within ten minutes) now offers "Switch to a
+  lighter version". It looks for a clearly smaller or lower-quality version from the same add-on
+  first and carries on from where you were. If there isn't one, the sources list opens with a note.
+
+**Fixed**
+- A trailer could be heard behind a film while it was buffering. Every trailer and theme tune is
+  now silenced the moment a film or channel opens, and none can start while one is open.
+- Films stopping to buffer partway through with big 4K files: the player now keeps up to two
+  minutes ready ahead, using up to half the memory the app can use, instead of only the
+  10–15 seconds the usual memory limit allowed.
+
 ## 0.97.0
 
 **Changed**

@@ -890,8 +890,13 @@ fun FullscreenVideo(playback: Playback, modifier: Modifier = Modifier) {
 private class FilmStartBuffer(minMs: Int, maxMs: Int, startMs: Int, rebufferMs: Int) : androidx.media3.exoplayer.LoadControl {
     // The player's own load control, set up through its builder; every call goes straight to it,
     // except the check before playback starts.
+    // Films keep up to two minutes ready ahead, in as much memory as the box can spare (big 4K files
+    // filled the player's usual allowance with only 10 to 15 seconds). Channels keep their own limit.
+    private val liveMaxUs = maxMs * 1_000L
     private val inner: DefaultLoadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(minMs, maxMs, startMs, rebufferMs)
+        .setBufferDurationsMs(maxOf(minMs, 30_000), maxOf(maxMs, 120_000), startMs, rebufferMs)
+        .setTargetBufferBytes(filmBufferBytes())
+        .setPrioritizeTimeOverSizeThresholds(false)
         .build()
 
     override fun onPrepared(playerId: androidx.media3.exoplayer.analytics.PlayerId) = inner.onPrepared(playerId)
@@ -905,7 +910,8 @@ private class FilmStartBuffer(minMs: Int, maxMs: Int, startMs: Int, rebufferMs: 
     override fun getAllocator(playerId: androidx.media3.exoplayer.analytics.PlayerId): androidx.media3.exoplayer.upstream.Allocator = inner.getAllocator(playerId)
     override fun getBackBufferDurationUs(playerId: androidx.media3.exoplayer.analytics.PlayerId): Long = inner.getBackBufferDurationUs(playerId)
     override fun retainBackBufferFromKeyframe(playerId: androidx.media3.exoplayer.analytics.PlayerId): Boolean = inner.retainBackBufferFromKeyframe(playerId)
-    override fun shouldContinueLoading(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean = inner.shouldContinueLoading(parameters)
+    override fun shouldContinueLoading(parameters: androidx.media3.exoplayer.LoadControl.Parameters): Boolean =
+        if (!film && parameters.bufferedDurationUs >= liveMaxUs) false else inner.shouldContinueLoading(parameters)
     override fun shouldContinuePreloading(
         playerId: androidx.media3.exoplayer.analytics.PlayerId,
         timeline: androidx.media3.common.Timeline,
@@ -922,6 +928,12 @@ private class FilmStartBuffer(minMs: Int, maxMs: Int, startMs: Int, rebufferMs: 
 
     companion object {
         @Volatile var film = false
+
+        /** Half of the memory the app may use, at least the player's usual allowance and at most 400 MB. */
+        fun filmBufferBytes(): Int {
+            val half = Runtime.getRuntime().maxMemory() / 2
+            return half.coerceIn(132L * 1024 * 1024, 400L * 1024 * 1024).toInt()
+        }
         private const val START_US = 3_000_000L
         private const val REBUFFER_US = 5_000_000L
     }

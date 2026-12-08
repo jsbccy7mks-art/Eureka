@@ -75,6 +75,49 @@ fun trailerHeightCap(): Int = when (FocusStyle.trailerQuality) {
     else -> 2160
 }
 
+/** Builds a trailer's (or tune's) player, already loading and set to play. */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun buildTrailerPlayer(context: android.content.Context, source: YtSource, audioOnly: Boolean, loop: Boolean, startMs: Long, play: Boolean = true): ExoPlayer {
+    val factory = DefaultMediaSourceFactory(YtChunksFactory(YT_UA))
+    // Tunes start almost at once. Pictures wait for enough to play without stopping again:
+    // a little for 1080p, more for 1440p and 4K, whose pieces are much bigger. A memory cap keeps
+    // high-bitrate trailers from crowding out the rest of the app.
+    val startBufferMs = when {
+        audioOnly || source.video == null -> 500
+        source.height > 1080 -> 3_500
+        else -> 1_500
+    }
+    val quick = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+        .setBufferDurationsMs(maxOf(4_000, startBufferMs + 2_000), 30_000, startBufferMs, startBufferMs + 2_000)
+        .setTargetBufferBytes(64 * 1024 * 1024)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .build()
+    // HLS: start on the best variant straight away, rather than working up from a blurry one.
+    val meter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context)
+        .setInitialBitrateEstimate(30_000_000L)
+        .build()
+    return ExoPlayer.Builder(context).setMediaSourceFactory(factory).setLoadControl(quick).setBandwidthMeter(meter).build().apply {
+        if (audioOnly) {
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, true)
+                .setMaxVideoSize(256, 144)
+                .build()
+        }
+        val main = source.video ?: source.audio!!
+        val item = MediaItem.Builder().setUri(main).apply { if (source.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
+        if (source.video != null && source.audio != null && !source.hls) {
+            setMediaSource(MergingMediaSource(factory.createMediaSource(item), factory.createMediaSource(MediaItem.fromUri(source.audio))))
+        } else {
+            setMediaSource(factory.createMediaSource(item))
+        }
+        this.volume = 0f
+        repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        if (startMs > 0) seekTo(startMs)
+        playWhenReady = play
+        prepare()
+    }
+}
+
 /**
  * A YouTube video played by Zapp's own player: it stays invisible until its first frame is
  * actually drawn, then fades in (with its sound rising, if wanted); it fills its box like artwork,
@@ -97,57 +140,36 @@ fun NativeVideo(
     onPlaying: () -> Unit = {},
     /** Sound only (theme tunes): no picture is decoded or drawn, even from a video stream. */
     audioOnly: Boolean = false,
+    /** Meant to play while a film is open (the muted end-of-film page): not silenced by it. */
+    underPlayer: Boolean = false,
 ) {
     val context = LocalContext.current
     val failed by rememberUpdatedState(onFailed)
     val ended by rememberUpdatedState(onEnded)
-    val player = remember(source) {
-        val factory = DefaultMediaSourceFactory(YtChunksFactory(YT_UA))
-        // Tunes start almost at once. Pictures wait for enough to play without stopping again:
-        // a little for 1080p, more for 1440p and 4K, whose pieces are much bigger. A memory cap keeps
-        // high-bitrate trailers from crowding out the rest of the app.
-        val startBufferMs = when {
-            audioOnly || source.video == null -> 500
-            source.height > 1080 -> 3_500
-            else -> 1_500
-        }
-        val quick = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-            .setBufferDurationsMs(maxOf(4_000, startBufferMs + 2_000), 30_000, startBufferMs, startBufferMs + 2_000)
-            .setTargetBufferBytes(64 * 1024 * 1024)
-            .setPrioritizeTimeOverSizeThresholds(false)
-            .build()
-        // HLS: start on the best variant straight away, rather than working up from a blurry one.
-        val meter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context)
-            .setInitialBitrateEstimate(30_000_000L)
-            .build()
-        ExoPlayer.Builder(context).setMediaSourceFactory(factory).setLoadControl(quick).setBandwidthMeter(meter).build().apply {
-            if (audioOnly) {
-                trackSelectionParameters = trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, true)
-                    .setMaxVideoSize(256, 144)
-                    .build()
-            }
-            val main = source.video ?: source.audio!!
-            val item = MediaItem.Builder().setUri(main).apply { if (source.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
-            if (source.video != null && source.audio != null && !source.hls) {
-                setMediaSource(MergingMediaSource(factory.createMediaSource(item), factory.createMediaSource(MediaItem.fromUri(source.audio))))
-            } else {
-                setMediaSource(factory.createMediaSource(item))
-            }
-            this.volume = 0f
-            repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-            if (startMs > 0) seekTo(startMs)
-            playWhenReady = true
-            prepare()
-        }
+    val holder = remember(source) {
+        // A trailer made ready ahead (or one just left on another page) starts at once.
+        TrailerWarm.take(source)?.also { p ->
+            p.volume = 0f
+            p.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            p.playWhenReady = true
+        }?.let { PlayerHolder(it) } ?: PlayerHolder(buildTrailerPlayer(context, source, audioOnly, loop, startMs, play = underPlayer || !TrailerGate.filmOpen))
     }
+    val player = holder.player
     var shown by remember(player) { mutableStateOf(false) }
     var videoAspect by remember(player) { mutableFloatStateOf(16f / 9f) }
     var zoom by remember(player) { mutableFloatStateOf(1f) }
     var texture by remember { mutableStateOf<TextureView?>(null) }
     DisposableEffect(player) {
         onPlayer(player)
+        if (!underPlayer) TrailerPlayers.players.add(player)
         val l = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                // Never under a film or a channel, whatever started it.
+                if (isPlaying && !underPlayer && TrailerGate.filmOpen) {
+                    player.volume = 0f
+                    player.playWhenReady = false
+                }
+            }
             override fun onRenderedFirstFrame() { shown = true }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
@@ -168,10 +190,15 @@ fun NativeVideo(
         onDispose {
             onPlayer(null)
             player.removeListener(l)
-            player.release()
+            TrailerPlayers.players.remove(player)
+            holder.handedOn = true
+            // A looping trailer is kept (paused) for a moment, so the same trailer on the next page
+            // carries on from here instead of starting again.
+            if (loop && !audioOnly && source.video != null && !underPlayer && !TrailerGate.filmOpen) TrailerWarm.park(source, player)
+            else player.release()
         }
     }
-    LaunchedEffect(paused, player) { player.playWhenReady = !paused }
+    LaunchedEffect(paused, player) { player.playWhenReady = !paused && (underPlayer || !TrailerGate.filmOpen) }
 
     // Fade in on the first frame; sound rises with it.
     val alpha = remember(player) { Animatable(0f) }
@@ -259,7 +286,7 @@ private fun letterbox(tv: TextureView): Float {
 
 /** The YouTube trailer, from Zapp's player when it can be found, else from the YouTube web player. */
 @Composable
-fun TrailerBackground(youtubeId: String, modifier: Modifier = Modifier, sound: Boolean = false, startMs: Long = 4_000L, onPlaying: () -> Unit = {}) {
+fun TrailerBackground(youtubeId: String, modifier: Modifier = Modifier, sound: Boolean = false, startMs: Long = 4_000L, underPlayer: Boolean = false, onPlaying: () -> Unit = {}) {
     val yt = (LocalContext.current.applicationContext as ZappApp).youtube
     val cap = trailerHeightCap()
     var source by remember(youtubeId, cap) { mutableStateOf(yt.cached(youtubeId, cap)) }
@@ -270,8 +297,8 @@ fun TrailerBackground(youtubeId: String, modifier: Modifier = Modifier, sound: B
     }
     val s = source
     when {
-        web -> WebTrailer(youtubeId, modifier, sound, onPlaying = onPlaying)
-        s != null -> NativeVideo(s, modifier, sound = sound, startMs = startMs, onFailed = { web = true }, onPlaying = onPlaying)
+        web -> WebTrailer(youtubeId, modifier, sound, underPlayer = underPlayer, onPlaying = onPlaying)
+        s != null -> NativeVideo(s, modifier, sound = sound, startMs = startMs, onFailed = { web = true }, onPlaying = onPlaying, underPlayer = underPlayer)
     }
 }
 
@@ -374,4 +401,89 @@ fun ThemeMusic(youtubeId: String, volume: Int) {
 fun PreviewMusic(url: String, volume: Int, onPlaying: () -> Unit = {}, onFailed: () -> Unit = {}) {
     val source = remember(url) { YtSource(null, url, false, 0, Long.MAX_VALUE) }
     NativeVideo(source, sound = true, volume = volume.coerceIn(5, 80) / 100f, loop = true, audioOnly = true, onPlaying = onPlaying, onFailed = onFailed)
+}
+
+
+/** Holds a trailer's player; one made for a page that never appeared (abandoned) is let go. */
+private class PlayerHolder(val player: ExoPlayer) : androidx.compose.runtime.RememberObserver {
+    var handedOn = false
+    override fun onRemembered() {}
+    override fun onForgotten() {}
+    override fun onAbandoned() {
+        if (!handedOn) player.release()
+    }
+}
+
+/** Every trailer and tune playing on a page (not the film's own player). */
+object TrailerPlayers {
+    val players = mutableSetOf<ExoPlayer>()
+    val webs = mutableSetOf<android.webkit.WebView>()
+
+    /** A film or channel has opened: everything behind it goes quiet and stops at once. */
+    fun hush() {
+        players.forEach { p ->
+            p.volume = 0f
+            p.playWhenReady = false
+        }
+        webs.forEach { w ->
+            w.evaluateJavascript("try{P.mute();P.pauseVideo();}catch(e){}", null)
+            w.onPause()
+        }
+        TrailerWarm.clear()
+    }
+}
+
+/**
+ * Instant trailers: the trailer for whatever you've settled on is loaded (paused) while the usual
+ * wait runs, so it starts the moment the wait is over; and a trailer that was just on screen is
+ * kept briefly, so opening the details page carries it on. Only one is ever held.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+object TrailerWarm {
+    private var key: String? = null
+    private var held: ExoPlayer? = null
+    private var heldAt = 0L
+    private var wasShowing = false
+
+    /** [source] was on screen moments ago and is being kept. */
+    fun parked(source: YtSource): Boolean = wasShowing && held != null && key == keyOf(source) && System.currentTimeMillis() - heldAt < 60_000L
+
+    private fun keyOf(s: YtSource) = (s.video ?: s.audio).orEmpty()
+
+    /** Starts loading [source] (unless it's already held). */
+    fun warm(context: android.content.Context, source: YtSource, startMs: Long) {
+        if (TrailerGate.filmOpen || source.video == null) return
+        if (key == keyOf(source) && held != null) return
+        clear()
+        key = keyOf(source)
+        held = buildTrailerPlayer(context.applicationContext, source, audioOnly = false, loop = true, startMs = startMs, play = false)
+        heldAt = System.currentTimeMillis()
+        wasShowing = false
+    }
+
+    /** Keeps a trailer that's just left the screen, paused, in case the next page shows it too. */
+    fun park(source: YtSource, player: ExoPlayer) {
+        player.volume = 0f
+        player.playWhenReady = false
+        if (held !== player) clear()
+        key = keyOf(source)
+        held = player
+        heldAt = System.currentTimeMillis()
+        wasShowing = true
+    }
+
+    /** The held player for [source], if there is one (it's then the caller's). */
+    fun take(source: YtSource): ExoPlayer? {
+        val p = held ?: return null
+        if (key != keyOf(source) || System.currentTimeMillis() - heldAt > 10 * 60_000L) return null
+        held = null
+        key = null
+        return p
+    }
+
+    fun clear() {
+        held?.release()
+        held = null
+        key = null
+    }
 }

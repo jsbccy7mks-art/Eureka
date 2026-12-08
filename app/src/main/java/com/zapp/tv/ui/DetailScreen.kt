@@ -89,10 +89,15 @@ data class PlayRequest(
     val attempt: Int = 0,
     /** Shown on the sources list after automatic tries ran out. */
     val notice: String? = null,
+    /** Looking for a lighter version than this one (it kept stopping to load). */
+    val lighter: LighterThan? = null,
 ) {
     val videoId: String get() = video?.id ?: meta.id
     val episodeLabel: String? get() = video?.let { episodeLabel(it) }
 }
+
+/** The version that kept stopping to load: its add-on, size in bytes (0 if unknown) and quality. */
+data class LighterThan(val addon: String, val bytes: Long, val quality: Int)
 
 fun episodeLabel(v: Video): String =
     if (v.season != null && v.episode != null) "S${v.season} E${v.episode}" + (v.title.takeIf { it.isNotBlank() }?.let { ", $it" } ?: "")

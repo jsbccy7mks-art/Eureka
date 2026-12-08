@@ -174,6 +174,9 @@ fun ZappRoot(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.onNuvioSignedIn = { mvm.nuvioSignedInFromPhone() } }
     // Trailers stop whenever something covers them.
     TrailerGate.playing = playRequest != null || vodOpen || playerOpen || music.playing || music.preparing != null
+    TrailerGate.filmOpen = playRequest != null || vodOpen || playerOpen
+    // Belt and braces: the moment a film or channel opens, every trailer and tune behind it is silenced.
+    LaunchedEffect(TrailerGate.filmOpen) { if (TrailerGate.filmOpen) TrailerPlayers.hush() }
     LaunchedEffect(vodOpen, playerOpen, playback.channel) { if (vodOpen || playerOpen || playback.channel != null) music.pause() }
     TrailerGate.detailOpen = detail != null || collectionOpen != null
     CollectionArtSource.load = { id -> mvm.collectionArt(id) }
@@ -960,6 +963,20 @@ fun ZappRoot(vm: AppViewModel) {
                     vodOpen = false
                     playback.stop()
                     playRequest = pr.copy(resumeMs = at, autoPlay = false)
+                },
+                onLighter = {
+                    // This version keeps stopping to load: a lighter one, from where you are.
+                    val s = currentStream
+                    val at = playback.player.currentPosition.takeIf { it > 0 } ?: pr.resumeMs
+                    cancelStart()
+                    vodOpen = false
+                    playback.stop()
+                    currentStream = null
+                    playRequest = pr.copy(
+                        resumeMs = at, autoPlay = true, attempt = 0, notice = null,
+                        failed = pr.failed + listOfNotNull(currentSourceKey),
+                        lighter = s?.let { LighterThan(it.addonName, it.sizeBytes, it.qualityRank) } ?: LighterThan("", 0L, Int.MAX_VALUE),
+                    )
                 },
                 onSourceFailed = {
                     val at = playback.player.currentPosition.takeIf { streamStartedAt > 0 && it > 0 } ?: pr.resumeMs

@@ -108,7 +108,7 @@ fun PostPlayPage(
             androidx.compose.animation.Crossfade(targetState = s.meta.background, animationSpec = tween(700), label = "ppBg", modifier = Modifier.fillMaxSize()) { u ->
                 if (u != null) AsyncImage(model = hiRes(u), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().drift())
             }
-            if (trailerOn && s.trailer != null) TrailerBackground(s.trailer, Modifier.fillMaxSize(), sound = false)
+            if (trailerOn && s.trailer != null) TrailerBackground(s.trailer, Modifier.fillMaxSize(), sound = false, underPlayer = true)
         }
 
         // One optional press: how was the film you just watched?

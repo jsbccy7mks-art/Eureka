@@ -101,6 +101,8 @@ fun VodPlayer(
     onSuggestionDetails: (com.zapp.tv.addons.MetaPreview) -> Unit = {},
     onClose: () -> Unit,
     onSourceFailed: () -> Unit = {},
+    /** Switch to a lighter version, from where you are (this one keeps stopping to load). */
+    onLighter: (() -> Unit)? = null,
 ) {
     val info = playback.media ?: return
     val player = playback.player
@@ -561,6 +563,78 @@ fun VodPlayer(
 
         if (started && playback.buffering && playback.error == null) {
             ZappLoader(36.dp)
+        }
+
+        // Stops to load three times within ten minutes (not counting jumps): offer a lighter version
+        // from the same place, carrying on from here. Offered once per film or episode.
+        var stalls by remember(info.videoId) { mutableStateOf(listOf<Long>()) }
+        var lighterOffer by remember(info.videoId) { mutableStateOf(false) }
+        var lighterOffered by remember(info.videoId) { mutableStateOf(false) }
+        val lastJump = remember { longArrayOf(0L) }
+        DisposableEffect(player) {
+            val l = object : androidx.media3.common.Player.Listener {
+                override fun onPositionDiscontinuity(
+                    oldPosition: androidx.media3.common.Player.PositionInfo,
+                    newPosition: androidx.media3.common.Player.PositionInfo,
+                    reason: Int,
+                ) {
+                    if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_SEEK) lastJump[0] = System.currentTimeMillis()
+                }
+            }
+            player.addListener(l)
+            onDispose { player.removeListener(l) }
+        }
+        LaunchedEffect(info.videoId) {
+            snapshotFlow { started && playback.buffering && playback.error == null }.collect { stalled ->
+                val now = System.currentTimeMillis()
+                if (!stalled || scrubbing || now - lastJump[0] < 4_000) return@collect
+                stalls = stalls.filter { now - it < 10 * 60_000L } + now
+                if (stalls.size >= 3 && !lighterOffered && onLighter != null && !info.videoId.startsWith("catchup:")) {
+                    lighterOffered = true
+                    lighterOffer = true
+                }
+            }
+        }
+        LaunchedEffect(lighterOffer) {
+            if (lighterOffer) {
+                delay(15_000)
+                lighterOffer = false
+            }
+        }
+        AnimatedVisibility(
+            visible = lighterOffer && panel == VodPanel.None && !endScreen,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 48.dp),
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut(),
+        ) {
+            val lighterFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                delay(80)
+                lighterFocus.tryRequest()
+            }
+            DisposableEffect(Unit) { onDispose { if (panel == VodPanel.None) focus.tryRequest() } }
+            var left by remember { mutableStateOf(1f) }
+            LaunchedEffect(Unit) {
+                val start = System.currentTimeMillis()
+                while (left > 0f) {
+                    delay(250)
+                    left = 1f - (System.currentTimeMillis() - start) / 15_000f
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    "This version keeps stopping to load",
+                    color = Color.White,
+                    fontSize = TextSize.Small,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 5.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                SkipPill("Switch to a lighter version", remaining = left.coerceIn(0f, 1f), requester = lighterFocus) {
+                    lighterOffer = false
+                    save()
+                    onLighter?.invoke()
+                }
+            }
         }
 
         // Quick progress strip when seeking with the controls hidden.

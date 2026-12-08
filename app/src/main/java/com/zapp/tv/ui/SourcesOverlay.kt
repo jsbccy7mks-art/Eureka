@@ -123,10 +123,37 @@ fun SourcesOverlay(
     }
     val hiddenCount = sorted.sumOf { it.streams.size } - all.size
     fun canPlay(s: StreamItem) = (s.playable || (viaDebrid && s.infoHash != null)) && (s.url ?: s.infoHash) !in request.failed
+    // After a version kept stopping to load: one clearly smaller (or lower quality), from the same
+    // add-on first. None found: the list, with a note.
+    val lighter = request.lighter
+    var noLighter by remember(request.videoId, request.attempt) { mutableStateOf(false) }
+    fun isLighter(s: StreamItem): Boolean {
+        val l = lighter ?: return true
+        if (!canPlay(s)) return false
+        return when {
+            l.bytes > 0 && s.sizeBytes > 0 -> s.sizeBytes < l.bytes * 0.7
+            else -> s.qualityRank < l.quality
+        }
+    }
+    fun lighterPick(): StreamItem? = all.firstOrNull { isLighter(it) && it.addonName == lighter?.addon } ?: all.firstOrNull { isLighter(it) }
 
     // Autoplay: wait briefly for the add-ons to answer, then take the first playable source.
     LaunchedEffect(autoPlay, finished, batches.size) {
         if (!autoPlay) return@LaunchedEffect
+        if (lighter != null) {
+            if (picked) return@LaunchedEffect
+            val firstDone = sorted.firstOrNull()?.addonName == order.firstOrNull { name -> addons.any { it.manifest.name == name && it.addon.enabled } }
+            val same = all.firstOrNull { isLighter(it) && it.addonName == lighter.addon }
+            when {
+                same != null -> pick(same)
+                finished -> lighterPick()?.let { pick(it) } ?: run {
+                    noLighter = true
+                    autoPlay = false
+                }
+                firstDone && lighter.addon.isBlank() -> lighterPick()?.let { pick(it) }
+            }
+            return@LaunchedEffect
+        }
         // Same source as last time first (when resuming, or the next episode of the same release),
         // then the same "binge group" (a series' release), then the same add-on at the same quality.
         val last = if (mvm.settings.sameSource || request.useLast) mvm.lastSource(request.meta.id) else null
@@ -144,7 +171,8 @@ fun SourcesOverlay(
     LaunchedEffect(autoPlay) {
         if (autoPlay) {
             delay(12_000)
-            all.firstOrNull { canPlay(it) }?.let { pick(it) }
+            if (lighter != null) lighterPick()?.let { pick(it) } ?: run { noLighter = true }
+            else all.firstOrNull { canPlay(it) }?.let { pick(it) }
             autoPlay = false
         }
     }
@@ -214,7 +242,7 @@ fun SourcesOverlay(
                     Spacer(Modifier.height(4.dp))
                     Text(if (it.addonName.isBlank()) it.error.orEmpty() else "${it.addonName}: ${it.error}", color = ZappColors.Faint, fontSize = TextSize.Small, maxLines = 2)
                 }
-                request.notice?.let {
+                (request.notice ?: if (noLighter) "No lighter version found. Choose one below." else null)?.let {
                     Spacer(Modifier.height(12.dp))
                     Text(it, color = Color(0xFFFFC94A), fontSize = TextSize.Small)
                 }
