@@ -38,8 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.focus.FocusRequester
@@ -74,8 +72,8 @@ import java.util.Locale
 private const val SLOT = 30 * 60_000L
 private const val WINDOW = 4 * SLOT // two hours across the screen
 private const val NEAR_EDGE = 10 * 60_000L
-private val GuideRowHeight = 42.dp
-private val ChannelColumn = 190.dp
+private val GuideRowHeight = 40.dp
+private val ChannelColumn = 200.dp
 private val GridGap = 8.dp
 
 private fun floorSlot(t: Long) = t - Math.floorMod(t, SLOT)
@@ -170,6 +168,7 @@ fun GuideScreen(
     // The programme you're on, softly behind the page (only the top, above the grid).
     // A Box, so the backdrop sits behind the page instead of taking up room above it.
     Box(Modifier.fillMaxSize()) {
+    SoftBackdrop(selection?.programme?.icon, strength = 0.35f)
 
     BoxWithConstraints(
         Modifier
@@ -200,8 +199,7 @@ fun GuideScreen(
                 else -> null
             }
             val playlistName = vm.playlists.collectAsState().value.firstOrNull { it.playlist.id == scope.playlistId }?.playlist?.name
-            // What you're on across the top (the picture on the right, playing the channel when
-            // previews are on), then the grid below.
+            // Like TiviMate: the picture top left, what you're on beside it, then the whole grid below.
             GuideHeader(
                 vm = vm,
                 playback = playback,
@@ -216,7 +214,7 @@ fun GuideScreen(
                 onLiveOnly = { if (it != liveOnly) vm.toggleGuideLiveOnly() },
                 onUpdate = { vm.refreshGuideFor(scope.playlistId) },
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             TimeRuler(windowStart, gridWidth, dpPerMs, now, timeFormat)
             Spacer(Modifier.height(6.dp))
 
@@ -269,15 +267,30 @@ fun GuideScreen(
                     }
                 }
 
-                // "Now": a thin line down the grid.
+                // "Now" line across the grid.
                 if (now in windowStart until windowStart + WINDOW) {
                     val x = ChannelColumn + GridGap + ((now - windowStart) * dpPerMs).dp
+                    // A soft glow in the theme's colours, with a sharp line through it.
+                    Box(
+                        Modifier
+                            .offset(x = x - 14.dp)
+                            .width(28.dp)
+                            .fillMaxHeight()
+                            .background(Brush.horizontalGradient(listOf(Color.Transparent, ZappColors.Brand1.copy(alpha = 0.22f), Color.Transparent))),
+                    )
                     Box(
                         Modifier
                             .offset(x = x - 1.dp)
                             .width(2.dp)
                             .fillMaxHeight()
-                            .background(ZappColors.Signal.copy(alpha = 0.85f)),
+                            .background(Brush.verticalGradient(listOf(ZappColors.Brand1, ZappColors.Brand2))),
+                    )
+                    Box(
+                        Modifier
+                            .offset(x = x - 4.dp)
+                            .size(8.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(ZappColors.Brand2),
                     )
                 }
             }
@@ -355,9 +368,9 @@ fun GuideScreen(
 }
 
 /**
- * The top of the guide: what you're on, large, on the left (title, when, tags, what it's about),
- * and its picture on the right fading into the page: the channel playing when previews are on,
- * else the programme's own picture, else the channel's logo. The guide's few controls sit below.
+ * The top of the guide: the picture (the channel you're on, playing if previews are on) and,
+ * beside it, the programme: title, when, how far in, what it's about. The list's name sits top
+ * right, with the guide's own few controls and key hints along the bottom.
  */
 @Composable
 private fun GuideHeader(
@@ -374,107 +387,93 @@ private fun GuideHeader(
     onLiveOnly: (Boolean) -> Unit,
     onUpdate: () -> Unit,
 ) {
+    val dayFormat = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
     val row = selection?.row
     val p = selection?.programme
-    Box(
+    Row(
         Modifier
             .fillMaxWidth()
-            .height(190.dp),
+            .height(168.dp),
     ) {
-        // The picture, right half, fading into the page on its left and bottom.
+        // The picture.
         Box(
             Modifier
-                .align(Alignment.TopEnd)
                 .fillMaxHeight()
-                .fillMaxWidth(0.52f)
-                // The picture itself fades out to the left and bottom, into whatever is behind the page.
-                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.4f to Color.Black.copy(alpha = 0.6f), 0.7f to Color.Black), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
-                    drawRect(Brush.verticalGradient(0.55f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
-                },
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
             val showingVideo = playback != null && row != null && playback.isOn(row.channel) && vm.settings.preview
             if (playback != null && vm.settings.preview) PreviewVideo(playback, Modifier.fillMaxSize())
             if (!showingVideo) {
-                androidx.compose.animation.Crossfade(targetState = p?.icon ?: row?.channel?.logo?.let { "logo:$it" }, animationSpec = androidx.compose.animation.core.tween(300), label = "guidePicture") { pic ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        when {
-                            pic == null -> LogoMark(40.dp)
-                            pic.startsWith("logo:") -> LogoTile(url = pic.removePrefix("logo:"), fallback = row?.channel?.name.orEmpty(), size = 72.dp)
-                            else -> AsyncImage(model = pic, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Brush.linearGradient(listOf(ZappColors.Brand1.copy(alpha = 0.25f), ZappColors.Panel, ZappColors.Brand2.copy(alpha = 0.15f)))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when {
+                        p?.icon != null -> AsyncImage(model = p.icon, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        row != null -> LogoTile(url = row.channel.logo, fallback = row.channel.name, size = 56.dp)
+                        else -> LogoMark(34.dp)
                     }
                 }
             } else if (playback?.buffering == true && playback.error == null) {
-                ZappLoader(22.dp)
+                ZappLoader(20.dp)
             }
         }
+        Spacer(Modifier.width(18.dp))
         // What you're on.
-        Column(
-            Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(0.56f)
-                .padding(start = 10.dp, top = 4.dp),
-        ) {
-            Text(
-                context + if (updated > 0) "  ·  Updated ${timeFormat.format(updated)}" else "",
-                color = ZappColors.Faint,
-                fontSize = TextSize.Label,
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                p?.title ?: row?.channel?.name ?: "TV guide",
-                fontSize = TextSize.Page,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(8.dp))
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    p?.title ?: row?.channel?.name ?: "TV guide",
+                    fontSize = TextSize.Title,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    context + if (updated > 0) "  ·  Updated ${timeFormat.format(updated)}" else "",
+                    color = ZappColors.Faint,
+                    fontSize = TextSize.Small,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
             if (p != null && row != null) {
-                val airing = p.start <= now && p.stop > now
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "${timeFormat.format(p.start)} to ${timeFormat.format(p.stop)}".uppercase(),
-                        fontSize = TextSize.Small,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.4.sp,
-                        maxLines = 1,
-                    )
-                    if (airing) {
-                        Spacer(Modifier.width(10.dp))
+                    if (p.start <= now && p.stop > now) {
                         LivePill()
                         Spacer(Modifier.width(8.dp))
-                        Text("${((p.stop - now) / 60_000).coerceAtLeast(1)} MIN LEFT", color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp, maxLines = 1)
                     }
-                    if (vm.canCatchUp(row.channel, p.start, p.stop)) {
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            if (p.stop <= now) "REPLAY AVAILABLE" else if (airing) "START OVER AVAILABLE" else "",
-                            color = ZappColors.Signal,
-                            fontSize = TextSize.Label,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.4.sp,
-                            maxLines = 1,
-                        )
-                    }
-                    if (vm.hasReminder(row.channel, p)) {
-                        Spacer(Modifier.width(12.dp))
-                        BellGlyph(ZappColors.Brand2, 12.dp)
+                    Text(
+                        "${row.channel.name}  ·  ${dayFormat.format(p.start)}, ${timeFormat.format(p.start)} – ${timeFormat.format(p.stop)}",
+                        color = ZappColors.Dim,
+                        fontSize = TextSize.Small,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (p.start <= now && p.stop > now) {
+                        Spacer(Modifier.width(10.dp))
+                        ProgressLine(progressOf(p.start, p.stop, now), Modifier.width(70.dp), thickness = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("${((p.stop - now) / 60_000).coerceAtLeast(1)} min left", color = ZappColors.Faint, fontSize = TextSize.Small, maxLines = 1)
                     }
                 }
                 p.description?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(it, color = ZappColors.Dim, fontSize = TextSize.Body, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(6.dp))
+                    Text(it, color = ZappColors.Dim, fontSize = TextSize.Small, lineHeight = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             } else {
                 Text(
                     if (row != null) "${row.channel.name}  ·  No guide information" else "Move onto a programme to see what it's about. OK on one that hasn't started sets a reminder.",
                     color = ZappColors.Dim,
-                    fontSize = TextSize.Body,
+                    fontSize = TextSize.Small,
                     maxLines = 2,
                 )
             }
@@ -494,13 +493,11 @@ private fun GuideHeader(
                     onClick = onUpdate,
                     style = ButtonStyle.Quiet,
                 )
+                Spacer(Modifier.weight(1f))
+                KeyHint("OK", okLabel)
+                Spacer(Modifier.width(4.dp))
+                KeyHint("‹", "Categories")
             }
-        }
-        // Key hints, bottom right over the picture's fade.
-        Row(Modifier.align(Alignment.BottomEnd).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            KeyHint("OK", okLabel)
-            Spacer(Modifier.width(10.dp))
-            KeyHint("‹", "Categories")
         }
     }
 }
@@ -510,32 +507,16 @@ private fun TimeRuler(windowStart: Long, gridWidth: Dp, dpPerMs: Float, now: Lon
     Row(
         Modifier
             .fillMaxWidth()
-            .height(26.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(22.dp),
     ) {
-        Box(Modifier.width(ChannelColumn + GridGap), contentAlignment = Alignment.CenterStart) {
-            // The day you're looking at, as a small chip.
-            val dayFormat = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
-            val today = java.time.LocalDate.now()
-            val day = java.time.Instant.ofEpochMilli(windowStart).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-            val label = when (day) {
-                today -> "Today"
-                today.plusDays(1) -> "Tomorrow"
-                today.minusDays(1) -> "Yesterday"
-                else -> day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, Locale.getDefault())
-            } + " " + dayFormat.format(windowStart)
-            Row(
-                Modifier
-                    .padding(start = 4.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(ZappColors.Glass)
-                    .padding(horizontal = 12.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(ZappColors.Signal))
-                Spacer(Modifier.width(7.dp))
-                Text(label, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            }
+        Box(Modifier.width(ChannelColumn + GridGap)) {
+            val dayFormat = remember { SimpleDateFormat("EEE, d MMM", Locale.getDefault()) }
+            Text(
+                text = if (windowStart / 86_400_000L == now / 86_400_000L) "${dayFormat.format(now)}, ${timeFormat.format(now)}" else dayFormat.format(windowStart),
+                color = ZappColors.Faint,
+                fontSize = TextSize.Small,
+                modifier = Modifier.padding(start = 10.dp),
+            )
         }
         Box(Modifier.width(gridWidth)) {
             for (k in 0 until 4) {
@@ -620,39 +601,24 @@ private fun GuideRow(
             ) {
                 Text(
                     channel.number.toString(),
-                    color = if (focused) ZappColors.OnFocusDim else ZappColors.Dim,
-                    fontSize = TextSize.Body,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.width(40.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint,
+                    fontSize = TextSize.Label,
+                    modifier = Modifier.width(30.dp),
                     maxLines = 1,
                 )
-                // The channel's logo, big, with its name only when there's no logo.
-                Box(Modifier.weight(1f).fillMaxHeight().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                    var logoFailed by remember(channel.logo) { mutableStateOf(channel.logo.isNullOrBlank()) }
-                    if (!logoFailed) {
-                        AsyncImage(
-                            model = channel.logo,
-                            contentDescription = channel.name,
-                            contentScale = ContentScale.Fit,
-                            onError = { logoFailed = true },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Text(
-                            channel.name,
-                            color = if (focused) ZappColors.OnFocus else ZappColors.Text,
-                            fontSize = TextSize.Small,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            lineHeight = 15.sp,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        )
-                    }
-                }
+                LogoTile(channel.logo, channel.name, 28.dp, onLight = focused)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    channel.name,
+                    color = if (focused) ZappColors.OnFocus else ZappColors.Text,
+                    fontSize = TextSize.Small,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 if (channel.catchupDays > 0) {
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(5.dp))
                     CatchupMark(channel.catchupDays, focused)
                 }
             }
@@ -712,7 +678,6 @@ private fun GuideRow(
                             }
                         }
                         ProgrammeCell(
-                            narrow = w < 90.dp,
                             programme = p,
                             now = now,
                             timeFormat = timeFormat,
@@ -791,7 +756,6 @@ private fun GuideRow(
 
 @Composable
 private fun ProgrammeCell(
-    narrow: Boolean,
     programme: Programme,
     now: Long,
     timeFormat: java.text.DateFormat,
@@ -811,60 +775,56 @@ private fun ProgrammeCell(
         modifier = modifier,
         focusRequester = requester,
         onFocusChange = { if (it) onFocus() },
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(9.dp),
         focusScale = 1f,
         // On now: a touch of the theme's colour; sport: a touch of green.
         restColor = when {
-            sport -> if (airing) Color(0x2634D399) else Color(0x1434D399)
-            airing -> Color(0x21FFFFFF)
-            else -> Color(0x14FFFFFF)
+            sport -> if (airing) Color(0x3334D399) else Color(0x1A34D399)
+            airing -> androidx.compose.ui.graphics.lerp(Color(0x24FFFFFF), ZappColors.Brand1.copy(alpha = 0.28f), 0.5f)
+            else -> Color(0x10FFFFFF)
         },
     ) { focused ->
-        Row(
+        Column(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (narrow) 8.dp else 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 10.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
-            // A play mark on what you can watch now: on air, or replayable.
-            if ((airing || replay) && !narrow) {
-                PlayMark(if (focused) ZappColors.OnFocus else ZappColors.Text, if (focused) ZappColors.Focus else Color(0xFF15161A), 15.dp)
-                Spacer(Modifier.width(9.dp))
-            }
-            if (reminder) {
-                BellGlyph(if (focused) ZappColors.OnFocus else ZappColors.Brand2, 11.dp)
-                Spacer(Modifier.width(6.dp))
-            }
             Text(
                 text = (if (clippedLeft) "‹ " else "") + programme.title,
                 color = when {
                     focused -> ZappColors.OnFocus
-                    past && !replay -> ZappColors.Faint
-                    airing -> ZappColors.Text
-                    else -> ZappColors.Dim
+                    past -> ZappColors.Faint
+                    else -> ZappColors.Text
                 },
-                fontSize = TextSize.Body,
-                fontWeight = FontWeight.Medium,
+                fontSize = TextSize.Small,
+                fontWeight = if (airing || focused) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (reminder) {
+                    BellGlyph(if (focused) ZappColors.OnFocus else ZappColors.Brand2, 10.dp)
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    text = timeFormat.format(programme.start) + if (replay) "  ·  ↺ Replay" else "",
+                    color = if (focused) ZappColors.OnFocusDim else if (replay) ZappColors.Signal else ZappColors.Faint,
+                    fontSize = TextSize.Label,
+                    maxLines = 1,
+                )
+            }
         }
-    }
-}
-
-/** A round play mark: a filled circle with the triangle cut out in [cut]. */
-@Composable
-private fun PlayMark(color: Color, cut: Color, size: Dp) {
-    androidx.compose.foundation.Canvas(Modifier.size(size)) {
-        val w = this.size.width
-        drawCircle(color)
-        val path = androidx.compose.ui.graphics.Path().apply {
-            moveTo(w * 0.40f, w * 0.29f)
-            lineTo(w * 0.72f, w * 0.5f)
-            lineTo(w * 0.40f, w * 0.71f)
-            close()
+        if (airing && !focused) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth(progressOf(programme.start, programme.stop, now))
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Brush.horizontalGradient(listOf(ZappColors.Brand1, ZappColors.Brand2))),
+            )
         }
-        drawPath(path, cut)
     }
 }
 

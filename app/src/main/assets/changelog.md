@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.92.1
+
+**Changed**
+- The TV guide is back to how it was before 0.92.0 (the picture top left, channel names, times in
+  each programme).
+- Top 10 rows' numbers have a new look: heavy and wide, nearly as tall as the poster, filled with
+  the page colour and outlined, standing on the poster's bottom edge with the poster overlapping
+  them, as the big streaming services show their Top 10s.
+
 ## 0.92.0
 
 **Changed**
