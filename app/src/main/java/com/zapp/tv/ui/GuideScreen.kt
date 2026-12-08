@@ -38,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.focus.FocusRequester
@@ -384,7 +386,14 @@ private fun GuideHeader(
             Modifier
                 .align(Alignment.TopEnd)
                 .fillMaxHeight()
-                .fillMaxWidth(0.52f),
+                .fillMaxWidth(0.52f)
+                // The picture itself fades out to the left and bottom, into whatever is behind the page.
+                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.4f to Color.Black.copy(alpha = 0.6f), 0.7f to Color.Black), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    drawRect(Brush.verticalGradient(0.55f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                },
             contentAlignment = Alignment.Center,
         ) {
             val showingVideo = playback != null && row != null && playback.isOn(row.channel) && vm.settings.preview
@@ -402,9 +411,6 @@ private fun GuideHeader(
             } else if (playback?.buffering == true && playback.error == null) {
                 ZappLoader(22.dp)
             }
-            // The fades: picture into the page.
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to ZappColors.Bg, 0.35f to ZappColors.Bg.copy(alpha = 0.55f), 0.7f to Color.Transparent)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to ZappColors.Bg)))
         }
         // What you're on.
         Column(
@@ -706,6 +712,7 @@ private fun GuideRow(
                             }
                         }
                         ProgrammeCell(
+                            narrow = w < 90.dp,
                             programme = p,
                             now = now,
                             timeFormat = timeFormat,
@@ -784,6 +791,7 @@ private fun GuideRow(
 
 @Composable
 private fun ProgrammeCell(
+    narrow: Boolean,
     programme: Programme,
     now: Long,
     timeFormat: java.text.DateFormat,
@@ -815,11 +823,11 @@ private fun ProgrammeCell(
         Row(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = if (narrow) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // A play mark on what you can watch now: on air, or replayable.
-            if (airing || replay) {
+            if ((airing || replay) && !narrow) {
                 PlayMark(if (focused) ZappColors.OnFocus else ZappColors.Text, if (focused) ZappColors.Focus else Color(0xFF15161A), 15.dp)
                 Spacer(Modifier.width(9.dp))
             }
