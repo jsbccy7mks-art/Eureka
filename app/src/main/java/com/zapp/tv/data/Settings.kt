@@ -696,6 +696,11 @@ class Settings(context: Context) {
     var cardTitles: Boolean
         get() = cardTitlesState.value
         set(value) { cardTitlesState.value = value; prefs.edit().putBoolean("cardTitles", value).apply(); com.zapp.tv.ui.FocusStyle.cardTitles = value }
+    private val cardGapState = mutableIntStateOf(prefs.getInt("cardGap", 1))
+    /** Space between posters in rows: 0 tight, 1 normal, 2 roomy, 3 wide. */
+    var cardGap: Int
+        get() = cardGapState.intValue
+        set(value) { cardGapState.intValue = value; prefs.edit().putInt("cardGap", value).apply(); com.zapp.tv.ui.FocusStyle.cardGap = value }
     private val glossState = mutableStateOf(prefs.getBoolean("gloss", true))
     var gloss: Boolean
         get() = glossState.value
@@ -730,6 +735,7 @@ class Settings(context: Context) {
         com.zapp.tv.ui.FocusStyle.titleFont = prefs.getInt("titleFont", 0)
         com.zapp.tv.ui.FocusStyle.cardStyle = prefs.getInt("cardStyle", 0)
         com.zapp.tv.ui.FocusStyle.cardTitles = prefs.getBoolean("cardTitles", false)
+        com.zapp.tv.ui.FocusStyle.cardGap = prefs.getInt("cardGap", 1)
         com.zapp.tv.ui.FocusStyle.glowLevel = prefs.getInt("glowLevel", 1)
         com.zapp.tv.ui.FocusStyle.gloss = prefs.getBoolean("gloss", true)
     }

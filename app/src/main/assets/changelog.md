@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.94.1
+
+**Changed**
+- Top 10 numbers: about 70% of each number now shows beside its poster, so narrow ones like 1 and
+  4 aren't hidden behind it.
+
+**New**
+- Settings → Home → Poster spacing: Tight, Normal, Roomy or Wide, for every row.
+- Settings → Home → Size of every row: sets Small, Medium or Large for all your rows at once.
+  You can still change a single row afterwards.
+
 ## 0.94.0
 
 **Changed**

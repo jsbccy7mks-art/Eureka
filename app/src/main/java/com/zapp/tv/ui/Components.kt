@@ -390,6 +390,11 @@ object FocusStyle {
     var cardStyle by mutableStateOf(0)
     /** Names under posters in rows. */
     var cardTitles by mutableStateOf(false)
+    /** Space between posters in rows: 0 tight, 1 normal, 2 roomy, 3 wide (Settings, Home). */
+    var cardGap by mutableStateOf(1)
+    /** That space for a row of [size] cards (small cards get a little less). */
+    fun rowGap(size: Int): androidx.compose.ui.unit.Dp =
+        (listOf(7, 12, 18, 26)[cardGap.coerceIn(0, 3)] - if (size == 0) 2 else 0).dp
     /** The page's colour glow: 0 subtle, 1 normal, 2 vivid. */
     var glowLevel by mutableStateOf(1)
     /** A soft, still gloss over the top half of cards, like light on glass. */

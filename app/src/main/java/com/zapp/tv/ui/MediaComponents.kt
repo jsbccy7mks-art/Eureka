@@ -774,7 +774,7 @@ fun CatalogRow(
                     .fadeLeftOf(extra + RowInset)
                     .backToStart(rowStart, listState)
                     .restoreFocus(memory),
-                horizontalArrangement = Arrangement.spacedBy(if (size == 0) 10.dp else 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(FocusStyle.rowGap(size)),
                 contentPadding = PaddingValues(start = RowInset + extra, end = RowInset),
             ) {
                 if (items.isEmpty()) {
@@ -832,7 +832,7 @@ fun CatalogRow(
 }
 
 /** Room for the number beside each Top 10 poster, as a share of the poster's width. */
-private const val TOP_TEN_SPACE = 0.62f
+private const val TOP_TEN_SPACE = 0.8f
 
 /**
  * A Top 10 place, drawn the way the big streaming services do it: a bold number exactly as tall as
@@ -861,14 +861,14 @@ internal fun TopTenItem(rank: Int, width: Dp, card: @Composable () -> Unit) {
                 letterSpacing = if (rank >= 10) (-fontPx * 0.1f / density).sp else 0.sp,
             )
             val layout = measurer.measure(rank.toString(), style)
-            // The figures end well under the poster (about 45% of a poster's width in), like the
-            // streaming services' rows; wide numbers are squeezed to fit the room they have.
+            // About 70% of the number shows beside the poster and the rest tucks behind it, so a
+            // narrow 1 and a wide 4 are both easy to read; numbers too wide for the room are squeezed.
             val posterLeft = size.width - width.toPx()
-            val end = posterLeft + width.toPx() * 0.45f
             val inkWidth = layout.size.width + 2 * bold
-            // Two figures may also use the gap before the poster to their left.
-            val squeeze = ((end + if (rank >= 10) 10.dp.toPx() else 0f) / inkWidth).coerceAtMost(1f)
-            val x = (end - inkWidth * squeeze).coerceAtLeast(if (rank >= 10) -10.dp.toPx() else 0f) + bold
+            val room = posterLeft + if (rank >= 10) 10.dp.toPx() else 0f
+            val squeeze = (room / (inkWidth * 0.7f)).coerceAtMost(1f)
+            val shown = inkWidth * squeeze * 0.7f
+            val x = posterLeft - shown + bold
             val top = hPx - bold - line / 2 - layout.firstBaseline
             val at = androidx.compose.ui.geometry.Offset(x, top)
             val round = androidx.compose.ui.graphics.StrokeJoin.Round

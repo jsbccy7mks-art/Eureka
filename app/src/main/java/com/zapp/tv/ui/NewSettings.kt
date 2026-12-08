@@ -32,6 +32,8 @@ object NewSettings {
         Entry("group:AI for Picks", "Accounts"),
         // 0.90.0
         Entry("Top 10 rows", "HomeLayout"),
+        Entry("Poster spacing", "HomeLayout"),
+        Entry("Size of every row", "HomeLayout"),
     )
 
     private var settings: com.zapp.tv.data.Settings? = null

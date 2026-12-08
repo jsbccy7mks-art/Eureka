@@ -803,7 +803,7 @@ internal fun MetaRow(
                     .fadeLeftOf(extra + RowInset)
                     .backToStart(rowStart, listState)
                     .restoreFocus(memory),
-                horizontalArrangement = Arrangement.spacedBy(if (size == 0) 10.dp else 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(FocusStyle.rowGap(size)),
                 contentPadding = PaddingValues(start = RowInset + extra, end = RowInset),
             ) {
                 itemsIndexed(items, key = { _, m -> m.id }) { index, meta ->

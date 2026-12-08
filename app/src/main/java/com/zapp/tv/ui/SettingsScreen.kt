@@ -1869,6 +1869,29 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
         }
         // ---- On Home, in order
         val shown = rows.filter { it.on }
+        item(key = "allSizes") {
+            val sizes = listOf("Small", "Medium", "Large")
+            val posterRows = rows.filter { it.id != CONTINUE_ROW }
+            val same = posterRows.map { it.size }.distinct().singleOrNull()
+            SettingRow(
+                title = "Size of every row",
+                body = "Sets the poster size of all your rows at once (Continue watching keeps its own). You can still change one row on its own afterwards.",
+                value = SettingValue.Choice(same?.let { sizes[it.coerceIn(0, 2)] } ?: "Mixed"),
+                onClick = {
+                    val next = ((same ?: 0) + 1) % 3
+                    update(rows.map { if (it.id == CONTINUE_ROW) it else it.copy(size = next) })
+                },
+            )
+        }
+        item(key = "gap") {
+            val s = mvm.settings
+            SettingRow(
+                title = "Poster spacing",
+                body = "How much space there is between posters in every row.",
+                value = SettingValue.Choice(listOf("Tight", "Normal", "Roomy", "Wide")[s.cardGap.coerceIn(0, 3)]),
+                onClick = { s.cardGap = (s.cardGap + 1) % 4 },
+            )
+        }
         item(key = "top10") {
             val n = mvm.top10Version.let { mvm.top10.rows().size }
             SettingRow(
