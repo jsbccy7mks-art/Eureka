@@ -1081,17 +1081,53 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ smarter Home rows
 
     /** "Because you watched …": titles from your catalogues sharing a genre with what you watched last. */
-    suspend fun becauseYouWatched(seed: MetaPreview?): Pair<String, List<MetaPreview>>? {
-        val s = seed ?: return null
-        val genres = (repo.meta(s.type, s.id)?.preview?.genres ?: s.genres).map { it.lowercase() }.toSet()
-        if (genres.isEmpty()) return null
-        val found = LinkedHashMap<String, MetaPreview>()
-        for (ref in catalogs(s.type).take(6)) {
-            val page = runCatching { page(ref, 0) }.getOrNull() ?: continue
-            for (m in page) if (m.id != s.id && m.genres.any { it.lowercase() in genres }) found.putIfAbsent(m.id, m)
-            if (found.size >= 20) break
+    /**
+     * "Because you watched …": one of the last five things you really watched (a film you finished,
+     * or a series you've watched two or more episodes of), a different one each day. With TMDB,
+     * what people who watched it also watched, same kind (series give series), ranked by your
+     * taste, without anything you've seen, rated down or are part-way through; without TMDB,
+     * titles in your catalogues that share at least two of its genres.
+     */
+    suspend fun becauseYouWatched(@Suppress("UNUSED_PARAMETER") seed: MetaPreview? = null): Pair<String, List<MetaPreview>>? {
+        val progress = runCatching { zapp.mediaDao.allProgress(settings.profileId) }.getOrDefault(emptyList())
+        val seeds = progress.groupBy { it.metaId }.mapNotNull { (id, rows) ->
+            val first = rows.first()
+            val really = if (first.type == "movie") rows.any { it.watched || (it.duration > 0 && it.position >= it.duration * 0.8) }
+            else rows.count { it.watched && it.videoId != it.metaId } >= 2
+            if (!really) null else Triple(id, first, rows.maxOf { it.updatedAt })
+        }.sortedByDescending { it.third }.take(5)
+        if (seeds.isEmpty()) return null
+        val day = java.time.LocalDate.now().toEpochDay().toInt()
+        val skip = watchedTitles.value + ratings.all().filter { it.rating == com.zapp.tv.data.Rating.Dislike }.map { it.metaId } + progress.map { it.metaId }
+        // Today's title first; if it gives too little, the next one.
+        for (k in seeds.indices) {
+            val (id, row, _) = seeds[(day + k).mod(seeds.size)]
+            val type = row.type
+            val name = (showArt[id]?.name ?: row.name).takeIf { it.isNotBlank() && !it.startsWith("tt") } ?: runCatching { repo.meta(type, id)?.preview?.name }.getOrNull() ?: continue
+            val list = if (tmdb.enabled && id.startsWith("tt")) {
+                val recs = runCatching { tmdb.details(id, type)?.recommendations }.getOrNull().orEmpty().filter { it.type == type }
+                val m = runCatching { tasteModel() }.getOrNull()
+                val ranked = recs.mapIndexed { i, item ->
+                    val quick = com.zapp.tv.data.TitleFeatures(item.id.toString(), item.type, item.name, item.genreIds, year = item.year?.toIntOrNull() ?: 0, vote = item.rating ?: 0.0, votes = 300)
+                    item to ((m?.let { com.zapp.tv.data.Taste.score(it, quick) } ?: 0.0) + 1.5 * (1.0 - i / 20.0))
+                }.sortedByDescending { it.second }.map { it.first }
+                kotlinx.coroutines.coroutineScope {
+                    ranked.take(24).map { async { runCatching { tmdbToPreview(it) }.getOrNull() } }.awaitAll().filterNotNull()
+                }.filter { it.id !in skip && it.id != id && (!isKids || kidsOk(it)) }.distinctBy { it.id }.take(20)
+            } else {
+                val genres = (runCatching { repo.meta(type, id) }.getOrNull()?.preview?.genres.orEmpty()).map { it.lowercase() }.toSet()
+                if (genres.size < 2) continue
+                val found = LinkedHashMap<String, MetaPreview>()
+                for (ref in catalogs(type).take(8)) {
+                    val page = runCatching { page(ref, 0) }.getOrNull() ?: continue
+                    for (c in page) if (c.id != id && c.id !in skip && c.genres.count { it.lowercase() in genres } >= 2) found.putIfAbsent(c.id, c)
+                    if (found.size >= 20) break
+                }
+                found.values.take(20).toList()
+            }
+            if (list.size >= 3) return name to list
         }
-        return if (found.size < 3) null else s.name to found.values.take(20).toList()
+        return null
     }
 
     /** A card in the Up next row: the show, which episode, and its badge ("Up next", "New", "In 5 days"). */
@@ -1110,26 +1146,48 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             if (!shows.add(p.metaId)) continue
             out.add(UpNextItem(p.asPreview(), p.episodeLabel?.substringBefore(",").orEmpty(), "Up next", false))
         }
-        val fresh = ArrayList<Pair<UpNextItem, Long>>()
+        // Every series you've watched an episode of (most recent first), then your library's series.
+        val progress = runCatching { zapp.mediaDao.allProgress(settings.profileId) }.getOrDefault(emptyList())
+        val bySeries = progress.filter { it.type == "series" && it.videoId != it.metaId }.groupBy { it.metaId }
+        val lastSeen = bySeries.mapValues { (_, rows) -> rows.maxOf { it.updatedAt } }
+        val candidates = (lastSeen.entries.sortedByDescending { it.value }.map { it.key } + library.filter { it.type == "series" }.map { it.metaId })
+            .distinct().filter { it !in shows }.take(30)
+        val ready = ArrayList<Pair<UpNextItem, Long>>()
         val soon = ArrayList<Pair<UpNextItem, Long>>()
-        for (item in library.filter { it.type == "series" && it.metaId !in shows }.take(20)) {
-            val d = runCatching { repo.meta("series", item.metaId) }.getOrNull() ?: continue
-            val dated = d.videos.filter { (it.season ?: 0) > 0 }.mapNotNull { v -> releasedAt(v.released)?.let { v to it } }
-            val latest = dated.filter { it.second <= now }.maxByOrNull { it.second }
-            if (latest != null && now - latest.second <= 10 * 86_400_000L && repo.progress(latest.first.id) == null) {
-                fresh.add(UpNextItem(d.preview, "S${latest.first.season} E${latest.first.episode}", "New", false) to latest.second)
-                continue
-            }
-            val next = dated.filter { it.second > now }.minByOrNull { it.second } ?: continue
-            if (next.second - now > 14 * 86_400_000L) continue
-            soon.add(UpNextItem(d.preview, "S${next.first.season} E${next.first.episode}", airsIn(next.second, now), true) to next.second)
+        kotlinx.coroutines.coroutineScope {
+            candidates.map { id ->
+                async {
+                    val rows = bySeries[id].orEmpty()
+                    val watched = rows.filter { it.watched }.map { it.videoId }.toSet()
+                    if (watched.isEmpty()) return@async null
+                    // An episode part-watched since the last finished one is in Continue watching already.
+                    val lastFinished = rows.filter { it.watched }.maxOf { it.updatedAt }
+                    if (rows.any { !it.watched && !it.hidden && it.position > 0 && it.updatedAt > lastFinished }) return@async null
+                    val d = runCatching { repo.meta("series", id) }.getOrNull() ?: return@async null
+                    val eps = d.videos.filter { (it.season ?: 0) > 0 }.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
+                    // The episode after the furthest one you've finished, that you haven't watched.
+                    val last = eps.indexOfLast { it.id in watched }
+                    if (last < 0) return@async null
+                    val next = eps.drop(last + 1).firstOrNull { it.id !in watched } ?: return@async null
+                    val label = "S${next.season} E${next.episode}"
+                    val at = releasedAt(next.released)
+                    if (at == null || at <= now) {
+                        val badge = if (at != null && now - at <= 10 * 86_400_000L) "New" else "Up next"
+                        Triple(true, UpNextItem(d.preview, label, badge, false), lastSeen[id] ?: 0L)
+                    } else if (at - now <= 180 * 86_400_000L) {
+                        // Coming in the next few months.
+                        Triple(false, UpNextItem(d.preview, label, airsIn(at, now), true), at)
+                    } else {
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull().forEach { (isReady, item, key) -> if (isReady) ready.add(item to key) else soon.add(item to key) }
         }
-        out += fresh.sortedByDescending { it.second }.map { it.first }
+        out += ready.sortedByDescending { it.second }.map { it.first }
         out += soon.sortedBy { it.second }.map { it.first }
         return out
     }
 
-    /** "Today", "Tomorrow", "In 5 days" (by calendar day). */
     private fun airsIn(at: Long, now: Long): String {
         val cal = java.util.Calendar.getInstance()
         fun day(t: Long): Long {
@@ -1137,10 +1195,11 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             return cal.get(java.util.Calendar.YEAR) * 400L + cal.get(java.util.Calendar.DAY_OF_YEAR)
         }
         val days = (day(at) - day(now)).toInt().let { if (it < 0) it + 400 else it }
-        return when (days) {
-            0 -> "Today"
-            1 -> "Tomorrow"
-            else -> "In $days days"
+        return when {
+            days == 0 -> "Today"
+            days == 1 -> "Tomorrow"
+            days < 14 -> "In $days days"
+            else -> java.text.SimpleDateFormat("d MMM", java.util.Locale.UK).format(java.util.Date(at))
         }
     }
 
@@ -2570,10 +2629,14 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         // A first "top" or "trending" catalogue becomes a Top 10 until you choose otherwise.
         val firstTop = result.firstOrNull { it.id != CONTINUE_ROW && Regex("\\b(top|trending)\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.title) }?.id
         for (i in result.indices) if (result[i].top10 == null) result[i] = result[i].copy(top10 = result[i].id == firstTop || result[i].id.startsWith(com.zapp.tv.data.Top10.ROW_PREFIX))
-        // Continue watching is always the first row.
+        // Continue watching is always the first row, and Up next always just below it.
         val cont = result.first { it.id == CONTINUE_ROW }
         result.remove(cont)
         result.add(0, cont)
+        result.firstOrNull { it.id == NEW_EPISODES_ROW }?.let { up ->
+            result.remove(up)
+            result.add(1, up.copy(size = cont.size, landscape = true))
+        }
         return result
     }
 

@@ -152,7 +152,7 @@ fun HomeScreen(
     val libraryItems by mvm.library.collectAsState()
     val seed = continueItems.firstOrNull()?.asPreview() ?: libraryItems.firstOrNull()?.let { MetaPreview(it.metaId, it.type, it.name, it.poster, "poster", null, null, null, null, null, emptyList()) }
     // Smart rows that come back short (a bad moment online) are tried again a few times.
-    val because by retrying<Pair<String, List<MetaPreview>>?>(null, seed?.id, enough = { it != null }) { mvm.becauseYouWatched(seed) }
+    val because by retrying<Pair<String, List<MetaPreview>>?>(null, mvm.watchedTitles.collectAsState().value.size, java.time.LocalDate.now().toEpochDay(), enough = { it != null }) { mvm.becauseYouWatched() }
     // Rows from your ratings.
     // Picks: today's suggestions, each with its reason (shown over the picture as you move along).
     val forYouPicks by retrying(emptyList<MediaViewModel.Pick>(), mvm.tasteVersion, enough = { it.isNotEmpty() || !mvm.tmdb.enabled }) { mvm.forYouPicks() }
@@ -593,8 +593,8 @@ fun HomeScreen(
                 // Kids profiles' rows are fixed: just the title's own options.
                 row = row.takeIf { !kids },
                 progress = o.progress,
-                canMoveUp = row.id != CONTINUE_ROW && layout.indexOf(row) > 1,
-                canMoveDown = row.id != CONTINUE_ROW && layout.indexOf(row) < layout.size - 1,
+                canMoveUp = row.id != CONTINUE_ROW && row.id != NEW_EPISODES_ROW && layout.indexOf(row) > 2,
+                canMoveDown = row.id != CONTINUE_ROW && row.id != NEW_EPISODES_ROW && layout.indexOf(row) < layout.size - 1,
                 onChange = { change ->
                     mvm.updateRow(layout, row.id, change)
                     // Hiding the row you're on: focus goes to the row below it (or above), never off

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.95.0
+
+**Changed**
+- Up next now shows the next episode you haven't watched of every series you're watching (the one
+  after the furthest you've finished), not just the newest episode out. Episodes out in the last
+  10 days say New.
+- Up next also shows shows you watch with episodes coming in the next six months, with the date.
+- Up next sits just below Continue watching, always, with the same card size.
+- "Because you watched" is now based on something you really watched (a film you finished, or a
+  series you've watched two or more episodes of), a different one of your last five each day. It
+  shows what people who watched it also watched (series for a series, films for a film), in order
+  of your taste, leaving out what you've seen, are part-way through or rated down. Without a TMDB
+  key, it shows titles sharing at least two genres, not just one.
+
 ## 0.94.2
 
 **Fixed**
