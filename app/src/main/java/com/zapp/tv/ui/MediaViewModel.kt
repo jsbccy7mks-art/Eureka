@@ -938,7 +938,10 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private val subtitleJobs = HashMap<String, kotlinx.coroutines.Deferred<List<com.zapp.tv.addons.ExternalSubtitle>>>()
 
     fun prefetchSubtitles(type: String, videoId: String) {
-        if (subtitleJobs.containsKey(videoId)) return
+        // Asked again if the last try found nothing (an add-on that was slow or down then).
+        subtitleJobs[videoId]?.let { job ->
+            if (!job.isCompleted || runCatching { job.getCompleted() }.getOrNull().orEmpty().isNotEmpty()) return
+        }
         val langs = setOf("en", com.zapp.tv.addons.normalizeLang(settings.subtitleLanguage.ifBlank { "en" }))
         subtitleJobs[videoId] = viewModelScope.async {
             try {
@@ -950,7 +953,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The prefetched subtitles, waiting at most [waitMs] for them. */
-    suspend fun subtitlesFor(type: String, videoId: String, waitMs: Long = 1_500): List<com.zapp.tv.addons.ExternalSubtitle> {
+    suspend fun subtitlesFor(type: String, videoId: String, waitMs: Long = 3_000): List<com.zapp.tv.addons.ExternalSubtitle> {
         prefetchSubtitles(type, videoId)
         return kotlinx.coroutines.withTimeoutOrNull(waitMs) { subtitleJobs[videoId]?.await() }.orEmpty()
     }

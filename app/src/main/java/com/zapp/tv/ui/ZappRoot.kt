@@ -374,6 +374,14 @@ fun ZappRoot(vm: AppViewModel) {
             if (gen != startGen[0]) return@launch // backed out while it was getting ready
             playback.subtitlesOverride = req.subtitles
             playback.playMedia(info.copy(subtitles = subs), req.resumeMs, req.resumePercent)
+            // Add-on subtitles that weren't back in time (OpenSubtitles can be slow) are added as
+            // soon as they arrive, from the same place.
+            if (subs.isEmpty()) {
+                coroutineScope.launch {
+                    val late = runCatching { mvm.subtitlesFor(req.meta.type, req.videoId, 25_000) }.getOrDefault(emptyList())
+                    if (late.isNotEmpty() && gen == startGen[0] && playback.media?.videoId == info.videoId) playback.addSubtitles(late)
+                }
+            }
             playRequest = req.copy(preferBingeGroup = stream.bingeGroup, autoPlay = false)
             vodOpen = true
           } finally {

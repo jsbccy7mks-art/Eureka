@@ -624,23 +624,41 @@ class Playback(
         }
         applyPreferences(vod = true)
         dataSourceFactory.setDefaultRequestProperties(info.headers)
-        val item = MediaItem.Builder()
-            .setUri(info.url)
-            .setSubtitleConfigurations(
-                info.subtitles.map { s ->
-                    val lang = com.zapp.tv.addons.normalizeLang(s.lang)
-                    MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url))
-                        .setMimeType(if (s.url.substringBefore('?').endsWith(".vtt", true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
-                        .setLanguage(lang.ifBlank { null })
-                        .setLabel((languageName(lang) ?: s.lang) + " · " + s.addonName)
-                        .build()
-                },
-            )
-            .build()
-        player.setMediaItem(item, startMs.coerceAtLeast(0))
+        player.setMediaItem(mediaItemFor(info), startMs.coerceAtLeast(0))
         player.prepare()
         player.playWhenReady = true
     }
+
+    /** Adds add-on subtitles to the film that's playing (they arrived after it started), from where it is. */
+    fun addSubtitles(subs: List<com.zapp.tv.addons.ExternalSubtitle>) {
+        val m = media ?: return
+        if (subs.isEmpty() || m.subtitles.isNotEmpty()) return
+        val with = m.copy(subtitles = subs)
+        media = with
+        externalLabels = subs.associate { s ->
+            val lang = com.zapp.tv.addons.normalizeLang(s.lang)
+            ((languageName(lang) ?: s.lang) + " · " + s.addonName) to s.url
+        }
+        val at = player.currentPosition
+        val playing = player.playWhenReady
+        player.setMediaItem(mediaItemFor(with), at.coerceAtLeast(0))
+        player.prepare()
+        player.playWhenReady = playing
+    }
+
+    private fun mediaItemFor(info: MediaInfo): MediaItem = MediaItem.Builder()
+        .setUri(info.url)
+        .setSubtitleConfigurations(
+            info.subtitles.map { s ->
+                val lang = com.zapp.tv.addons.normalizeLang(s.lang)
+                MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url))
+                    .setMimeType(if (s.url.substringBefore('?').endsWith(".vtt", true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
+                    .setLanguage(lang.ifBlank { null })
+                    .setLabel((languageName(lang) ?: s.lang) + " · " + s.addonName)
+                    .build()
+            },
+        )
+        .build()
 
     fun retry() {
         media?.let { m ->

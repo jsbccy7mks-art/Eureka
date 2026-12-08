@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.94.2
+
+**Fixed**
+- Subtitles from add-ons like OpenSubtitles now show up. Axon only waited a moment and a half for
+  them when a film started, and OpenSubtitles often takes several seconds, so they were left out
+  and never added. Now Axon waits a little longer, gives slow add-ons up to 20 seconds, adds
+  subtitles that arrive after the film has started (it pauses for a second to take them in, from
+  the same place), and asks again next time if an add-on had nothing.
+
 ## 0.94.1
 
 **Changed**

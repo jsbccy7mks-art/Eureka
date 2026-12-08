@@ -267,7 +267,8 @@ class MediaRepository(private val db: AppDatabase, http: OkHttpClient, private v
         val sources = enabledAddons().filter { it.manifest.supports("subtitles", type, videoId) }
         sources.map { a ->
             async {
-                withTimeoutOrNull(8_000) {
+                // OpenSubtitles and the like can take a good few seconds to answer.
+                withTimeoutOrNull(20_000) {
                     try {
                         client.subtitles(a.base, a.manifest.name, type, videoId)
                     } catch (e: Exception) {
