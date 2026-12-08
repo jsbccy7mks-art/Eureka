@@ -8,6 +8,8 @@
   and never added. Now Axon waits a little longer, gives slow add-ons up to 20 seconds, adds
   subtitles that arrive after the film has started (it pauses for a second to take them in, from
   the same place), and asks again next time if an add-on had nothing.
+- In the player's Subtitles, Audio, Timing and look, and Details panels, pressing down at the
+  bottom of the list (or past any edge) no longer jumps to the player controls.
 
 ## 0.94.1
 
