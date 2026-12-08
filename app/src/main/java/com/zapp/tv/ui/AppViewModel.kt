@@ -49,7 +49,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class PlaylistItem(val playlist: Playlist, val channelCount: Int)
+data class PlaylistItem(val playlist: Playlist, val channelCount: Int, val catchupCount: Int = 0)
 
 /** A line in the category list. [ref] is the category's own id (for hiding and moving it). */
 data class CategoryItem(val id: Long?, val name: String, val count: Int, val ref: String? = null, val hidden: Boolean = false)
@@ -80,9 +80,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     // ------------------------------------------------------------ playlists
 
     val playlists: StateFlow<List<PlaylistItem>> =
-        combine(repo.playlists, repo.channelCounts) { list, counts ->
+        combine(repo.playlists, repo.channelCounts, repo.catchupCounts) { list, counts, catchup ->
             val byId = counts.associate { it.playlistId to it.total }
-            list.map { PlaylistItem(it, byId[it.id] ?: 0) }
+            val catchupById = catchup.associate { it.playlistId to it.total }
+            list.map { PlaylistItem(it, byId[it.id] ?: 0, catchupById[it.id] ?: 0) }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** False until the database has answered once, so the welcome screen doesn't flash. */

@@ -856,17 +856,18 @@ fun heightBadge(h: Int): String = when {
 @Composable
 fun CatchupMark(days: Int, onLight: Boolean) {
     if (days <= 0) return
+    // A filled tag in the catch-up colour, so channels with catch-up stand out in every list.
     Text(
         "↺ ${days}d",
         fontSize = TextSize.Tag,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.4.sp,
-        color = if (onLight) ZappColors.OnFocus else ZappColors.Brand2,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.3.sp,
+        color = if (onLight) ZappColors.OnFocus else Color(0xFF0B0C10),
         maxLines = 1,
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .border(1.dp, if (onLight) Color(0x55000000) else ZappColors.Brand2.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 4.dp, vertical = 1.dp),
+            .clip(RoundedCornerShape(5.dp))
+            .background(if (onLight) Color(0x22000000) else ZappColors.Signal)
+            .padding(horizontal = 5.dp, vertical = 1.dp),
     )
 }
 

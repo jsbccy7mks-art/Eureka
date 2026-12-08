@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.93.0
+
+**Changed**
+- Catch-up is much easier to spot:
+  - Channels with catch-up have a bright "↺ 7d" tag in the channel list, the guide and the
+    player's channel list (it was a faint outline before).
+  - In the guide, past programmes you can watch again are tinted and start with "↺", and the top
+    of the guide says "Catch-up: watch anything from the last 7 days" on those channels.
+  - Settings → Playlists shows, for each playlist, how many of its channels have catch-up (or
+    that the playlist doesn't mark any).
+
 ## 0.92.1
 
 **Changed**

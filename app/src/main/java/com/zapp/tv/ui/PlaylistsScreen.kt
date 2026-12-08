@@ -321,6 +321,14 @@ private fun PlaylistCard(
                         color = ZappColors.Faint,
                         fontSize = TextSize.Small,
                     )
+                    // Catch-up, as the playlist describes it: how many channels can replay past programmes.
+                    Text(
+                        if (item.catchupCount > 0) "↺  Catch-up on ${formatCount(item.catchupCount)} of ${formatCount(item.channelCount)} channels"
+                        else "No catch-up: this playlist doesn't mark any channel as having it",
+                        color = if (item.catchupCount > 0) ZappColors.Signal else ZappColors.Faint,
+                        fontSize = TextSize.Small,
+                        fontWeight = if (item.catchupCount > 0) FontWeight.SemiBold else FontWeight.Normal,
+                    )
                 }
             }
             Spacer(Modifier.height(12.dp))

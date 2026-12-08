@@ -66,6 +66,7 @@ class PlaylistRepository(
 
     val playlists: Flow<List<Playlist>> = db.playlistDao().observeAll()
     val channelCounts: Flow<List<PlaylistCount>> = db.channelDao().observeCounts()
+    val catchupCounts: Flow<List<PlaylistCount>> = db.channelDao().observeCatchupCounts()
 
     suspend fun playlistsOnce(): List<Playlist> = db.playlistDao().getAll()
 

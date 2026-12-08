@@ -264,6 +264,10 @@ interface ChannelDao {
     @Query("SELECT playlistId, COUNT(*) AS total FROM channels GROUP BY playlistId")
     fun observeCounts(): Flow<List<PlaylistCount>>
 
+    /** Channels the playlist says have catch-up, per playlist (and the most days any has). */
+    @Query("SELECT playlistId, COUNT(*) AS total FROM channels WHERE catchupDays > 0 GROUP BY playlistId")
+    fun observeCatchupCounts(): Flow<List<PlaylistCount>>
+
     @Query(
         "SELECT c.categoryId, COUNT(*) AS total FROM channels c " + CHANNEL_PREFS +
             "WHERE c.playlistId = :playlistId AND " + SHOWN + "GROUP BY c.categoryId",

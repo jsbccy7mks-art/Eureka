@@ -465,6 +465,17 @@ private fun GuideHeader(
                         Text("${((p.stop - now) / 60_000).coerceAtLeast(1)} min left", color = ZappColors.Faint, fontSize = TextSize.Small, maxLines = 1)
                     }
                 }
+                if (row.channel.catchupDays > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "↺  Catch-up: watch anything from the last ${row.channel.catchupDays} days. Move left to a past programme and press OK.",
+                        color = ZappColors.Signal,
+                        fontSize = TextSize.Small,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 p.description?.let {
                     Spacer(Modifier.height(6.dp))
                     Text(it, color = ZappColors.Dim, fontSize = TextSize.Small, lineHeight = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -779,6 +790,8 @@ private fun ProgrammeCell(
         focusScale = 1f,
         // On now: a touch of the theme's colour; sport: a touch of green.
         restColor = when {
+            // Past, and watchable again on catch-up: tinted, so they stand out from the rest of the past.
+            replay -> ZappColors.Signal.copy(alpha = 0.16f)
             sport -> if (airing) Color(0x3334D399) else Color(0x1A34D399)
             airing -> androidx.compose.ui.graphics.lerp(Color(0x24FFFFFF), ZappColors.Brand1.copy(alpha = 0.28f), 0.5f)
             else -> Color(0x10FFFFFF)
@@ -791,10 +804,10 @@ private fun ProgrammeCell(
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
-                text = (if (clippedLeft) "‹ " else "") + programme.title,
+                text = (if (clippedLeft) "‹ " else "") + (if (replay) "↺ " else "") + programme.title,
                 color = when {
                     focused -> ZappColors.OnFocus
-                    past -> ZappColors.Faint
+                    past && !replay -> ZappColors.Faint
                     else -> ZappColors.Text
                 },
                 fontSize = TextSize.Small,
