@@ -866,8 +866,9 @@ internal fun TopTenItem(rank: Int, width: Dp, card: @Composable () -> Unit) {
             val posterLeft = size.width - width.toPx()
             val end = posterLeft + width.toPx() * 0.45f
             val inkWidth = layout.size.width + 2 * bold
-            val squeeze = (end / inkWidth).coerceAtMost(1f)
-            val x = end - inkWidth * squeeze + bold
+            // Two figures may also use the gap before the poster to their left.
+            val squeeze = ((end + if (rank >= 10) 10.dp.toPx() else 0f) / inkWidth).coerceAtMost(1f)
+            val x = (end - inkWidth * squeeze).coerceAtLeast(if (rank >= 10) -10.dp.toPx() else 0f) + bold
             val top = hPx - bold - line / 2 - layout.firstBaseline
             val at = androidx.compose.ui.geometry.Offset(x, top)
             val round = androidx.compose.ui.graphics.StrokeJoin.Round
@@ -875,7 +876,8 @@ internal fun TopTenItem(rank: Int, width: Dp, card: @Composable () -> Unit) {
                 // Outline (the thickened shape plus the line), then the thickened shape in the page colour over it.
                 drawText(layout, color = outline, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2 * bold + 2 * line, join = round))
                 drawText(layout, color = fill, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2 * bold, join = round))
-                drawText(layout, color = fill, topLeft = at)
+                // (Fill named outright: the text keeps the last style it was drawn with otherwise.)
+                drawText(layout, color = fill, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Fill)
             }
         }
         Box(Modifier.align(Alignment.BottomEnd)) { card() }
