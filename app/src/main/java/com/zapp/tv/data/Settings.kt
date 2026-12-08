@@ -172,6 +172,24 @@ class Settings(context: Context) {
         },
     )
     /** Start the first suitable source straight away instead of showing the list. */
+    private val trustedGroupsState = mutableStateOf(prefs.getBoolean("trustedGroups", true))
+    /** Prefer releases from trusted groups and put known low-quality ones last. */
+    var trustedGroups: Boolean
+        get() = trustedGroupsState.value
+        set(value) {
+            trustedGroupsState.value = value
+            prefs.edit().putBoolean("trustedGroups", value).apply()
+        }
+
+    private val formatAwareState = mutableStateOf(prefs.getBoolean("formatAware", true))
+    /** Put sources in formats this box can't play (from the format check) at the bottom. */
+    var formatAware: Boolean
+        get() = formatAwareState.value
+        set(value) {
+            formatAwareState.value = value
+            prefs.edit().putBoolean("formatAware", value).apply()
+        }
+
     private val autoRetryState = mutableStateOf(prefs.getBoolean("autoRetry", true))
     /** When a version doesn't start (or stops), try the next one by itself. */
     var autoRetry: Boolean

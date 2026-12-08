@@ -746,7 +746,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 .flatMap { b ->
                     val ctx = getApplication<android.app.Application>()
                     val kept = b.streams.filter { it.qualityRank <= cap && com.zapp.tv.data.PictureFilter.keep(ctx, settings.hdrMode, it) }
-                    if (settings.bestFirst) kept.sortedByDescending { (if (it.markedReady == true) 10_000 else 0) + it.qualityRank + sourceStats.bonus(it) + com.zapp.tv.data.PictureFilter.bonus(ctx, settings.hdrMode, it) } else kept
+                    if (settings.bestFirst) kept.sortedByDescending { com.zapp.tv.data.SourceRank.score(ctx, settings, sourceStats, it, it.markedReady == true, settings.hdrMode) } else kept
                 }
             // Only sources the debrid service already has (cached): they cost nothing to add and use no
             // download slot. If none are cached, nothing is prepared and Play works as usual.

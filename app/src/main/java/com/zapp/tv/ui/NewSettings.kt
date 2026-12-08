@@ -25,6 +25,10 @@ object NewSettings {
         Entry("group:Hidden channels", "Live"),
         // 0.63.0
         Entry("HDR", "Playback", "Starting"),
+        // 0.89.0
+        Entry("Prefer trusted release groups", "Playback", "Starting"),
+        Entry("Put formats this box can't play last", "Playback", "Starting"),
+        Entry("group:Format check", "Playback"),
     )
 
     private var settings: com.zapp.tv.data.Settings? = null

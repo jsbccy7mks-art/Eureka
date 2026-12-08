@@ -33,6 +33,16 @@ class ZappApp : Application(), coil3.SingletonImageLoader.Factory {
             (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(info)
             com.zapp.tv.ui.TrailerDevice.totalMemory = info.totalMem
         }
+        // Trusted release groups and what this box can play, for putting sources in order. The quick
+        // format check (the decoder list only, nothing opened) runs once by itself; the full one is
+        // in Settings, Playback.
+        Thread {
+            runCatching { com.zapp.tv.data.ReleaseGroups.load(this) }
+            runCatching {
+                com.zapp.tv.data.FormatCheck.load(this)
+                if (com.zapp.tv.data.FormatCheck.last.value == null) com.zapp.tv.data.FormatCheck.run(this, full = false)
+            }
+        }.apply { priority = Thread.MIN_PRIORITY }.start()
     }
 
     /** The app's shared web client (for small extra fetches, like subtitle files). */

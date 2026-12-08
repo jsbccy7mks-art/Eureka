@@ -528,6 +528,18 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 onClick = { s.bestFirst = !s.bestFirst },
             )
             SettingRow(
+                title = "Prefer trusted release groups",
+                body = "Within the same quality, releases from groups known for good encodes come first, and known low-quality groups go last. Group lists from TRaSH Guides.",
+                value = SettingValue.Toggle(s.trustedGroups),
+                onClick = { s.trustedGroups = !s.trustedGroups },
+            )
+            SettingRow(
+                title = "Put formats this box can't play last",
+                body = "Uses the format check below: sources this box has no decoder for go to the bottom, so auto-play never starts with them.",
+                value = SettingValue.Toggle(s.formatAware),
+                onClick = { s.formatAware = !s.formatAware },
+            )
+            SettingRow(
                 title = "Quality limit",
                 body = "Skips sources above this quality, for slower connections or TVs that struggle with 4K.",
                 value = SettingValue.Choice(listOf("None", "1080p", "720p")[s.maxQuality.coerceIn(0, 2)]),
@@ -623,6 +635,7 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 onClick = { s.largeBuffer = !s.largeBuffer },
             )
         }
+        FormatCheckSettings(vm)
         SubtitleSettings(vm)
         Text(
             "In the player: OK for controls, Left for channels, Right for what's on, Up and Down to change channel.",
@@ -2460,6 +2473,104 @@ private fun PhoneSetupPane(vm: AppViewModel, tab: String?) {
                         Text(b, color = ZappColors.Dim, fontSize = TextSize.Small)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Settings, Playback: the format check, what it suggests, and what this box plays. */
+@Composable
+private fun FormatCheckSettings(vm: AppViewModel) {
+    val s = vm.settings
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val result = com.zapp.tv.data.FormatCheck.last.value
+    var checking by remember { mutableStateOf(false) }
+    val check = {
+        if (!checking) {
+            checking = true
+            scope.launch {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    runCatching { com.zapp.tv.data.FormatCheck.run(context.applicationContext, full = true) }
+                }
+                checking = false
+            }
+        }
+    }
+    SettingsGroup("Format check", "") {
+        SettingRow(
+            title = "Check this box",
+            body = "Tests which picture and sound formats this box and your TV really play, by opening the box's own decoders with each one. Takes a few seconds." +
+                (result?.let { " Last checked " + java.text.SimpleDateFormat("d MMM", java.util.Locale.UK).format(java.util.Date(it.at)) + if (it.full) "." else " (quick check)." } ?: ""),
+            value = if (checking) SettingValue.Choice("Checking…") else if (result?.full == true) SettingValue.Choice("Check again") else SettingValue.Action,
+            onClick = check,
+        )
+        if (result != null) {
+            val tips = com.zapp.tv.data.FormatCheck.suggestions(result, s)
+            if (tips.isEmpty()) {
+                SettingRow(
+                    title = "Your settings suit this box",
+                    body = "Quality limit, HDR and frame rate matching are already right for what this box and screen can do.",
+                    value = SettingValue.Choice("✓"),
+                    onClick = {},
+                )
+            } else {
+                tips.forEach { t ->
+                    SettingRow(
+                        title = "Suggested: ${t.title}",
+                        body = "${t.why} Now ${t.now}. Press OK to change it.",
+                        value = SettingValue.Choice(t.to),
+                        onClick = { t.apply(s) },
+                    )
+                }
+                if (tips.size > 1) {
+                    SettingRow(
+                        title = "Use all suggestions",
+                        body = tips.joinToString("; ") { "${it.title}: ${it.to}" } + ".",
+                        value = SettingValue.Action,
+                        onClick = { tips.forEach { it.apply(s) } },
+                    )
+                }
+            }
+        }
+    }
+    if (result != null) {
+        val fc = com.zapp.tv.data.FormatCheck
+        val playing = fc.probes.count { result.plays(it.id) }
+        SettingsGroup("What this box plays", "$playing of ${fc.probes.size} video formats", collapsible = true) {
+            val screen = buildList {
+                if (result.screenHeight > 0) add(if (result.screen4k) "4K" else "${result.screenHeight}p")
+                add(if (result.hdr.isEmpty()) "No HDR" else result.hdr.joinToString(" · "))
+                if (result.refreshRates.isNotEmpty()) add(result.refreshRates.map { fc.formatRate(it) }.distinct().joinToString("/") + " Hz")
+            }
+            SettingRow(
+                title = "Your screen",
+                body = "What the TV reports over HDMI: its biggest picture, HDR types and refresh rates.",
+                value = SettingValue.Choice(screen.joinToString(", ")),
+                onClick = {},
+            )
+            fc.probes.forEach { p ->
+                val level = result.level(p.id)
+                SettingRow(
+                    title = p.label,
+                    body = when (level) {
+                        com.zapp.tv.data.FormatCheck.Level.Yes -> "This box's hardware decoder plays it" + (result.hardware[p.id]?.let { " ($it)." } ?: ".")
+                        com.zapp.tv.data.FormatCheck.Level.Software -> "Only a software decoder: smaller files are fine, big ones may stutter."
+                        com.zapp.tv.data.FormatCheck.Level.Listed -> "The box lists a decoder for it, but it wouldn't open just now. Check again with nothing else playing."
+                        com.zapp.tv.data.FormatCheck.Level.No -> "No decoder on this box takes it. Sources in this format go last."
+                    },
+                    value = SettingValue.Choice(level.label),
+                    onClick = {},
+                )
+            }
+            fc.sounds.forEach { a ->
+                val pass = result.passthrough[a.id] == true
+                SettingRow(
+                    title = a.label,
+                    body = if (pass) "Sent to your TV or receiver as it is, for full surround." else "Your TV or receiver doesn't take it as it is, so Axon decodes it on the box instead.",
+                    value = SettingValue.Choice(if (pass) "Sent as is" else "Decoded by Axon"),
+                    onClick = {},
+                )
             }
         }
     }

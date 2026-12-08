@@ -111,8 +111,7 @@ fun SourcesOverlay(
     }
     // Ready first, then quality, nudged by how each add-on and release has done on this box.
     val stats = mvm.sourceStats
-    fun rank(s: StreamItem): Int = (if (isReady(s) == true) 10_000 else 0) + s.qualityRank + stats.bonus(s) +
-        (if (hdrMode >= 0) com.zapp.tv.data.PictureFilter.bonus(context, hdrMode, s) else 0)
+    fun rank(s: StreamItem): Int = com.zapp.tv.data.SourceRank.score(context, settings, stats, s, isReady(s) == true, hdrMode)
 
     // Worked out only when the sources or what's ready change (not on every move down the list).
     val sorted = remember(batches.size, order) { batches.sortedBy { b -> order.indexOf(b.addonName).let { if (it < 0) Int.MAX_VALUE else it } } }
@@ -269,7 +268,11 @@ fun SourcesOverlay(
                                     )
                                 }
                                 val didntPlay = (s.url ?: s.infoHash) in request.failed
-                                StreamRow(s, if (i == 0) firstFocus else null, if (s.playable) null else if (s.infoHash != null) debridName else null, isReady(s) == true, if (didntPlay) "Didn't play just now" else stats.note(s)) {
+                                StreamRow(
+                                    s, if (i == 0) firstFocus else null, if (s.playable) null else if (s.infoHash != null) debridName else null, isReady(s) == true,
+                                    if (didntPlay) "Didn't play just now" else (if (settings.formatAware) com.zapp.tv.data.FormatCheck.note(s) else null) ?: stats.note(s),
+                                    if (settings.trustedGroups) com.zapp.tv.data.ReleaseGroups.label(s) else null,
+                                ) {
                                     // Picking one by hand is allowed even if it failed a moment ago.
                                     if (canPlay(s) || (didntPlay && (s.playable || (viaDebrid && s.infoHash != null)))) pick(s)
                                 }
@@ -283,7 +286,7 @@ fun SourcesOverlay(
 }
 
 @Composable
-private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?, readyNow: Boolean, learned: String? = null, onClick: () -> Unit) {
+private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?, readyNow: Boolean, learned: String? = null, group: String? = null, onClick: () -> Unit) {
     val note = when {
         s.playable -> null
         s.infoHash != null && debrid != null -> if (readyNow) "Ready on $debrid" else "Through $debrid (may need downloading first)"
@@ -340,11 +343,12 @@ private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?
                     )
                 }
                 val tags = s.tags
-                if (tags.isNotEmpty() || note != null || readyNow || learned != null) {
+                if (tags.isNotEmpty() || note != null || readyNow || learned != null || group != null) {
                     Spacer(Modifier.height(5.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (readyNow) Tag("Ready")
                         learned?.let { Tag(it, highlight = it == "Reliable") }
+                        group?.let { Tag(it, highlight = it == "Top release") }
                         tags.forEach { Tag(it) }
                         note?.let { Text(it, color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint, fontSize = TextSize.Small) }
                     }
