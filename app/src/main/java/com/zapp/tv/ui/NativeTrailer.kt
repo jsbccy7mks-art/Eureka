@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -284,21 +285,37 @@ private fun letterbox(tv: TextureView): Float {
     }
 }
 
-/** The YouTube trailer, from Zapp's player when it can be found, else from the YouTube web player. */
+/**
+ * The trailer, from YouTube in Axon's player when it can be found; else IMDb's trailer for [imdbId]
+ * in Axon's player; else YouTube's web player.
+ */
 @Composable
-fun TrailerBackground(youtubeId: String, modifier: Modifier = Modifier, sound: Boolean = false, startMs: Long = 4_000L, underPlayer: Boolean = false, onPlaying: () -> Unit = {}) {
+fun TrailerBackground(youtubeId: String, modifier: Modifier = Modifier, sound: Boolean = false, startMs: Long = 4_000L, underPlayer: Boolean = false, imdbId: String? = null, onPlaying: () -> Unit = {}) {
     val yt = (LocalContext.current.applicationContext as ZappApp).youtube
     val cap = trailerHeightCap()
     var source by remember(youtubeId, cap) { mutableStateOf(yt.cached(youtubeId, cap)) }
     var web by remember(youtubeId) { mutableStateOf(false) }
+    var fromImdb by remember(youtubeId) { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    suspend fun backup() {
+        if (!fromImdb && imdbId != null) {
+            fromImdb = true
+            yt.imdbTrailer(imdbId)?.let {
+                source = it
+                return
+            }
+        }
+        web = true
+    }
     LaunchedEffect(youtubeId, cap) {
         if (source == null) source = yt.resolve(youtubeId, cap)
-        if (source == null) web = true
+        if (source == null) backup()
     }
     val s = source
     when {
         web -> WebTrailer(youtubeId, modifier, sound, underPlayer = underPlayer, onPlaying = onPlaying)
-        s != null -> NativeVideo(s, modifier, sound = sound, startMs = startMs, onFailed = { web = true }, onPlaying = onPlaying, underPlayer = underPlayer)
+        // IMDb's trailers start from the beginning (no YouTube intro card to skip).
+        s != null -> NativeVideo(s, modifier, sound = sound, startMs = if (fromImdb) 0L else startMs, onFailed = { scope.launch { backup() } }, onPlaying = onPlaying, underPlayer = underPlayer)
     }
 }
 
@@ -307,14 +324,26 @@ fun TrailerBackground(youtubeId: String, modifier: Modifier = Modifier, sound: B
  * forward ten seconds; a thin line shows where you are. Back closes it.
  */
 @Composable
-fun FullTrailer(youtubeId: String, onClose: () -> Unit) {
+fun FullTrailer(youtubeId: String, imdbId: String? = null, onClose: () -> Unit) {
     val yt = (LocalContext.current.applicationContext as ZappApp).youtube
     val cap = trailerHeightCap()
     var source by remember(youtubeId) { mutableStateOf(yt.cached(youtubeId, cap)) }
     var web by remember(youtubeId) { mutableStateOf(false) }
+    var fromImdb by remember(youtubeId) { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    suspend fun backup() {
+        if (!fromImdb && imdbId != null) {
+            fromImdb = true
+            yt.imdbTrailer(imdbId)?.let {
+                source = it
+                return
+            }
+        }
+        web = true
+    }
     LaunchedEffect(youtubeId) {
         if (source == null) source = yt.resolve(youtubeId, cap)
-        if (source == null) web = true
+        if (source == null) backup()
     }
     androidx.activity.compose.BackHandler(onBack = onClose)
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
@@ -361,7 +390,7 @@ fun FullTrailer(youtubeId: String, onClose: () -> Unit) {
             web -> WebTrailer(youtubeId, Modifier.fillMaxSize(), sound = true)
             s != null -> NativeVideo(
                 s, Modifier.fillMaxSize(), sound = true, volume = 1f, loop = false, startMs = 0L, paused = paused,
-                onFailed = { web = true }, onEnded = onClose, onPlayer = { player = it },
+                onFailed = { scope.launch { backup() } }, onEnded = onClose, onPlayer = { player = it },
             )
             else -> ZappLoader(40.dp, Modifier.align(Alignment.Center))
         }

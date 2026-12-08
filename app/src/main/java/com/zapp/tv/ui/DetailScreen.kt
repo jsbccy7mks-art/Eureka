@@ -291,6 +291,7 @@ fun DetailScreen(
                     "${request.id}|$keyTick",
                     Modifier.fillMaxSize(),
                     onDetail = true,
+                    imdbId = request.id,
                     enabled = playFocused && !trailerOpen,
                     onShowing = { trailerShowing = it },
                 )
@@ -807,7 +808,7 @@ fun DetailScreen(
 
         // Trailer with sound, full screen.
         if (trailerOpen && detail?.trailerYoutube != null) {
-            FullTrailer(detail.trailerYoutube) {
+            FullTrailer(detail.trailerYoutube, imdbId = request.id) {
                 trailerOpen = false
                 playFocus.tryRequest()
             }

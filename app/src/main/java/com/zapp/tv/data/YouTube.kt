@@ -115,7 +115,7 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
                     if (sd == null) { notes.add("${c.name}: no streams"); return@Callable null }
                     val expires = System.currentTimeMillis() + (sd.optString("expiresInSeconds").toLongOrNull() ?: 18_000L) * 1000L - 10 * 60_000L
                     // The iPhone answer's separate files need an extra token to download; its HLS stream doesn't.
-                    pick(sd, maxHeight, audioOnly, expires, hlsOnly = c.name == "IOS").also { if (it == null) notes.add("${c.name}: nothing playable") }
+                    pick(sd, maxHeight, audioOnly, expires, hlsOnly = c.name == "IOS", notes = notes, who = c.name).also { if (it == null) notes.add("${c.name}: nothing playable") }
                 })
             }
             for ((i, j) in jobs.withIndex()) {
@@ -132,16 +132,69 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
         }
     }
 
-    /** A quick check from Settings: a well-known video, then a theme tune. */
+    /** A quick check from Settings: a well-known video at 1080p and at 4K, IMDb, then a theme tune. */
     suspend fun test(): String {
         cache.clear()
         misses.clear()
+        imdbCache.clear()
         quietUntil = 0
         val v = resolve("dQw4w9WgXcQ", 1080)
         val vr = lastReport + (v?.let { " " + reach(it) } ?: "")
+        // A well-known 4K video, asked for at 4K: which way answered, the biggest size offered, what
+        // this box can play, and whether the download is allowed.
+        val k = resolve("LXb3EKWsInQ", 2160)
+        val kr = lastReport + (k?.let { " " + reach(it) } ?: "")
+        val i = imdbTrailer("tt0816692")
+        val ir = i?.let { "${if (it.hls) "HLS stream" else "${it.height}p video"} from IMDb. " + reach(it) } ?: "No answer from IMDb."
         val a = resolve("yB-c85V8Zsg", 0, audioOnly = true)
         val ar = lastReport + (a?.let { " " + reach(it) } ?: "")
-        return "Trailer: $vr\nTheme tune: $ar"
+        return "Trailer: $vr\n4K trailer: $kr\nIMDb backup: $ir\nTheme tune: $ar"
+    }
+
+    private val imdbCache = ConcurrentHashMap<String, YtSource>()
+    private val imdbMisses = ConcurrentHashMap<String, Long>()
+
+    /**
+     * The title's trailer from IMDb (the backup when YouTube won't play): the sharpest MP4 it has,
+     * else its HLS stream. Played in Axon's own player, like YouTube's.
+     */
+    suspend fun imdbTrailer(imdbId: String): YtSource? {
+        val id = imdbId.takeIf { Regex("tt\\d{5,10}").matches(it) } ?: return null
+        imdbCache[id]?.takeIf { it.expires > System.currentTimeMillis() + 60_000 }?.let { return it }
+        imdbMisses[id]?.let { if (System.currentTimeMillis() - it < 30 * 60_000L) return null }
+        return withContext(Dispatchers.IO) {
+            val query = "query T(\$id: ID!) { title(id: \$id) { primaryVideos(first: 1) { edges { node { id playbackURLs { url videoMimeType videoDefinition } } } } } }"
+            val body = JSONObject().put("query", query).put("variables", JSONObject().put("id", id))
+            val req = Request.Builder()
+                .url("https://api.graphql.imdb.com/")
+                .header("Content-Type", "application/json")
+                .header("x-imdb-client-name", "imdb-web-next")
+                .post(body.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            val found = runCatching {
+                client.newCall(req).execute().use { r ->
+                    if (!r.isSuccessful) return@use null
+                    val urls = JSONObject(r.body?.string().orEmpty())
+                        .optJSONObject("data")?.optJSONObject("title")?.optJSONObject("primaryVideos")
+                        ?.optJSONArray("edges").objects().firstOrNull()
+                        ?.optJSONObject("node")?.optJSONArray("playbackURLs").objects()
+                        .filter { it.optString("url").startsWith("http") }
+                    fun height(o: JSONObject) = Regex("(\\d{3,4})").find(o.optString("videoDefinition"))?.value?.toIntOrNull() ?: 0
+                    val mp4 = urls.filter { !it.optString("videoMimeType").contains("M3U8", true) && !it.optString("url").contains(".m3u8") }
+                        .maxByOrNull(::height)
+                    val hls = urls.firstOrNull { it.optString("videoMimeType").contains("M3U8", true) || it.optString("url").contains(".m3u8") }
+                    val expires = System.currentTimeMillis() + 20 * 60_000L
+                    when {
+                        mp4 != null && height(mp4) >= 720 -> YtSource(mp4.optString("url"), null, false, height(mp4), expires)
+                        hls != null -> YtSource(hls.optString("url"), null, true, 1080, expires)
+                        mp4 != null -> YtSource(mp4.optString("url"), null, false, height(mp4), expires)
+                        else -> null
+                    }
+                }
+            }.getOrNull()
+            if (found != null) imdbCache[id] = found else imdbMisses[id] = System.currentTimeMillis()
+            found
+        }
     }
 
     /** Whether the first bytes of each file actually come down (the player's first step). */
@@ -183,7 +236,7 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
         }
     }
 
-    private fun pick(sd: JSONObject, maxHeight: Int, audioOnly: Boolean, expires: Long, hlsOnly: Boolean = false): YtSource? {
+    private fun pick(sd: JSONObject, maxHeight: Int, audioOnly: Boolean, expires: Long, hlsOnly: Boolean = false, notes: MutableList<String>? = null, who: String = ""): YtSource? {
         if (hlsOnly) {
             val h = sd.optString("hlsManifestUrl").takeIf { it.startsWith("http") } ?: return null
             return YtSource(h, null, true, if (audioOnly) 0 else maxHeight, expires)
@@ -199,6 +252,8 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
             )
             .firstOrNull()?.optString("url")
         if (audioOnly) return audio?.let { YtSource(null, it, false, 0, expires) }
+
+        val offered = adaptive.filter { it.optString("mimeType").startsWith("video/") && !isHdr(it) }.maxOfOrNull { it.optInt("height") } ?: 0
 
         val video = adaptive
             .filter { it.optString("mimeType").startsWith("video/") }
@@ -217,8 +272,17 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
             )
             .firstOrNull()
         val hls = sd.optString("hlsManifestUrl").takeIf { it.startsWith("http") }
+        if (offered > 0) notes?.add("$who offered up to ${offered}p, this box can play ${video?.optInt("height")?.let { "${it}p" } ?: "none of it"}")
+        if (video != null && audio != null) {
+            // Checked before the player gets them: links YouTube won't let download are skipped at once,
+            // instead of the player finding out (slowly) and the backup starting late.
+            val v = fastest(video.optString("url"))
+            val a = fastest(audio)
+            if (v != null && a != null) return YtSource(v, a, false, video.optInt("height"), expires)
+            notes?.add("$who: YouTube refused the download")
+            return null
+        }
         return when {
-            video != null && audio != null -> YtSource(fastest(video.optString("url")), fastest(audio), false, video.optInt("height"), expires)
             hls != null -> YtSource(hls, null, true, maxHeight, expires)
             else -> sd.optJSONArray("formats").objects().filter { it.optString("url").startsWith("http") }
                 .maxByOrNull { it.optInt("height") }
@@ -271,7 +335,7 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
      * YouTube lists other servers holding the same file (the "mn" part of the link). Some are slow
      * or refuse; try them all at once for a moment and use the first that answers.
      */
-    private fun fastest(url: String): String {
+    private fun fastest(url: String): String? {
         if (!url.contains("googlevideo.com")) return url
         val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return url
         val host = uri.host ?: return url
@@ -286,19 +350,27 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
         val probe = client.newBuilder().connectTimeout(2, TimeUnit.SECONDS).readTimeout(2, TimeUnit.SECONDS).build()
         val found = java.util.concurrent.atomic.AtomicReference<String?>(null)
         val done = java.util.concurrent.CountDownLatch(1)
+        val refused = java.util.concurrent.atomic.AtomicInteger(0)
         val pool = java.util.concurrent.Executors.newFixedThreadPool(candidates.size)
         try {
             candidates.forEach { c ->
                 pool.submit {
-                    val ok = runCatching {
+                    // null: no answer in time (slow, not refused).
+                    val code = runCatching {
                         probe.newCall(Request.Builder().url(c).header("User-Agent", callers[0].userAgent).header("Range", "bytes=0-0").build())
-                            .execute().use { it.isSuccessful }
-                    }.getOrDefault(false)
-                    if (ok && found.compareAndSet(null, c)) done.countDown()
+                            .execute().use { it.code }
+                    }.getOrNull()
+                    if (code != null && code in 200..299) {
+                        if (found.compareAndSet(null, c)) done.countDown()
+                    } else if (code != null && code in 400..499) {
+                        // Every server saying no: YouTube won't let these links download.
+                        if (refused.incrementAndGet() == candidates.size) done.countDown()
+                    }
                 }
             }
             done.await(2_500, TimeUnit.MILLISECONDS)
-            return found.get() ?: url
+            found.get()?.let { return it }
+            return if (refused.get() == candidates.size) null else url
         } finally {
             pool.shutdownNow()
         }

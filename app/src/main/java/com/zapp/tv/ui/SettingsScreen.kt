@@ -817,7 +817,7 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
             val testScope = androidx.compose.runtime.rememberCoroutineScope()
             SettingRow(
                 title = "Test trailers",
-                body = trailerTest ?: "Checks that trailers and theme tunes can play, and says what went wrong if not.",
+                body = trailerTest ?: "Checks trailers at 1080p and 4K, the IMDb backup and theme tunes, and says what went wrong if not.",
                 value = if (trailerTest == "Testing…") SettingValue.Choice("Testing…") else SettingValue.Action,
                 onClick = {
                     trailerTest = "Testing…"

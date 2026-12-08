@@ -399,6 +399,8 @@ fun DelayedTrailer(
     onDetail: Boolean = false,
     enabled: Boolean = true,
     sound: Boolean = FocusStyle.trailerSound,
+    /** For IMDb's trailer, when YouTube's won't play. */
+    imdbId: String? = null,
     onShowing: (Boolean) -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -430,7 +432,7 @@ fun DelayedTrailer(
     var playing by remember(key) { mutableStateOf(false) }
     LaunchedEffect(show) { if (!show) playing = false }
     LaunchedEffect(show, playing) { onShowing(show && playing) }
-    if (show && youtubeId != null) TrailerBackground(youtubeId, modifier, sound = sound, onPlaying = { playing = true })
+    if (show && youtubeId != null) TrailerBackground(youtubeId, modifier, sound = sound, imdbId = imdbId, onPlaying = { playing = true })
 }
 
 /**

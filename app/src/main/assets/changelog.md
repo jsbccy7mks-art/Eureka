@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.98.1
+
+**Changed**
+- Trailers start sooner when YouTube won't play them. Axon now checks that YouTube will let a
+  trailer download before handing it to the player. If it won't, Axon moves on straight away
+  instead of the player failing first.
+- New backup for trailers: IMDb's trailer for the title, played in Axon's own player (usually
+  1080p). It's tried before YouTube's web player, which is now the last resort.
+- Settings, Tools, Test trailers now also tries a 4K trailer and the IMDb backup. For 4K it shows
+  which way YouTube answered, the biggest size offered, what this box can play, and whether the
+  download was allowed.
+
 ## 0.98.0
 
 **New**

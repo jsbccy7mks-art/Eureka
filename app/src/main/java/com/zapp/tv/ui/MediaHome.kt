@@ -278,7 +278,7 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
                     }
                 }
             }
-            DelayedTrailer(trailer, trailerKey, Modifier.fillMaxSize(), onShowing = onTrailer)
+            DelayedTrailer(trailer, trailerKey, Modifier.fillMaxSize(), imdbId = trailerKey?.toString(), onShowing = onTrailer)
         }
     }
 }
