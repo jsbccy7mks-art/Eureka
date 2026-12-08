@@ -278,6 +278,32 @@ fun ZappRoot(vm: AppViewModel) {
         }
     }
 
+    /**
+     * The version being started (or playing) didn't work: count it against that source and move on to
+     * the next best one by itself, from the same place, up to [MAX_TRIES] tries. After that, or with
+     * retries off, the sources list comes back with a note saying so.
+     */
+    fun versionFailed(req: PlayRequest, why: String, at: Long) {
+        currentStream?.let { mvm.sourceStats.failed(it) }
+        val failed = req.failed + listOfNotNull(currentSourceKey)
+        val tries = req.attempt + 1
+        startGen[0]++
+        startJob?.cancel()
+        starting = false
+        mvm.showStarting(null)
+        vodOpen = false
+        playback.stop()
+        currentStream = null
+        if (!mvm.settings.autoRetry || tries >= MAX_TRIES) {
+            playRequest = req.copy(resumeMs = at, autoPlay = false, failed = failed, attempt = tries,
+                notice = if (mvm.settings.autoRetry) "None of the $tries versions Axon tried would start. Choose one below." else "$why Choose another version.")
+            vm.showToast(why)
+            return
+        }
+        vm.showToast("$why Trying another version…")
+        playRequest = req.copy(resumeMs = at, autoPlay = true, failed = failed, attempt = tries, notice = null)
+    }
+
     fun startStream(req: PlayRequest, stream: com.zapp.tv.addons.StreamItem, resolvedUrl: String? = null, gen: Int = startGen[0]) {
         if (gen != startGen[0]) return // backed out of this start already
         if (resolvedUrl == null) {
@@ -293,8 +319,8 @@ fun ZappRoot(vm: AppViewModel) {
                 onReady = { url -> startStream(req, stream, url, gen) },
                 onError = { msg ->
                     if (gen == startGen[0]) {
-                        mvm.sourceStats.failed(stream)
-                        vm.showToast(msg)
+                        currentSourceKey = stream.url ?: stream.infoHash
+                        versionFailed(req, msg.trimEnd('.') + ".", req.resumeMs)
                     }
                 },
             )
@@ -874,7 +900,7 @@ fun ZappRoot(vm: AppViewModel) {
         }
 
         val pr = playRequest
-        if (pr != null && !vodOpen) {
+        if (pr != null && !vodOpen) androidx.compose.runtime.key(pr.attempt) {
             SourcesOverlay(
                 mvm = mvm,
                 request = pr,
@@ -886,8 +912,19 @@ fun ZappRoot(vm: AppViewModel) {
                     requestContentFocus()
                 },
             )
-        }
+        } }
 
+        // A version that never shows a picture: after a while, the next one.
+        if (vodOpen && pr != null && playback.media != null && !pr.videoId.startsWith("catchup:")) {
+            val stuckFor = currentStream
+            LaunchedEffect(stuckFor, vodOpen) {
+                if (stuckFor == null) return@LaunchedEffect
+                delay(STUCK_AFTER_MS)
+                if (vodOpen && currentStream === stuckFor && streamStartedAt == 0L && playback.media != null) {
+                    versionFailed(pr, "That version took too long to start.", pr.resumeMs)
+                }
+            }
+        }
         if (vodOpen && pr != null && playback.media != null) {
             VodPlayer(
                 vm = vm,
@@ -911,12 +948,8 @@ fun ZappRoot(vm: AppViewModel) {
                     playRequest = pr.copy(resumeMs = at, autoPlay = false)
                 },
                 onSourceFailed = {
-                    currentStream?.let { mvm.sourceStats.failed(it) }
-                    val at = playback.player.currentPosition
-                    vodOpen = false
-                    playback.stop()
-                    vm.showToast("That source stopped working. Trying another…")
-                    playRequest = pr.copy(resumeMs = at, autoPlay = true, failed = pr.failed + listOfNotNull(currentSourceKey))
+                    val at = playback.player.currentPosition.takeIf { streamStartedAt > 0 && it > 0 } ?: pr.resumeMs
+                    versionFailed(pr, if (streamStartedAt > 0) "That version stopped working." else "That version wouldn't play.", at)
                 },
                 onPlaySuggestion = { m ->
                     vodOpen = false
@@ -1274,3 +1307,6 @@ private fun Sidebar(
         }
     }
 }
+
+/** How long a version may take to show its first picture before the next one is tried. */
+const val STUCK_AFTER_MS = 45_000L

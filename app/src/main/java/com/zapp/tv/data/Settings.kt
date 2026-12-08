@@ -172,6 +172,15 @@ class Settings(context: Context) {
         },
     )
     /** Start the first suitable source straight away instead of showing the list. */
+    private val autoRetryState = mutableStateOf(prefs.getBoolean("autoRetry", true))
+    /** When a version doesn't start (or stops), try the next one by itself. */
+    var autoRetry: Boolean
+        get() = autoRetryState.value
+        set(value) {
+            autoRetryState.value = value
+            prefs.edit().putBoolean("autoRetry", value).apply()
+        }
+
     var autoPlayFirst: Boolean
         get() = autoPlayFirstState.value
         set(value) {

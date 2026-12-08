@@ -264,7 +264,7 @@ fun VodPlayer(
     LaunchedEffect(playback.error) {
         if (playback.error == null) return@LaunchedEffect
         // With autoplay on, a source that stops working is swapped for the next one by itself.
-        if (mvm.settings.autoPlayFirst && !info.videoId.startsWith("catchup:")) {
+        if (mvm.settings.autoRetry && !info.videoId.startsWith("catchup:")) {
             delay(1_200)
             save()
             onSourceFailed()
@@ -682,7 +682,7 @@ fun VodPlayer(
             enter = fadeIn(),
             exit = fadeOut(androidx.compose.animation.core.tween(450)),
         ) {
-            StartingScreen(request.meta.background ?: info.background ?: info.poster, info.title, info.episodeLabel)
+            StartingScreen(request.meta.background ?: info.background ?: info.poster, info.title, info.episodeLabel, attemptNote(request.copy(autoPlay = true)))
         }
 
         // A brief note in the corner when the TV was switched for this film.

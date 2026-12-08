@@ -126,6 +126,19 @@ class ScreensTest {
 
     @Test fun backupDialog() = settings("Backup", 0, ok = true, name = "settings-Backup-dialog")
 
+    @Test fun retrying() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        rule.mainClock.autoAdvance = false
+        val req = PlayRequest(com.zapp.tv.addons.MetaPreview("tt1", "movie", "The Long Harbour", null, "poster", null, null, null, null, null, emptyList()), null, emptyList(), 0, true, attempt = 2)
+        rule.setContent {
+            ZappTheme {
+                StartingScreen(null, req.meta.name, null, attemptNote(req))
+            }
+        }
+        rule.mainClock.advanceTimeBy(1500)
+        save("retrying")
+    }
+
     @Test fun whatsNew() {
         assumeTrue(System.getenv("SCREENS") == "1")
         val app = RuntimeEnvironment.getApplication() as ZappApp

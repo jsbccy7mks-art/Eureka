@@ -85,6 +85,10 @@ data class PlayRequest(
     val useLast: Boolean = false,
     /** Subtitles on or off for this time only (null: as in Settings). */
     val subtitles: Boolean? = null,
+    /** Which try this is, when versions that didn't play are being swapped for the next (0: the first). */
+    val attempt: Int = 0,
+    /** Shown on the sources list after automatic tries ran out. */
+    val notice: String? = null,
 ) {
     val videoId: String get() = video?.id ?: meta.id
     val episodeLabel: String? get() = video?.let { episodeLabel(it) }

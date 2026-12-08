@@ -161,7 +161,7 @@ fun SourcesOverlay(
                 background = request.meta.background ?: request.video?.thumbnail ?: request.meta.poster,
                 title = request.meta.name,
                 subtitle = request.episodeLabel,
-                status = resolving,
+                status = resolving ?: attemptNote(request),
             )
             if (resolving == null) {
                 val stop = remember { FocusRequester() }
@@ -215,6 +215,10 @@ fun SourcesOverlay(
                     Spacer(Modifier.height(4.dp))
                     Text(if (it.addonName.isBlank()) it.error.orEmpty() else "${it.addonName}: ${it.error}", color = ZappColors.Faint, fontSize = TextSize.Small, maxLines = 2)
                 }
+                request.notice?.let {
+                    Spacer(Modifier.height(12.dp))
+                    Text(it, color = Color(0xFFFFC94A), fontSize = TextSize.Small)
+                }
                 if (request.resumeMs > 0) {
                     Spacer(Modifier.height(12.dp))
                     Text("Resumes at ${formatClock(request.resumeMs)}", color = ZappColors.Signal, fontSize = TextSize.Small)
@@ -264,8 +268,10 @@ fun SourcesOverlay(
                                         modifier = Modifier.padding(start = 4.dp, top = if (i == 0) 0.dp else 10.dp, bottom = 6.dp),
                                     )
                                 }
-                                StreamRow(s, if (i == 0) firstFocus else null, if (s.playable) null else if (s.infoHash != null) debridName else null, isReady(s) == true, stats.note(s)) {
-                                    if (canPlay(s)) pick(s)
+                                val didntPlay = (s.url ?: s.infoHash) in request.failed
+                                StreamRow(s, if (i == 0) firstFocus else null, if (s.playable) null else if (s.infoHash != null) debridName else null, isReady(s) == true, if (didntPlay) "Didn't play just now" else stats.note(s)) {
+                                    // Picking one by hand is allowed even if it failed a moment ago.
+                                    if (canPlay(s) || (didntPlay && (s.playable || (viaDebrid && s.infoHash != null)))) pick(s)
                                 }
                             }
                         }
@@ -351,3 +357,10 @@ private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?
         }
     }
 }
+
+/** How many versions Axon tries by itself before handing the choice back. */
+const val MAX_TRIES = 5
+
+/** "Trying another version · Attempt 2 of 5" while retries are under way. */
+fun attemptNote(request: PlayRequest): String? =
+    if (request.attempt > 0 && request.autoPlay) "Trying another version · Attempt ${request.attempt + 1} of $MAX_TRIES" else null

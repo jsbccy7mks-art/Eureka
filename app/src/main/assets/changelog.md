@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.88.0
+
+**New**
+- Automatic retries. When a version won't start, gets stuck loading, can't be got ready by your
+  debrid service, or stops working part way, Axon moves on to the next best version by itself,
+  from the same place, and shows "Trying another version · Attempt 2 of 5" while it does. After
+  5 tries it stops and shows the list, with the ones that didn't play marked, so you can choose.
+- On by default: Settings → Playback → "Try another version if one fails".
+
 ## 0.87.0
 
 **New**

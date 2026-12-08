@@ -496,6 +496,12 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 onClick = { s.autoPlayFirst = !s.autoPlayFirst },
             )
             SettingRow(
+                title = "Try another version if one fails",
+                body = "When a version won't start, gets stuck loading or stops working, Axon moves on to the next best one by itself (up to ${MAX_TRIES} tries), carrying on from the same place.",
+                value = SettingValue.Toggle(s.autoRetry),
+                onClick = { s.autoRetry = !s.autoRetry },
+            )
+            SettingRow(
                 title = "Prepare in the background",
                 body = "While you're on a details page, fetches sources and gets a cached debrid link ready, so Play starts almost at once.",
                 value = SettingValue.Toggle(s.prepareLinks),
