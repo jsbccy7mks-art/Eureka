@@ -187,6 +187,33 @@ class ScreensTest {
         save("top10-3-countries")
     }
 
+    @Test fun topTenNumbers() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        rule.mainClock.autoAdvance = false
+        val names = listOf("The Long Harbour", "Salt Line", "Northern Lights", "Quiet Engines", "Paper Moons", "Low Tide", "Glass City", "The Orchard", "Signal Fires", "Hollow Bay")
+        rule.setContent {
+            ZappTheme {
+                Box(Modifier.fillMaxSize().background(ZappColors.Bg)) {
+                    AmbientBackground()
+                    androidx.compose.foundation.layout.Column(Modifier.padding(top = 60.dp)) {
+                        listOf(0..4, 5..9).forEach { range ->
+                            androidx.compose.foundation.layout.Row(Modifier.padding(start = 48.dp, bottom = 24.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                                range.forEach { i ->
+                                    val w = cardWidth(1, false)
+                                    TopTenItem(i + 1, w) {
+                                        PosterCard(com.zapp.tv.addons.MetaPreview("tt$i", "movie", names[i], null, "poster", null, null, null, null, null, emptyList()), onFocus = {}, onClick = {}, width = w, showTitle = false)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        settle(1200)
+        save("top10-numbers")
+    }
+
     @Test fun retrying() {
         assumeTrue(System.getenv("SCREENS") == "1")
         rule.mainClock.autoAdvance = false

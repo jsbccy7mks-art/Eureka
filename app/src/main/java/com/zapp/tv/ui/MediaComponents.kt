@@ -45,6 +45,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.zapp.tv.addons.CatalogRef
@@ -760,9 +762,9 @@ fun CatalogRow(
     Column {
         RowHeader(title, subtitle)
         val numbered = top10 && !landscape
-        val extra = (if (numbered) width * 1.62f else width) + 24.dp
+        val extra = (if (numbered) width * (1f + TOP_TEN_SPACE) else width) + 24.dp
         // With numbers beside posters, focus lands on the poster, so line the poster up (keeps "1" in view).
-        RowScrolling(RowInset + extra + if (numbered) width * 0.62f else 0.dp) {
+        RowScrolling(RowInset + extra + if (numbered) width * TOP_TEN_SPACE else 0.dp) {
             LazyRow(
                 state = listState,
                 modifier = Modifier
@@ -824,24 +826,44 @@ fun CatalogRow(
     }
 }
 
-/** A Top 10 place: a tall outlined number with the poster overlapping its right side. */
+/** Room for the number beside each Top 10 poster, as a share of the poster's width. */
+private const val TOP_TEN_SPACE = 0.72f
+
+/**
+ * A Top 10 place, drawn the way the big streaming services do it: a heavy, wide number nearly as
+ * tall as the poster, filled with the page colour and outlined in grey, standing on the poster's
+ * bottom edge, with the poster overlapping its right side. "10" is drawn narrower so it takes
+ * about the same room as one digit.
+ */
 @Composable
-private fun TopTenItem(rank: Int, width: Dp, card: @Composable () -> Unit) {
+internal fun TopTenItem(rank: Int, width: Dp, card: @Composable () -> Unit) {
     val h = width * 1.5f
-    Box(Modifier.width(width * 1.62f).height(h)) {
-        Text(
-            rank.toString(),
-            style = androidx.compose.ui.text.TextStyle(
-                fontFamily = TitleFont,
-                fontSize = (h.value * 0.78f).sp,
-                lineHeight = (h.value * 0.8f).sp,
-                drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f),
-                color = Color(0x80FFFFFF),
-                letterSpacing = (-4).sp,
-            ),
-            maxLines = 1,
-            modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 0.dp),
-        )
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val outline = ZappColors.Dim.copy(alpha = 0.75f)
+    val fill = ZappColors.Bg
+    Box(Modifier.width(width * (1f + TOP_TEN_SPACE)).height(h)) {
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            val hPx = size.height
+            // Inter's figures are 0.727 of the font size tall: the number stands 86% of the poster's height.
+            val fontPx = hPx * 0.86f / 0.727f
+            val style = androidx.compose.ui.text.TextStyle(
+                fontFamily = Inter,
+                fontWeight = FontWeight.Bold,
+                fontSize = (fontPx / density).sp,
+                letterSpacing = if (rank >= 10) (-fontPx * 0.09f / density).sp else 0.sp,
+            )
+            val layout = measurer.measure(rank.toString(), style)
+            // Wider than the room beside the poster plus a third of it: squeezed sideways to fit.
+            val room = size.width - width.toPx() * 0.66f
+            val squeeze = (room / layout.size.width).coerceAtMost(1f)
+            val stroke = (hPx * 0.014f).coerceAtLeast(2f)
+            val top = hPx - layout.firstBaseline
+            withTransform({ scale(squeeze, 1f, pivot = androidx.compose.ui.geometry.Offset(0f, hPx)) }) {
+                // Filled with the page colour first, then the outline over it.
+                drawText(layout, color = fill, topLeft = androidx.compose.ui.geometry.Offset(stroke, top))
+                drawText(layout, color = outline, topLeft = androidx.compose.ui.geometry.Offset(stroke, top), drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+        }
         Box(Modifier.align(Alignment.BottomEnd)) { card() }
     }
 }
