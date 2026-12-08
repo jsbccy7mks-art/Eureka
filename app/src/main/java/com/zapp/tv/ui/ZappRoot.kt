@@ -912,7 +912,7 @@ fun ZappRoot(vm: AppViewModel) {
                     requestContentFocus()
                 },
             )
-        } }
+        }
 
         // A version that never shows a picture: after a while, the next one.
         if (vodOpen && pr != null && playback.media != null && !pr.videoId.startsWith("catchup:")) {
