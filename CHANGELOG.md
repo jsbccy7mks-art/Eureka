@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.89.0
+
+**New**
+- Picks, a new place in the side menu: Axon's own film and series curator. It learns on this TV
+  from what each profile really does: what you finish, binge, stop early and rate. Nothing leaves
+  the TV for this, and it needs no account (just your TMDB key, for what titles are made of).
+  - Every pick says why it's there: "Because you love Denis Villeneuve's films", "With Emily
+    Blunt, from Sicario", "Because you binged Severance".
+  - Choose a mood (feel-good, edge of your seat, mind-bending, funny, scary, family night and
+    more), how long you've got (under 90 minutes, up to 2 hours, a series) and when from.
+  - Watching with someone? Pick their profiles too, and the picks have to suit everyone.
+  - Hold OK on a pick to love it, like it or say not for me, and your picks follow.
+  - The line at the top says what it has learned: "You love sci-fi and thrillers, especially
+    Denis Villeneuve."
+- Ask for anything, in your own words: "films like Inception, but without the dreaming". Uses
+  your own key with Claude, OpenAI, Gemini, Groq or any OpenAI-style service (add it on the phone
+  page, under Accounts, AI). You can see exactly what gets sent before it goes, and every answer is
+  checked on TMDB, so only real titles show.
+- Home's For you row now comes from Picks, with the reason over the picture as you move along,
+  and up to three new rows for your separate tastes ("More sci-fi thrillers for you", "More
+  romcoms for you") rather than one blend of everything.
+- Prefer trusted release groups: within the same quality, releases from groups known for good
+  encodes come first, and known low-quality groups go last. Sources show "Top release", "Trusted
+  release" or "Low quality release". Group lists from TRaSH Guides (MIT licence).
+- Format check (Settings → Playback): tests which picture and sound formats this box and your TV
+  really play (HEVC, HDR10+, Dolby Vision profiles, AV1, VP9, VC-1, XviD, Dolby and DTS surround),
+  by opening the box's own decoders with each one. It suggests settings (quality limit, HDR, frame
+  rate matching) to change in one press, and sources in a format the box can't play go to the
+  bottom, so auto-play and retries never start with them. A quick version runs by itself.
+
 ## 0.88.0
 
 **New**

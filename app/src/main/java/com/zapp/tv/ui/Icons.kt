@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 
 /** Line icons drawn in code, so they stay crisp at any size and match each other. */
-enum class Glyph { Home, Live, Guide, Movies, Series, Library, Search, Settings, Clock, Sports, Collections, Discover, Bell, Music }
+enum class Glyph { Home, Live, Guide, Movies, Series, Library, Search, Settings, Clock, Sports, Collections, Discover, Bell, Music, Picks }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -119,6 +119,19 @@ fun GlyphIcon(glyph: Glyph, color: Color, size: Dp, modifier: Modifier = Modifie
                 line(color, w, 0.41f, 0.74f, 0.41f, 0.22f, stroke)
                 line(color, w, 0.81f, 0.66f, 0.81f, 0.14f, stroke)
                 line(color, w, 0.41f, 0.22f, 0.81f, 0.14f, stroke)
+            }
+            Glyph.Picks -> {
+                // Picks: a four-pointed spark with a small one beside it.
+                fun spark(cx: Float, cy: Float, r: Float) = Path().apply {
+                    moveTo(w * cx, w * (cy - r))
+                    quadraticTo(w * (cx + r * 0.18f), w * (cy - r * 0.18f), w * (cx + r), w * cy)
+                    quadraticTo(w * (cx + r * 0.18f), w * (cy + r * 0.18f), w * cx, w * (cy + r))
+                    quadraticTo(w * (cx - r * 0.18f), w * (cy + r * 0.18f), w * (cx - r), w * cy)
+                    quadraticTo(w * (cx - r * 0.18f), w * (cy - r * 0.18f), w * cx, w * (cy - r))
+                    close()
+                }
+                drawPath(spark(0.44f, 0.56f, 0.34f), color, style = stroke)
+                drawPath(spark(0.78f, 0.22f, 0.13f), color)
             }
             Glyph.Bell -> {
                 // A bell: rounded dome, flared rim and the clapper below.

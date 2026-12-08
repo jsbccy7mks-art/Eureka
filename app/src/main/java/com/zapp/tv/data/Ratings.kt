@@ -19,14 +19,7 @@ class Ratings(private val settings: Settings) {
         if (pid == loadedFor) return
         loadedFor = pid
         byId.clear()
-        runCatching {
-            val o = JSONObject(settings.ratingsJson.ifBlank { "{}" })
-            o.keys().forEach { k ->
-                val r = o.getJSONObject(k)
-                val rating = Rating.entries.firstOrNull { it.value == r.optInt("r") } ?: return@forEach
-                byId[k] = RatedTitle(k, r.optString("t"), r.optString("n"), r.optString("p").takeIf { it.isNotBlank() }, rating, r.optLong("at"))
-            }
-        }
+        parse(settings.ratingsJson).forEach { byId[it.metaId] = it }
     }
 
     fun get(id: String): Rating? {
@@ -51,5 +44,17 @@ class Ratings(private val settings: Settings) {
     fun all(): List<RatedTitle> {
         load()
         return byId.values.sortedByDescending { it.at }
+    }
+
+    companion object {
+        /** Ratings saved as JSON (any profile's). */
+        fun parse(json: String): List<RatedTitle> = runCatching {
+            val o = JSONObject(json.ifBlank { "{}" })
+            o.keys().asSequence().mapNotNull { k ->
+                val r = o.getJSONObject(k)
+                val rating = Rating.entries.firstOrNull { it.value == r.optInt("r") } ?: return@mapNotNull null
+                RatedTitle(k, r.optString("t"), r.optString("n"), r.optString("p").takeIf { it.isNotBlank() }, rating, r.optLong("at"))
+            }.toList()
+        }.getOrDefault(emptyList())
     }
 }

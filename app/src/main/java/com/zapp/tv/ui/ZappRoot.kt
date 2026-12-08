@@ -72,6 +72,8 @@ enum class Dest(val label: String, val glyph: Glyph) {
     Search("Search", Glyph.Search),
     // Films and series to find, from TMDB (in place of Movies and Series).
     Discover("Discover", Glyph.Discover),
+    // Axon's own picks for you: moods, time, who's watching, each with a reason.
+    Picks("Picks", Glyph.Picks),
     Library("Library", Glyph.Library),
     Collections("Collections", Glyph.Collections),
     Music("Music", Glyph.Music),
@@ -634,6 +636,10 @@ fun ZappRoot(vm: AppViewModel) {
                             onRateAFew = { rateAFew = true },
                         )
                         Dest.Discover -> DiscoverScreen(mvm, pageTick, { openTitle(it) }) {
+                            settingsSection = "Accounts"
+                            open(Dest.Settings)
+                        }
+                        Dest.Picks -> PicksScreen(mvm, pageTick, onOpen = { openTitle(it) }, onRateAFew = { rateAFew = true }) {
                             settingsSection = "Accounts"
                             open(Dest.Settings)
                         }

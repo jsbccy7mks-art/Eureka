@@ -126,6 +126,41 @@ class ScreensTest {
 
     @Test fun backupDialog() = settings("Backup", 0, ok = true, name = "settings-Backup-dialog")
 
+    @Test fun picks() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        val mvm = MediaViewModel(app)
+        rule.mainClock.autoAdvance = false
+        val names = listOf(
+            "The Long Harbour" to "Because you love Denis Villeneuve's films", "Salt Line" to "From the director of Arrival",
+            "Northern Lights" to "Because you loved Arrival", "Quiet Engines" to "With Emily Blunt, from Sicario",
+            "Paper Moons" to "Like the sci-fi thrillers you enjoy", "Low Tide" to "Your kind of drama",
+            "Glass City" to "Because you binged Severance", "The Orchard" to "More time travel stories, like Dark",
+            "Signal Fires" to "Highly rated, and new to you", "Hollow Bay" to "Because you watched Dune",
+            "Iron Coast" to "From the maker of Severance", "Cold Harbour" to "Your kind of sci-fi",
+        )
+        val sample = names.mapIndexed { i, (n, why) ->
+            MediaViewModel.Pick(com.zapp.tv.addons.MetaPreview("tt$i", "movie", n, null, "poster", null, null, null, "2024", null, emptyList()), why, 10.0 - i)
+        }
+        val tick = androidx.compose.runtime.mutableIntStateOf(0)
+        rule.setContent {
+            ZappTheme {
+                Box(Modifier.fillMaxSize().background(ZappColors.Bg)) {
+                    AmbientBackground()
+                    PicksScreen(mvm, tick.intValue, {}, {}, sample = sample, sampleSummary = "You love sci-fi and thrillers, especially Denis Villeneuve. You rarely stick with horror.") {}
+                }
+            }
+        }
+        settle(1500)
+        tick.intValue = 1
+        settle(1200)
+        save("picks-1")
+        key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        settle(1200)
+        save("picks-2")
+    }
+
     @Test fun retrying() {
         assumeTrue(System.getenv("SCREENS") == "1")
         rule.mainClock.autoAdvance = false

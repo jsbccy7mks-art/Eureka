@@ -846,6 +846,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             .put("debrid", if (debrid.isNotEmpty()) st(true, "Connected: " + debrid.joinToString(", ")) else st(false, "Not connected"))
             .put("tmdb", if (zapp.tmdb.enabled) st(true, "Connected") else st(false, "Not connected"))
             .put("mdblist", if (zapp.mdblist.enabled) st(true, "Connected") else st(false, "Not connected"))
+            .put("ai", if (zapp.askAi.enabled) st(true, "Connected: " + zapp.askAi.provider.label) else st(false, "Not connected"))
             .put("seekr", when {
                 !zapp.seekr.hasKey -> st(false, "Not connected")
                 !settings.seekrOn -> st(false, "Key saved, switched off on the TV")
@@ -1005,6 +1006,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                     refreshSports(force = true)
                     showToast("TheSportsDB key saved")
                     return@withContext "Saved. Sports now uses your own TheSportsDB key."
+                }
+                "ai" -> {
+                    val key = body.optString("aiKey").trim()
+                    if (key.length < 12) fail("Paste your AI service's API key.")
+                    val p = com.zapp.tv.data.AskAi.Provider.entries.firstOrNull { it.name == body.optString("aiProvider") } ?: com.zapp.tv.data.AskAi.Provider.Claude
+                    zapp.askAi.connect(p, key, body.optString("aiModel"), body.optString("aiBase"))?.let { fail(it) }
+                    showToast("${p.label} connected for Picks")
+                    return@withContext "${p.label} is connected. On the TV, open Picks and choose Ask for anything."
                 }
                 "mdblist" -> {
                     val key = body.optString("mdblistKey").trim()

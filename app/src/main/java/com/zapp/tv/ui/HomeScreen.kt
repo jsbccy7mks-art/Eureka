@@ -154,7 +154,16 @@ fun HomeScreen(
     // Smart rows that come back short (a bad moment online) are tried again a few times.
     val because by retrying<Pair<String, List<MetaPreview>>?>(null, seed?.id, enough = { it != null }) { mvm.becauseYouWatched(seed) }
     // Rows from your ratings.
-    val forYou by retrying(emptyList<MetaPreview>(), mvm.tasteVersion, enough = { it.isNotEmpty() || mvm.ratings.all().isEmpty() }) { mvm.forYou() }
+    // Picks: today's suggestions, each with its reason (shown over the picture as you move along).
+    val forYouPicks by retrying(emptyList<MediaViewModel.Pick>(), mvm.tasteVersion, enough = { it.isNotEmpty() || !mvm.tmdb.enabled }) { mvm.forYouPicks() }
+    val forYou = forYouPicks.map { it.meta }
+    val hasTaste by produceState<Boolean?>(null, mvm.tasteVersion) { value = runCatching { !mvm.tasteModel().empty }.getOrNull() }
+    // Your separate tastes, each its own row.
+    val clusters by retrying(emptyList<com.zapp.tv.data.Taste.Cluster>(), mvm.tasteVersion, enough = { true }) { if (kids) emptyList() else mvm.tasteClusters() }
+    val tasteRows by retrying(emptyMap<String, List<MediaViewModel.Pick>>(), clusters, enough = { m -> m.values.all { it.size >= 3 } }) {
+        clusters.mapIndexed { i, c -> "$TASTE_ROW$i" to mvm.picks(MediaViewModel.PicksQuery(cluster = c.genres), 15) }.toMap()
+    }
+    val reasons = remember(forYouPicks, tasteRows) { (forYouPicks + tasteRows.values.flatten()).associate { it.meta.id to it.reason } }
     val loved by retrying<Pair<String, List<MetaPreview>>?>(null, mvm.tasteVersion, enough = { it != null || mvm.ratings.all().none { r -> r.rating == com.zapp.tv.data.Rating.Love } }) { mvm.becauseYouLoved() }
     val gems by retrying(emptyList<MetaPreview>(), mvm.tasteVersion, enough = { it.size >= 3 }) { mvm.hiddenGems() }
     // The time of year's row (Christmas from mid-November), a fresh set each day.
@@ -162,7 +171,8 @@ fun HomeScreen(
     val seasonPicks by retrying(emptyList<MetaPreview>(), mvm.tasteVersion, season?.key, enough = { it.size >= 3 || season == null }) { mvm.seasonalPicks() }
     // "For you" starts once there are a few ratings to go on; until then, the nudge to rate.
     val ratedCount = mvm.ratings.all().size
-    val noRatings = ratedCount < 5
+    // No taste yet (nothing rated or watched through): the nudge to rate a few instead.
+    val noRatings = hasTaste == false && ratedCount < 5
     val queued = continueAll.filter { (it.percent ?: 0.0) < 0 }
     val upNext by retrying(emptyList<MediaViewModel.UpNextItem>(), libraryItems.map { it.metaId }, queued.map { it.videoId }, enough = { true }) { mvm.upNext(libraryItems, queued) }
     val libraryPreviews = libraryItems.map { MetaPreview(it.metaId, it.type, it.name, it.poster, "poster", null, null, null, null, null, emptyList()) }
@@ -177,7 +187,7 @@ fun HomeScreen(
         r.on && when (r.id) {
             CONTINUE_ROW -> continueItems.isNotEmpty()
             BECAUSE_ROW -> because != null
-            FOR_YOU_ROW -> (forYou.isNotEmpty() && !noRatings) || (noRatings && mvm.tmdb.enabled)
+            FOR_YOU_ROW -> hasTaste != null && ((forYou.isNotEmpty() && !noRatings) || (noRatings && mvm.tmdb.enabled))
             LOVED_ROW -> loved != null && (!kids || loved?.second.orEmpty().count { mvm.kidsOk(it) } >= 3)
             GEMS_ROW -> gems.size >= 3
             SEASON_ROW -> season != null && seasonPicks.size >= 3
@@ -186,6 +196,7 @@ fun HomeScreen(
             COLLECTIONS_ROW -> mvm.collections.isNotEmpty()
             SPORTS_ROW -> !mvm.isKids && sportsSoon.isNotEmpty()
             else -> when {
+                r.id.startsWith(TASTE_ROW) -> (tasteRows[r.id]?.size ?: 0) >= 3 && clusters.size > r.id.removePrefix(TASTE_ROW).toInt()
                 r.id.startsWith("kids:") -> (kidsRows[r.id]?.items?.size ?: 0) >= 3
                 r.id.startsWith("collections:") -> mvm.collectionShelf(r.id.removePrefix("collections:")) != null
                 r.id.startsWith("list:") -> mvm.listRowItems[r.id].orEmpty().isNotEmpty()
@@ -422,6 +433,25 @@ fun HomeScreen(
                         onLongPress = { m -> options = RowOptions(row.id, meta = m) },
                     )
                 }
+            } else if (row.id.startsWith(TASTE_ROW)) {
+                val c = clusters.getOrNull(row.id.removePrefix(TASTE_ROW).toInt())
+                val title = row.name ?: "More ${c?.name.orEmpty()} for you"
+                MetaRow(
+                    title = title,
+                    items = tasteRows[row.id].orEmpty().map { it.meta },
+                    badges = emptyMap(),
+                    size = row.size,
+                    landscape = row.landscape,
+                    pendingId = pending?.takeIf { it.rowKey == row.id }?.itemKey,
+                    onPendingDone = { pending = null },
+                    onFocusItem = { meta ->
+                        focused = HeroItem(meta, reasons[meta.id] ?: title)
+                        lastFocus = HomeFocus(row.id, meta.id)
+                        moves++
+                    },
+                    onOpen = onOpenTitle,
+                    onLongPress = { m -> options = RowOptions(row.id, meta = m) },
+                )
             } else if (row.id == FOR_YOU_ROW || row.id == LOVED_ROW || row.id == GEMS_ROW) {
                 val title = row.name ?: when (row.id) {
                     FOR_YOU_ROW -> "For you"
@@ -442,7 +472,7 @@ fun HomeScreen(
                     pendingId = pending?.takeIf { it.rowKey == row.id }?.itemKey,
                     onPendingDone = { pending = null },
                     onFocusItem = { meta ->
-                        focused = HeroItem(meta, title)
+                        focused = HeroItem(meta, if (row.id == FOR_YOU_ROW) reasons[meta.id] ?: title else title)
                         lastFocus = HomeFocus(row.id, meta.id)
                         moves++
                     },

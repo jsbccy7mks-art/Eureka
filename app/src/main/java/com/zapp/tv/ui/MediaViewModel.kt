@@ -28,9 +28,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.stateIn
@@ -74,6 +76,8 @@ val COLLECTION_SHELVES = listOf(
 )
 const val SPORTS_ROW = "sports"
 const val FOR_YOU_ROW = "forYou"
+/** Your separate tastes as rows: "taste:0" to "taste:2". */
+const val TASTE_ROW = "taste:"
 const val LOVED_ROW = "loved"
 const val GEMS_ROW = "gems"
 const val SEASON_ROW = "season"
@@ -1685,7 +1689,6 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     /** Bumped when your taste changes, so rows built from it are worked out again. */
     var tasteVersion by mutableStateOf(0)
         private set
-    private var taste: Map<String, Double> = emptyMap()
     private var tasteJob: kotlinx.coroutines.Job? = null
 
     fun rate(meta: MetaPreview, r: com.zapp.tv.data.Rating?) {
@@ -1694,40 +1697,228 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         recomputeTaste()
     }
 
-    /** Genres, lead cast and directors of a title, as taste features. */
-    private suspend fun features(id: String, type: String): List<String> {
-        val d = runCatching { tmdb.details(id, type) }.getOrNull() ?: return emptyList()
-        return d.genres.map { "g:${it.first}" } + d.cast.take(5).map { "p:${it.name}" } + d.directors.map { "d:$it" }
+    // ---- Picks: Axon's own film and series curator, worked out on this box
+
+    /** A title's make-up for taste (from TMDB, kept for the session). */
+    private val featureCache = java.util.concurrent.ConcurrentHashMap<String, com.zapp.tv.data.TitleFeatures>()
+
+    suspend fun titleFeatures(id: String, type: String): com.zapp.tv.data.TitleFeatures? {
+        if (!id.startsWith("tt")) return null
+        featureCache[id]?.let { return it }
+        val d = runCatching { tmdb.details(id, type) }.getOrNull() ?: return null
+        val f = com.zapp.tv.data.TitleFeatures(
+            id, type, d.name, d.genres.map { it.first }, d.cast.take(4).map { it.name }, d.directors, d.createdBy,
+            d.keywords, d.year, d.language, d.runtime, d.voteAverage, d.voteCount, d.certification,
+        )
+        featureCache[id] = f
+        return f
     }
 
-    /** Loved counts most, liked a little, disliked against. */
+    private val tasteModels = java.util.concurrent.ConcurrentHashMap<Long, Pair<Int, com.zapp.tv.data.Taste.Model>>()
+    /** Your taste's weights (genre ones are "g:<TMDB film genre id>"), for the older rows that use them. */
+    private val taste: Map<String, Double> get() = tasteModels[settings.profileId]?.second?.weights.orEmpty()
+    private val tasteMutex = kotlinx.coroutines.sync.Mutex()
+
+    /** A profile's ratings (yours, or another profile's for "Who's watching"). */
+    private fun ratingsOf(profileId: Long): List<com.zapp.tv.data.RatedTitle> =
+        if (profileId == settings.profileId) ratings.all() else com.zapp.tv.data.Ratings.parse(settings.acctStrFor(profileId, "ratings"))
+
+    /** A profile's taste, from what they rate and watch (worked out again when either changes). */
+    suspend fun tasteModel(profileId: Long = settings.profileId): com.zapp.tv.data.Taste.Model = tasteMutex.withLock {
+        tasteModels[profileId]?.takeIf { it.first == tasteVersion }?.let { return@withLock it.second }
+        val progress = runCatching { zapp.mediaDao.allProgress(profileId) }.getOrDefault(emptyList())
+        val signals = com.zapp.tv.data.Taste.signals(ratingsOf(profileId), progress).filter { it.id.startsWith("tt") }.take(120)
+        val features = kotlinx.coroutines.coroutineScope {
+            signals.map { s -> async { titleFeatures(s.id, s.type) } }.awaitAll().filterNotNull().associateBy { it.id }
+        }
+        val m = com.zapp.tv.data.Taste.build(signals, features)
+        tasteModels[profileId] = tasteVersion to m
+        m
+    }
+
+    /** Taste changed (a rating, or something finished): rows built from it are worked out again. */
     fun recomputeTaste() {
-        if (!tmdb.enabled) return
         tasteJob?.cancel()
         tasteJob = viewModelScope.launch {
             delay(400)
-            val t = HashMap<String, Double>()
-            for (r in ratings.all().take(150)) {
-                val w = when (r.rating) {
-                    com.zapp.tv.data.Rating.Love -> 3.0
-                    com.zapp.tv.data.Rating.Like -> 1.0
-                    com.zapp.tv.data.Rating.Dislike -> -2.0
-                }
-                features(r.metaId, r.type).forEach { f -> t[f] = (t[f] ?: 0.0) + w * (if (f.startsWith("g:")) 0.6 else 1.0) }
-            }
-            taste = t
+            picksCache.clear()
             tasteVersion++
         }
     }
 
-    /** How well a title fits your taste, as a percentage (null until you've rated a few). */
+    /** How well a title fits your taste, as a percentage (null until there's enough to go on). */
     suspend fun matchPercent(id: String, type: String): Int? {
-        if (ratings.all().size < 3 || taste.isEmpty()) return null
-        val f = features(id, type)
-        if (f.isEmpty()) return null
-        val s = f.sumOf { taste[it] ?: 0.0 } / kotlin.math.sqrt(f.size.toDouble())
-        return (50 + 49 * kotlin.math.tanh(s / 2.5)).toInt().coerceIn(1, 99)
+        if (!tmdb.enabled) return null
+        val m = tasteModel()
+        if (m.signals.count { it.weight > 0 } < 3) return null
+        val f = titleFeatures(id, type) ?: return null
+        return com.zapp.tv.data.Taste.percent(m, f)
     }
+
+    /** One suggestion: the card, why it's suggested, and how strongly. */
+    data class Pick(val meta: MetaPreview, val reason: String, val score: Double)
+
+    /** What the Picks page is asking for. [length]: 0 any, 1 under 90 minutes, 2 up to 2 hours, 3 series. [era]: 0 any, 1 new, 2 2000 on, 3 classics. */
+    data class PicksQuery(val mood: String = "any", val length: Int = 0, val era: Int = 0, val who: Set<Long> = emptySet(), val cluster: List<Int>? = null, val ask: String? = null)
+
+    private val picksCache = java.util.concurrent.ConcurrentHashMap<PicksQuery, List<Pick>>()
+
+    /** Your separate tastes, for their own Home rows ("More sci-fi thrillers for you"). */
+    suspend fun tasteClusters(): List<com.zapp.tv.data.Taste.Cluster> {
+        if (!tmdb.enabled) return emptyList()
+        val m = tasteModel()
+        return com.zapp.tv.data.Taste.clusters(m, featureCache)
+    }
+
+    /** "You love sci-fi and thrillers, especially Denis Villeneuve." */
+    suspend fun tasteSummary(): String? = if (tmdb.enabled) com.zapp.tv.data.Taste.summary(tasteModel()) else null
+
+    /**
+     * Picks for the query: titles found through what you loved and watched, your tastes and the
+     * mood, scored against your taste (everyone's, when several people are watching), each with a
+     * plain reason. Nothing is made up: every title comes from TMDB.
+     */
+    suspend fun picks(q: PicksQuery = PicksQuery(), limit: Int = 30): List<Pick> {
+        if (!tmdb.enabled) return emptyList()
+        picksCache[q]?.let { return it }
+        if (q.ask != null) return askPicks(q.ask).also { if (it.isNotEmpty()) picksCache[q] = it }
+        val me = settings.profileId
+        val who = (q.who + me).toList()
+        val models = who.associateWith { tasteModel(it) }
+        val mine = models[me]!!
+        val mood = com.zapp.tv.data.Taste.moods.firstOrNull { it.id == q.mood } ?: com.zapp.tv.data.Taste.moods.first()
+        val profilesNow = profiles.value
+        val kidsWatching = isKids || who.any { id -> profilesNow.firstOrNull { it.id == id }?.kids == true }
+        val seen = watchedTitles.value + ratings.all().map { it.metaId } + mine.signals.map { it.id }
+        val tvOnly = q.length == 3
+        val filmsOnly = q.length == 1 || q.length == 2
+        val thisYear = java.time.LocalDate.now().year
+
+        // Where titles come from: what you loved and watched (TMDB's "people also watched"), the
+        // taste or mood asked for, and the best-liked titles of the mood.
+        data class Cand(val item: com.zapp.tv.data.TmdbItem, var seed: com.zapp.tv.data.TasteSignal?, var boost: Double)
+        val cands = LinkedHashMap<Long, Cand>()
+        fun add(item: com.zapp.tv.data.TmdbItem, seed: com.zapp.tv.data.TasteSignal?, boost: Double) {
+            val c = cands[item.id]
+            if (c == null) cands[item.id] = Cand(item, seed, boost) else {
+                c.boost += boost
+                if (seed != null && (c.seed == null || seed.weight > c.seed!!.weight)) c.seed = seed
+            }
+        }
+        kotlinx.coroutines.coroutineScope {
+            val seeds = mine.signals.filter { it.weight > 0.9 }.sortedByDescending { it.weight }.take(12)
+            val fromSeeds = seeds.map { s -> async { s to runCatching { tmdb.details(s.id, s.type)?.recommendations }.getOrNull().orEmpty() } }
+            val dateKey = { tv: Boolean -> if (tv) "first_air_date" else "primary_release_date" }
+            fun params(tv: Boolean): MutableMap<String, String> = HashMap<String, String>().also { p ->
+                val genres = q.cluster ?: mood.anyOf.toList()
+                if (genres.isNotEmpty()) p["with_genres"] = genres.joinToString(if (q.cluster != null) "," else "|")
+                if (mood.noneOf.isNotEmpty()) p["without_genres"] = mood.noneOf.joinToString("|")
+                p["vote_count.gte"] = if (tv) "150" else "400"
+                p["vote_average.gte"] = "6.6"
+                p["sort_by"] = "popularity.desc"
+                when (q.era) {
+                    1 -> p["${dateKey(tv)}.gte"] = "${thisYear - 3}-01-01"
+                    2 -> p["${dateKey(tv)}.gte"] = "2000-01-01"
+                    3 -> p["${dateKey(tv)}.lte"] = "1999-12-31"
+                }
+                if (!tv) when (q.length) {
+                    1 -> p["with_runtime.lte"] = "89"
+                    2 -> p["with_runtime.lte"] = "120"
+                }
+                if (kidsWatching) kidsParams(tv, p)
+            }
+            val discovered = buildList {
+                if (!tvOnly) add(async { (1..2).flatMap { pg -> runCatching { discoverTitles("discover/movie", params(false), "movie", pg) }.getOrDefault(emptyList()) } })
+                if (!filmsOnly) add(async { runCatching { discoverTitles("discover/tv", params(true), "tv") }.getOrDefault(emptyList()) })
+            }
+            fromSeeds.awaitAll().forEach { (s, recs) -> recs.forEachIndexed { i, it -> add(it, s, s.weight * 0.35 * (1.0 - i / 25.0)) } }
+            discovered.awaitAll().flatten().forEachIndexed { i, it -> add(it, null, 0.4 * (1.0 - i / 80.0)) }
+        }
+
+        // A quick sort on what's known without asking TMDB again (genres, rating), then a proper
+        // look at the best few dozen.
+        val day = java.time.LocalDate.now().toEpochDay()
+        val shortlist = cands.values.asSequence()
+            .filter { c -> !tvOnly || c.item.type == "series" }
+            .filter { c -> !filmsOnly || c.item.type == "movie" }
+            .filter { c -> com.zapp.tv.data.Taste.fitsMood(mood, c.item.genreIds) && (q.cluster == null || q.cluster.all { g -> g in c.item.genreIds.flatMap { com.zapp.tv.data.Taste.foldGenre(it) } }) }
+            .filter { c ->
+                val y = c.item.year?.toIntOrNull() ?: 0
+                when (q.era) { 1 -> y >= thisYear - 3; 2 -> y >= 2000; 3 -> y in 1..1999; else -> true }
+            }
+            .filter { c -> !kidsWatching || kidsOk(c.item) }
+            .map { c ->
+                val quick = com.zapp.tv.data.TitleFeatures(c.item.id.toString(), c.item.type, c.item.name, c.item.genreIds, year = c.item.year?.toIntOrNull() ?: 0, vote = c.item.rating ?: 0.0, votes = 300)
+                c to (com.zapp.tv.data.Taste.score(mine, quick) + c.boost)
+            }
+            .sortedByDescending { it.second }
+            .take(limit * 2)
+            .toList()
+        val scored = kotlinx.coroutines.coroutineScope {
+            shortlist.map { (c, quick) ->
+                async {
+                    val meta = runCatching { tmdbToPreview(c.item) }.getOrNull() ?: return@async null
+                    if (meta.id in seen) return@async null
+                    val f = titleFeatures(meta.id, meta.type)
+                    if (f != null && filmsOnly && f.runtime > 0 && f.runtime > (if (q.length == 1) 89 else 120)) return@async null
+                    val fits = if (f == null) listOf(quick) else models.values.map { com.zapp.tv.data.Taste.score(it, f) }
+                    // Several people watching: it has to suit everyone, not just on average.
+                    val together = if (fits.size > 1) fits.min() + 0.25 * fits.average() else fits.first()
+                    // A little daily variety among near-equals, so Home has new picks each day.
+                    val jitter = ((meta.id.hashCode() xor day.toInt()) and 0xff) / 255.0 * 0.3
+                    val reason = when {
+                        f == null -> c.seed?.let { "Because you watched ${it.name}" } ?: "New to you"
+                        fits.size > 1 && fits.all { it > 0.3 } -> "Suits everyone watching · " + com.zapp.tv.data.Taste.reason(mine, f, c.seed)
+                        else -> com.zapp.tv.data.Taste.reason(mine, f, c.seed)
+                    }
+                    Pick(meta, reason, together + c.boost * 0.6 + jitter)
+                }
+            }.awaitAll().filterNotNull()
+        }
+        // Not ten from the same place: at most three picks share a reason.
+        val byReason = HashMap<String, Int>()
+        val out = scored.sortedByDescending { it.score }.filter { p ->
+            val n = byReason[p.reason] ?: 0
+            byReason[p.reason] = n + 1
+            n < 3
+        }.distinctBy { it.meta.id }.take(limit)
+        if (out.isNotEmpty()) picksCache[q] = out
+        return out
+    }
+
+    val askAi get() = zapp.askAi
+
+    /** Exactly what Ask sends for this question (shown before it goes). */
+    suspend fun askPrompt(question: String): Pair<String, String> {
+        val m = tasteModel()
+        val seen = m.signals.filter { it.weight > 0 }.map { it.name }.distinct()
+        return askAi.prompt(question, com.zapp.tv.data.Taste.summary(m), seen, isKids)
+    }
+
+    /**
+     * Ask: the AI service names titles; each is looked up on TMDB and kept only if it's real (and
+     * suitable, on a kids profile), so every card is a title that exists. Errors come back as an
+     * exception with a message to show.
+     */
+    suspend fun askPicks(question: String): List<Pick> {
+        val (system, user) = askPrompt(question)
+        val answers = askAi.ask(system, user)
+        val seen = watchedTitles.value + ratings.all().map { it.metaId }
+        return kotlinx.coroutines.coroutineScope {
+            answers.mapIndexed { i, a ->
+                async {
+                    val item = runCatching { tmdb.findTitle(a.title, a.year, a.series) ?: tmdb.findTitle(a.title, a.year, !a.series) }.getOrNull() ?: return@async null
+                    if (isKids && !kidsOk(item)) return@async null
+                    val meta = runCatching { tmdbToPreview(item) }.getOrNull() ?: return@async null
+                    if (meta.id in seen) return@async null
+                    Pick(meta, a.why.ifBlank { "Fits what you asked" }, 100.0 - i)
+                }
+            }.awaitAll().filterNotNull().distinctBy { it.meta.id }
+        }
+    }
+
+    /** Home's "For you": today's picks. */
+    suspend fun forYouPicks(): List<Pick> = picks(PicksQuery(), 20)
 
     private suspend fun previewsOf(items: List<com.zapp.tv.data.TmdbItem>, limit: Int): List<MetaPreview> {
         val seen = watchedTitles.value
@@ -1739,18 +1930,8 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** "For you": titles recommended by several things you liked or loved. */
-    suspend fun forYou(): List<MetaPreview> {
-        val liked = ratings.all().filter { it.rating != com.zapp.tv.data.Rating.Dislike }.take(15)
-        if (liked.isEmpty() || !tmdb.enabled) return emptyList()
-        val score = HashMap<Long, Pair<com.zapp.tv.data.TmdbItem, Double>>()
-        for (r in liked) {
-            val w = if (r.rating == com.zapp.tv.data.Rating.Love) 3.0 else 1.0
-            val recs = runCatching { tmdb.details(r.metaId, r.type)?.recommendations }.getOrNull().orEmpty()
-            recs.forEachIndexed { i, item -> score[item.id] = item to ((score[item.id]?.second ?: 0.0) + w * (1.0 - i / 40.0)) }
-        }
-        return previewsOf(score.values.sortedByDescending { it.second }.map { it.first }, 20)
-    }
+    /** "For you": today's picks (the reasons are in [forYouPicks]). */
+    suspend fun forYou(): List<MetaPreview> = forYouPicks().map { it.meta }
 
     /** "Because you loved …": the most recent love and what's like it. */
     suspend fun becauseYouLoved(): Pair<String, List<MetaPreview>>? {
@@ -2178,6 +2359,10 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     // (After watchedTitles, which it needs.) Collections follow your library and what you've watched.
     init {
         recomputeTaste()
+        // Finishing something teaches Picks too (not every few seconds of progress, just new finishes).
+        viewModelScope.launch {
+            watchedTitles.map { it.size }.distinctUntilChanged().drop(1).collect { recomputeTaste() }
+        }
         viewModelScope.launch {
             kotlinx.coroutines.flow.combine(library, watchedTitles) { l, w -> l.size to w.size }
                 .distinctUntilChanged()
@@ -2308,6 +2493,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         available[FOR_YOU_ROW] = "For you"
         available[LOVED_ROW] = "Because you loved…"
         available[GEMS_ROW] = "Hidden gems for you"
+        (0..2).forEach { available["$TASTE_ROW$it"] = "Your tastes: " + listOf("first", "second", "third")[it] }
         available[SEASON_ROW] = currentSeason()?.title ?: "In season (Christmas and other times of year)"
         catalogs.forEach { available[it.key] = it.title }
         available[LIBRARY_ROW] = "Your library"
@@ -2338,7 +2524,11 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 val shelfRow = id == COLLECTIONS_ROW || id.startsWith("collections:")
                 val row = HomeRowSetting(id, title, !shelfRow, landscape = id == CONTINUE_ROW || shelfRow, source = sources[id].orEmpty())
                 // New smart rows go just below Continue watching; everything else at the end.
-                if (id == BECAUSE_ROW || id == NEW_EPISODES_ROW || id == SPORTS_ROW || id == FOR_YOU_ROW || id == LOVED_ROW || id == GEMS_ROW || id == SEASON_ROW) {
+                if (id.startsWith(TASTE_ROW)) {
+                    // Your tastes go just after For you (in order).
+                    val at = result.indexOfLast { it.id == FOR_YOU_ROW || it.id.startsWith(TASTE_ROW) }
+                    result.add(if (at < 0) result.size else at + 1, row)
+                } else if (id == BECAUSE_ROW || id == NEW_EPISODES_ROW || id == SPORTS_ROW || id == FOR_YOU_ROW || id == LOVED_ROW || id == GEMS_ROW || id == SEASON_ROW) {
                     result.add(result.indexOfFirst { it.id == CONTINUE_ROW } + 1, row)
                 } else {
                     result.add(row)

@@ -294,6 +294,23 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
         m
     }
 
+    /** The film or series with this name (and year, if known), or null: for checking that a suggested title is real. */
+    suspend fun findTitle(name: String, year: Int?, tv: Boolean): TmdbItem? = withContext(Dispatchers.IO) {
+        if (name.isBlank()) return@withContext null
+        val kind = if (tv) "tv" else "movie"
+        val params = HashMap<String, String>().apply {
+            put("query", name)
+            if (year != null && year > 1900) put(if (tv) "first_air_date_year" else "primary_release_year", year.toString())
+        }
+        fun pick(o: JSONObject?) = o?.optJSONArray("results").objects()
+            .filter { it.optString("poster_path").isNotBlank() }
+            .maxByOrNull { r ->
+                val t = (r.optString("title").ifBlank { r.optString("name") }).lowercase()
+                (if (t == name.lowercase()) 1000.0 else 0.0) + r.optDouble("popularity").let { if (it.isNaN()) 0.0 else it }
+            }?.let { item(it, kind) }
+        pick(get("search/$kind", params)) ?: if (year != null) pick(get("search/$kind", mapOf("query" to name))) else null
+    }
+
     /** People whose name matches (actors and directors), most popular first. */
     suspend fun searchPeople(query: String): List<TmdbPerson> = withContext(Dispatchers.IO) {
         if (query.length < 3) return@withContext emptyList()

@@ -1235,6 +1235,21 @@ private fun AccountsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: (String
                 if (mvm.mdblist.enabled) ZButton("Remove key", { mvm.settings.setSecret("mdblistKey", "") }, style = ButtonStyle.Quiet)
             }
         }
+        run {
+            var aiOn by remember { mutableStateOf(mvm.askAi.enabled) }
+            SettingsGroup("AI for Picks", if (aiOn) "Connected: " + mvm.askAi.provider.label else "Not set up", collapsible = true, help = "Your own AI key, for asking Picks for anything in your own words.") {
+                Text(
+                    "Ask Picks for anything in your own words, like \"films like Inception, but without the dreaming\". Uses your own key with Claude, OpenAI, Gemini, Groq or any OpenAI-style service. Only real titles show: every answer is checked on TMDB.",
+                    color = ZappColors.Dim,
+                    fontSize = TextSize.Small,
+                    lineHeight = 17.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ZButton(if (aiOn) "Change on my phone" else "Add on my phone", { onPhone("ai") }, style = ButtonStyle.Primary)
+                    if (aiOn) ZButton("Remove key", { mvm.askAi.disconnect(); aiOn = false }, style = ButtonStyle.Quiet)
+                }
+            }
+        }
         SettingsGroup(
             "Seekr",
             when {
