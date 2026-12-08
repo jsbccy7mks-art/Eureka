@@ -58,6 +58,17 @@ data class TmdbDetails(
     val collection: TmdbCollectionRef? = null,
     val genres: List<Pair<Int, String>> = emptyList(),
     val directors: List<String> = emptyList(),
+    /** Minutes (a film's length, or a typical episode's). */
+    val runtime: Int = 0,
+    val year: Int = 0,
+    /** The original language ("en", "ko"…). */
+    val language: String? = null,
+    /** TMDB's keywords ("time travel", "heist"…), for taste. */
+    val keywords: List<String> = emptyList(),
+    val voteAverage: Double = 0.0,
+    val voteCount: Int = 0,
+    val name: String = "",
+    val poster: String? = null,
 )
 
 /** Episodes aired so far ([total]) and each season's episode count. */
@@ -137,7 +148,7 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
             }
         val kind = if (tv) "tv" else "movie"
         val o = get("$kind/$id", mapOf(
-                "append_to_response" to "credits,reviews,recommendations,videos,images," + if (tv) "content_ratings" else "release_dates",
+                "append_to_response" to "credits,reviews,recommendations,videos,images,keywords," + if (tv) "content_ratings" else "release_dates",
                 "include_image_language" to "en,null",
                 "include_video_language" to "en,null",
             )) ?: return@withContext null
@@ -208,6 +219,14 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
             },
             logo = img(logo, "w500"),
             backdrop = img(backdrop, "w1280"),
+            runtime = if (tv) o.optJSONArray("episode_run_time")?.optInt(0) ?: 0 else o.optInt("runtime"),
+            year = (if (tv) o.optString("first_air_date") else o.optString("release_date")).take(4).toIntOrNull() ?: 0,
+            language = o.optString("original_language").takeIf { it.isNotBlank() },
+            keywords = o.optJSONObject("keywords")?.let { k -> (k.optJSONArray("keywords") ?: k.optJSONArray("results")).objects().map { it.optString("name") } }.orEmpty().filter { it.isNotBlank() }.take(15),
+            voteAverage = o.optDouble("vote_average").takeIf { !it.isNaN() } ?: 0.0,
+            voteCount = o.optInt("vote_count"),
+            name = o.optString("title").ifBlank { o.optString("name") },
+            poster = img(o.optString("poster_path"), "w342"),
         )
         details[cacheKey] = d
         d

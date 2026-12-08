@@ -118,7 +118,7 @@ object FormatCheck {
         val maxH = modes.maxOfOrNull { it.physicalHeight } ?: 0
         val rates = modes.map { (it.refreshRate * 1000).toInt() / 1000f }.distinct().sorted()
         @Suppress("DEPRECATION")
-        val hdr = display?.hdrCapabilities?.supportedHdrTypes?.mapNotNull {
+        val hdr = display?.hdrCapabilities?.supportedHdrTypes?.toList()?.mapNotNull {
             when (it) {
                 Display.HdrCapabilities.HDR_TYPE_HDR10 -> "HDR10"
                 Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS -> "HDR10+"
