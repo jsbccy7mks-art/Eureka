@@ -722,9 +722,9 @@ class ScreensTest {
     }
 
     @Test fun playback() = settings("Playback", 4)
-    @Test fun formatCheck1() { com.zapp.tv.data.FormatCheck.last.value = com.zapp.tv.data.FormatCheck.sample(); settings("Playback", 14, name = "format-check-1") }
-    @Test fun formatCheck2() { com.zapp.tv.data.FormatCheck.last.value = com.zapp.tv.data.FormatCheck.sample(); settings("Playback", 18, name = "format-check-2") }
-    @Test fun formatCheck3() { com.zapp.tv.data.FormatCheck.last.value = com.zapp.tv.data.FormatCheck.sample(); settings("Playback", 18, ok = true, name = "format-check-3") }
+    @Test fun formatCheck1() { com.zapp.tv.data.FormatCheck.last.value = com.zapp.tv.data.FormatCheck.sample(); settings("Playback", 21, name = "format-check-1") }
+    @Test fun formatCheck2() { com.zapp.tv.data.FormatCheck.last.value = com.zapp.tv.data.FormatCheck.sample(); settings("Playback", 23, name = "format-check-2") }
+    @Test fun formatCheck3() { com.zapp.tv.data.FormatCheck.last.value = com.zapp.tv.data.FormatCheck.sample(); settings("Playback", 23, ok = true, name = "format-check-3") }
     @Test fun appearance() = settings("Appearance", 2)
     @Test fun accounts() = settings("Accounts", 1)
     @Test fun system() = settings("About", 1)
