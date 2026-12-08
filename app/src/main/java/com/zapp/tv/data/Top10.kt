@@ -1,6 +1,8 @@
 package com.zapp.tv.data
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.zapp.tv.addons.MetaPreview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
