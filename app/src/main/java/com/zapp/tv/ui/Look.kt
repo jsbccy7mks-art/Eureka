@@ -7,6 +7,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.lerp
@@ -45,6 +46,20 @@ enum class DetailStyle(val id: String, val label: String) {
     }
 }
 
+/** How Adaptive art's background colour is laid across the page. */
+enum class GradientStyle(val id: String, val label: String) {
+    /** Two more colours from the title's artwork drifting across the page. */
+    Aurora("aurora", "Aurora"),
+    /** The title's colour at the top, fading smoothly to black. */
+    FadeDown("fade", "Fade down"),
+    /** The first version: colour pooling in the corners. */
+    SoftWash("wash", "Soft wash");
+
+    companion object {
+        fun byId(id: String?): GradientStyle? = entries.firstOrNull { it.id == id }
+    }
+}
+
 /**
  * A whole way for Axon to look. [Axon] is today's style, with the colour theme and appearance
  * settings you chose; the others bring their own colours, lettering, cards, focus outline and
@@ -77,6 +92,23 @@ object LookState {
 
     val hero: HeroStyle get() = heroChoice ?: look.defaultHero
 
+    /** Adaptive art's background gradient (Settings, Appearance, Style). */
+    var gradient by mutableStateOf(GradientStyle.Aurora)
+
+    /** Page brightness, 0.4 to 1: dims the glows, the blurred wash, the artwork and Now Playing's colour. */
+    var brightness by mutableStateOf(1f)
+
+    /** How much of the artwork shows at the current brightness (it dims less than the glows do). */
+    val artAlpha: Float get() = 0.2f + 0.8f * brightness
+
+    /** A colour toned down so a bright title (white, yellow) doesn't make the page glare. */
+    fun tame(c: Color): Color {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+        hsv[2] = hsv[2].coerceAtMost(0.62f)
+        return Color(android.graphics.Color.HSVToColor(hsv))
+    }
+
     /** The details layout chosen in Settings; null follows the Look's own. */
     var detailChoice by mutableStateOf<DetailStyle?>(null)
 
@@ -105,10 +137,12 @@ object LookState {
      * Puts [look] on top of the saved appearance (Settings has just put your own settings back,
      * so Axon needs nothing more). Performance mode, trailers and sound are never touched.
      */
-    fun apply(look: Look, hero: HeroStyle?, detail: DetailStyle? = null) {
+    fun apply(look: Look, hero: HeroStyle?, detail: DetailStyle? = null, gradient: GradientStyle? = null, brightness: Float = 1f) {
         this.look = look
         heroChoice = hero
         detailChoice = detail
+        this.gradient = gradient ?: GradientStyle.Aurora
+        this.brightness = brightness.coerceIn(0.4f, 1f)
         when (look) {
             Look.Axon -> Unit
             Look.Cinema -> {
@@ -186,27 +220,32 @@ fun DrawScope.drawLookGlow(look: Look, s: Float, c1: Color, c2: Color) {
             )
         }
         Look.Adaptive -> {
-            drawRect(
-                Brush.radialGradient(
-                    listOf(c1.copy(alpha = 0.34f * s), Color.Transparent),
-                    center = Offset(w * 0.12f, h * 0.05f),
-                    radius = w * 0.95f,
-                ),
-            )
-            drawRect(
-                Brush.radialGradient(
-                    listOf(c2.copy(alpha = 0.24f * s), Color.Transparent),
-                    center = Offset(w * 0.95f, h * 1.0f),
-                    radius = w * 0.85f,
-                ),
-            )
-            drawRect(
-                Brush.radialGradient(
-                    listOf(c1.copy(alpha = 0.10f * s), Color.Transparent),
-                    center = Offset(w * 0.8f, h * 0.15f),
-                    radius = w * 0.5f,
-                ),
-            )
+            val a = LookState.tame(c1)
+            when (LookState.gradient) {
+                GradientStyle.SoftWash -> {
+                    val b = LookState.tame(c2)
+                    drawRect(Brush.radialGradient(listOf(a.copy(alpha = 0.34f * s), Color.Transparent), center = Offset(w * 0.12f, h * 0.05f), radius = w * 0.95f))
+                    drawRect(Brush.radialGradient(listOf(b.copy(alpha = 0.24f * s), Color.Transparent), center = Offset(w * 0.95f, h * 1.0f), radius = w * 0.85f))
+                    drawRect(Brush.radialGradient(listOf(a.copy(alpha = 0.10f * s), Color.Transparent), center = Offset(w * 0.8f, h * 0.15f), radius = w * 0.5f))
+                }
+                GradientStyle.Aurora -> {
+                    // Three soft ribbons of the title's colour and its neighbours on the colour wheel,
+                    // with the lower half kept calm for the rows.
+                    val b = hueShifted(a, 40f)
+                    val c = hueShifted(a, -40f)
+                    drawRect(Brush.radialGradient(listOf(a.copy(alpha = 0.36f * s), Color.Transparent), center = Offset(w * 0.12f, h * 0.08f), radius = w * 0.95f))
+                    drawRect(Brush.radialGradient(listOf(b.copy(alpha = 0.26f * s), Color.Transparent), center = Offset(w * 0.88f, h * 0.38f), radius = w * 0.7f))
+                    drawRect(Brush.radialGradient(listOf(c.copy(alpha = 0.22f * s), Color.Transparent), center = Offset(w * 0.45f, h * 1.08f), radius = w * 0.85f))
+                    drawRect(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.35f)))
+                }
+                GradientStyle.FadeDown -> {
+                    // The title's colour at the top, smoothly down to black, with a little of its
+                    // companion colour in the top right corner.
+                    val b = LookState.tame(c2)
+                    drawRect(Brush.verticalGradient(0f to a.copy(alpha = 0.50f * s), 0.35f to a.copy(alpha = 0.20f * s), 0.75f to Color.Transparent))
+                    drawRect(Brush.radialGradient(listOf(b.copy(alpha = 0.16f * s), Color.Transparent), center = Offset(w * 0.9f, 0f), radius = w * 0.5f))
+                }
+            }
         }
     }
 }
@@ -224,4 +263,12 @@ fun lookShape(shape: androidx.compose.ui.graphics.Shape): androidx.compose.ui.gr
                 c.toPx(shapeSize, density) * f
         }
     return shape.copy(scaled(shape.topStart), scaled(shape.topEnd), scaled(shape.bottomEnd), scaled(shape.bottomStart))
+}
+
+/** [c] with its hue turned by [degrees] on the colour wheel. */
+private fun hueShifted(c: Color, degrees: Float): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+    hsv[0] = (hsv[0] + degrees + 360f) % 360f
+    return Color(android.graphics.Color.HSVToColor(hsv))
 }

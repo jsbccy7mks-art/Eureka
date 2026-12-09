@@ -264,6 +264,8 @@ fun DetailScreen(
                 // While the trailer plays it glides to the middle of the screen (moved and scaled
                 // only, never re-laid out, so it stays smooth).
                 .graphicsLayer {
+                    // Page brightness dims the picture, but not the full-screen trailer.
+                    alpha = 1f - (1f - LookState.artAlpha) * (1f - full)
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     val k = 1f + 0.08f * grow
                     scaleX = k

@@ -783,13 +783,13 @@ fun AmbientBackground() {
 @Composable
 fun AmbientGlow(strengthIn: Float = 1f, modifier: Modifier = Modifier, tint: Color? = null) {
     if (FocusStyle.lite) return
-    val strength = strengthIn * glowFactor
+    val strength = strengthIn * glowFactor * LookState.brightness
     val c1 by animateColorAsState(tint ?: ZappColors.Brand1, tween(900), label = "glow1")
     val c2 by animateColorAsState(if (tint != null) androidx.compose.ui.graphics.lerp(tint, ZappColors.Brand2, 0.45f) else ZappColors.Brand2, tween(900), label = "glow2")
     Canvas(modifier.fillMaxSize()) {
         // Each Look has its own light; Axon keeps the two corner glows below.
         if (LookState.look != Look.Axon) {
-            drawLookGlow(LookState.look, strengthIn, c1, c2)
+            drawLookGlow(LookState.look, strengthIn * LookState.brightness, c1, c2)
             return@Canvas
         }
         val w = size.width

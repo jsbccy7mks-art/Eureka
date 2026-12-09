@@ -460,6 +460,7 @@ fun BlurredBackdrop(url: String?, modifier: Modifier = Modifier, dim: Float = 0.
                 )
             }
         }
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dim)))
+        // Page brightness darkens it further.
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 1f - (1f - dim) * LookState.artAlpha)))
     }
 }

@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -1163,6 +1166,9 @@ private fun Sidebar(
         Look.Bold -> androidx.compose.ui.graphics.SolidColor(ZappColors.Brand1)
         else -> Brush.verticalGradient(listOf(sideTint, ZappColors.Brand2))
     }
+    // Adaptive art: where each item is, so the edge line can glow beside the page you're on.
+    val mids = remember { androidx.compose.runtime.mutableStateMapOf<Dest, Float>() }
+    var lineTop by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val selectedIcon = when (look) {
         Look.Cinema -> LookState.Gold
         Look.Bold -> Color.White
@@ -1197,6 +1203,33 @@ private fun Sidebar(
                     .fillMaxHeight()
                     .graphicsLayer { alpha = scrim }
                     .background(Brush.verticalGradient(0f to Color.Transparent, 0.5f to LookState.Gold.copy(alpha = 0.35f), 1f to Color.Transparent)),
+            )
+        }
+        if (look == Look.Adaptive) {
+            // A line in the title's colour down the panel's edge, brightest beside the page you're on.
+            Box(
+                Modifier
+                    .padding(start = width)
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .graphicsLayer { alpha = scrim }
+                    .onGloballyPositioned { lineTop = it.positionInRoot().y }
+                    .drawBehind {
+                        val h = size.height
+                        val m = (((mids[current] ?: (lineTop + h / 2f)) - lineTop) / h).coerceIn(0f, 1f)
+                        val a = (m - 0.28f).coerceIn(0.01f, 0.98f)
+                        val b = m.coerceIn(a + 0.001f, 0.99f)
+                        val c = (m + 0.28f).coerceIn(b + 0.001f, 0.999f)
+                        drawRect(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                a to sideTint.copy(alpha = 0.12f),
+                                b to sideTint.copy(alpha = 0.95f),
+                                c to sideTint.copy(alpha = 0.12f),
+                                1f to Color.Transparent,
+                            ),
+                        )
+                    },
             )
         }
         Column(
@@ -1298,7 +1331,8 @@ private fun Sidebar(
                         },
                         modifier = Modifier
                             .focusProperties { canFocus = !locked }
-                            .width(if (open) RailOpenWidth - 28.dp else 44.dp),
+                            .width(if (open) RailOpenWidth - 28.dp else 44.dp)
+                            .onGloballyPositioned { mids[d] = it.positionInRoot().y + it.size.height / 2f },
                         focusRequester = if (selected) railFocus else null,
                         shape = itemShape,
                         focusScale = 1f,

@@ -140,6 +140,9 @@ internal fun ColourWash(colors: List<Color>?, playing: Boolean) {
         pool(c3, w * (0.15f + 0.08f * kotlin.math.cos(s * 0.5f + 1f)), h * (0.90f + 0.06f * kotlin.math.sin(s * 0.7f)), w * 0.45f, 0.35f)
         // A gentle darkening so white text always reads.
         drawRect(Brush.verticalGradient(listOf(Color(0x33000000), Color(0x66000000))))
+        // Page brightness (Settings, Appearance, Style) darkens it further.
+        val b = LookState.brightness
+        if (b < 1f) drawRect(Color.Black.copy(alpha = (1f - b) * 0.9f))
     }
 }
 

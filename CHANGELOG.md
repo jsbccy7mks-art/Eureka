@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.99.6
+
+**New**
+- Page brightness: Settings, Appearance, Style has a new setting from 100% down to 40% in steps of
+  10. It dims the glows, the colour behind pages, the artwork (but not a full-screen trailer) and
+  Music's colour on every screen in every look. 100% is exactly as before.
+- Adaptive art has a Gradient setting: Aurora (the title's colour and its neighbours on the colour
+  wheel, new and the default), Fade down (its colour fading smoothly to black) and Soft wash (the
+  previous one). Very bright titles, white or yellow artwork, are now toned down in Adaptive art so
+  the page doesn't glare.
+- Adaptive art's sidebar has a coloured edge line: a thin line down the open panel in the title's
+  colour, glowing brightest beside the page you're on.
+
 ## 0.99.5
 
 **New**

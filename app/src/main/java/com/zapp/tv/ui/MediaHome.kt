@@ -250,6 +250,8 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
                 // While the trailer plays it glides to the middle of the screen and grows. Only moved
                 // and scaled (never re-laid out), so it stays smooth.
                 .graphicsLayer {
+                    // Page brightness (Settings, Appearance, Style) dims the picture.
+                    alpha = LookState.artAlpha
                     val w = fullH * 0.52f * 16f / 9f
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     val k = 1f + 0.3f * grow

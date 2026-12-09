@@ -1609,6 +1609,8 @@ private fun AppearancePane(vm: AppViewModel) {
         val look = Look.byId(s.look)
         val heroNow = HeroStyle.byId(s.heroStyle)
         val detailNow = DetailStyle.byId(s.detailStyle)
+        val gradientNow = GradientStyle.byId(s.lookGradient) ?: GradientStyle.Aurora
+        val brightnessSteps = listOf(100, 90, 80, 70, 60, 50, 40)
         SettingsGroup("Style", look.label + ", header: " + (heroNow?.label ?: "the look's own"), startOpen = true) {
         SettingRow(
             title = "Look",
@@ -1630,6 +1632,20 @@ private fun AppearancePane(vm: AppViewModel) {
             value = SettingValue.Choice(detailNow?.label ?: ("Look's own (" + look.defaultDetail.label + ")")),
             options = listOf("Look's own (" + look.defaultDetail.label + ")") + DetailStyle.values().map { it.label },
             onSelect = { s.detailStyle = if (it == 0) "auto" else DetailStyle.values()[it - 1].id },
+        )
+        SettingRow(
+            title = "Gradient",
+            body = "The colour behind every page in Adaptive art: Aurora (the title's colour and its neighbours), Fade down (its colour fading to black) or Soft wash. Very bright titles are toned down.",
+            value = SettingValue.Choice(gradientNow.label),
+            options = GradientStyle.values().map { it.label },
+            onSelect = { s.lookGradient = GradientStyle.values()[it].id },
+        )
+        SettingRow(
+            title = "Page brightness",
+            body = "Dims the glows, the colour behind pages, the artwork and Music's colour on every screen, in every look. 100% is as normal.",
+            value = SettingValue.Choice(s.pageBrightness.toString() + "%"),
+            options = brightnessSteps.map { it.toString() + "%" },
+            onSelect = { s.pageBrightness = brightnessSteps[it] },
         )
         }
         SettingsGroup("Theme", (Palettes.all.firstOrNull { it.id == s.theme }?.name ?: "Custom") + ": colours for the glow, highlights and progress bars", startOpen = true) {

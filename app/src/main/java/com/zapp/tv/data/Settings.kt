@@ -760,6 +760,8 @@ class Settings(context: Context) {
     private val lookIdState = mutableStateOf(prefs.getString("look", "axon") ?: "axon")
     private val heroStyleState = mutableStateOf(prefs.getString("heroStyle", "auto") ?: "auto")
     private val detailStyleState = mutableStateOf(prefs.getString("detailStyle", "auto") ?: "auto")
+    private val gradientState = mutableStateOf(prefs.getString("lookGradient", "aurora") ?: "aurora")
+    private val brightnessState = mutableIntStateOf(prefs.getInt("pageBrightness", 100))
 
     /** The Look: "axon" (today's style) or "cinema", "bold", "adaptive" (see ui/Look.kt). */
     var look: String
@@ -779,6 +781,24 @@ class Settings(context: Context) {
             applyLook()
         }
 
+    /** Adaptive art's background gradient: "aurora", "fade" or "wash" (see GradientStyle). */
+    var lookGradient: String
+        get() = gradientState.value
+        set(value) {
+            gradientState.value = value
+            prefs.edit().putString("lookGradient", value).apply()
+            applyLook()
+        }
+
+    /** Page brightness in percent, 40 to 100 in steps of 10: dims glows, artwork and Now Playing's colour. */
+    var pageBrightness: Int
+        get() = brightnessState.intValue
+        set(value) {
+            brightnessState.intValue = value.coerceIn(40, 100)
+            prefs.edit().putInt("pageBrightness", brightnessState.intValue).apply()
+            applyLook()
+        }
+
     /** The details page layout: "auto" (the Look's own) or a DetailStyle id. */
     var detailStyle: String
         get() = detailStyleState.value
@@ -795,7 +815,7 @@ class Settings(context: Context) {
     private fun applyLook() {
         applyTheme()
         loadAppearance()
-        com.zapp.tv.ui.LookState.apply(com.zapp.tv.ui.Look.byId(look), com.zapp.tv.ui.HeroStyle.byId(heroStyle), com.zapp.tv.ui.DetailStyle.byId(detailStyle))
+        com.zapp.tv.ui.LookState.apply(com.zapp.tv.ui.Look.byId(look), com.zapp.tv.ui.HeroStyle.byId(heroStyle), com.zapp.tv.ui.DetailStyle.byId(detailStyle), com.zapp.tv.ui.GradientStyle.byId(lookGradient), pageBrightness / 100f)
     }
 
     init {
