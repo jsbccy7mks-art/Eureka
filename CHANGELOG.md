@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.1
+
+**Changed**
+- Settings with several choices now open a list under the setting instead of changing one step
+  at a time each time you press OK. The current choice is ticked; pick another with OK, or press
+  Back to leave it as it is. This covers every choice in Settings, including languages, trailer
+  waits, sizes and styles, as well as a profile's age limit.
+
 ## 0.99.0
 
 **Changed**

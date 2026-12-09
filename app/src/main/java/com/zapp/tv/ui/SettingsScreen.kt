@@ -315,13 +315,15 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                 title = "Catch-up: start early",
                 body = "Replays of past programmes (on channels with catch-up) start this much before the guide's time, as guides are often a little out.",
                 value = SettingValue.Choice(if (vm.settings.catchupEarly == 0) "On time" else "${vm.settings.catchupEarly} min early"),
-                onClick = { vm.settings.catchupEarly = listOf(0, 1, 2, 5, 10).let { o -> o[(o.indexOf(vm.settings.catchupEarly) + 1).mod(o.size)] } },
+                options = listOf(0, 1, 2, 5, 10).map { if (it == 0) "On time" else "$it min early" },
+                onSelect = { vm.settings.catchupEarly = listOf(0, 1, 2, 5, 10)[it] },
             )
             SettingRow(
                 title = "Catch-up: run late",
                 body = "Replays carry on this long after the guide says the programme ends, in case it overran.",
                 value = SettingValue.Choice(if (vm.settings.catchupLate == 0) "No" else "${vm.settings.catchupLate} min"),
-                onClick = { vm.settings.catchupLate = listOf(0, 2, 5, 10, 15).let { o -> o[(o.indexOf(vm.settings.catchupLate) + 1).mod(o.size)] } },
+                options = listOf(0, 2, 5, 10, 15).map { if (it == 0) "No" else "$it min" },
+                onSelect = { vm.settings.catchupLate = listOf(0, 2, 5, 10, 15)[it] },
             )
             SettingRow(
                 title = "Channel previews",
@@ -350,7 +352,8 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                         else -> "By number"
                     },
                 ),
-                onClick = { vm.setChannelSort((sort + 1) % 3) },
+                options = listOf("By number", "By name", "Your own order"),
+                onSelect = { vm.setChannelSort(it) },
             )
         }
         val playlistId = pid
@@ -367,10 +370,8 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                         title = "Playlist",
                         body = "Categories and hidden channels are kept for each playlist.",
                         value = SettingValue.Choice(playlists.firstOrNull { it.playlist.id == playlistId }?.playlist?.name ?: ""),
-                        onClick = {
-                            val i = playlists.indexOfFirst { it.playlist.id == playlistId }
-                            pid = playlists[(i + 1).mod(playlists.size)].playlist.id
-                        },
+                        options = playlists.map { it.playlist.name },
+                        onSelect = { pid = playlists[it].playlist.id },
                     )
                 }
                 if (cats.isEmpty()) {
@@ -462,10 +463,8 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                 title = "Guide updates",
                 body = "How often the TV guide is downloaded again while the app is open.",
                 value = SettingValue.Choice(if (vm.settings.guideHours == 0) "Off" else "Every ${vm.settings.guideHours} hours"),
-                onClick = {
-                    val i = intervals.indexOf(vm.settings.guideHours)
-                    vm.settings.guideHours = intervals[(i + 1).mod(intervals.size)]
-                },
+                options = intervals.map { if (it == 0) "Off" else "Every $it hours" },
+                onSelect = { vm.settings.guideHours = intervals[it] },
             )
             SettingRow(
                 title = "Update guide now",
@@ -490,7 +489,6 @@ private val Languages = listOf("", "en", "fr", "de", "es", "it", "pt", "nl", "pl
 private fun languageLabel(code: String): String =
     if (code.isEmpty()) "Same as the TV" else Playback.languageName(code) ?: code
 
-private fun next(code: String): String = Languages[(Languages.indexOf(code) + 1).mod(Languages.size)]
 
 @Composable
 private fun PlaybackSettingsPane(vm: AppViewModel) {
@@ -557,13 +555,15 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 title = "Quality limit",
                 body = "Skips sources above this quality, for slower connections or TVs that struggle with 4K.",
                 value = SettingValue.Choice(listOf("None", "1080p", "720p")[s.maxQuality.coerceIn(0, 2)]),
-                onClick = { s.maxQuality = (s.maxQuality + 1) % 3 },
+                options = listOf("None", "1080p", "720p"),
+                onSelect = { s.maxQuality = it },
             )
             SettingRow(
                 title = "HDR",
                 body = "Auto hides Dolby Vision your TV can't show and puts HDR last if your TV has none. Prefer SDR lists normal versions first. SDR only hides HDR and Dolby Vision. No Dolby Vision hides only Dolby Vision.",
                 value = SettingValue.Choice(com.zapp.tv.data.PictureFilter.label(s.hdrMode)),
-                onClick = { s.hdrMode = (s.hdrMode + 1) % 4 },
+                options = (0..3).map { com.zapp.tv.data.PictureFilter.label(it) },
+                onSelect = { s.hdrMode = it },
             )
             SettingRow(
                 title = "Remember source",
@@ -587,13 +587,15 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 title = "Skip intros",
                 body = "Uses IntroDB's community timings, where an episode has them.",
                 value = SettingValue.Choice(listOf("Off", "Show button", "Automatically")[s.skipIntro.coerceIn(0, 2)]),
-                onClick = { s.skipIntro = (s.skipIntro + 1) % 3 },
+                options = listOf("Off", "Show button", "Automatically"),
+                onSelect = { s.skipIntro = it },
             )
             SettingRow(
                 title = "Skip recaps",
                 body = "\"Previously on…\" at the start of episodes.",
                 value = SettingValue.Choice(listOf("Off", "Show button", "Automatically")[s.skipRecap.coerceIn(0, 2)]),
-                onClick = { s.skipRecap = (s.skipRecap + 1) % 3 },
+                options = listOf("Off", "Show button", "Automatically"),
+                onSelect = { s.skipRecap = it },
             )
             SettingRow(
                 title = "Spoiler shield",
@@ -611,7 +613,8 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 title = "Next episode without known credits",
                 body = "Most episodes have their credits marked, and Next episode appears when they start. For ones that don't, this is when it appears.",
                 value = SettingValue.Choice(NEXT_AT_LABELS[s.nextAt.coerceIn(0, NEXT_AT_LABELS.size - 1)]),
-                onClick = { s.nextAt = (s.nextAt + 1) % NEXT_AT_LABELS.size },
+                options = NEXT_AT_LABELS,
+                onSelect = { s.nextAt = it },
             )
             SettingRow(
                 title = "Suggestions at the end",
@@ -632,7 +635,8 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                         else -> " The screen may go black for a moment."
                     },
                 value = SettingValue.Choice(listOf("Off", "On", "On, switch back after")[s.frameRateMode.coerceIn(0, 2)]),
-                onClick = { s.frameRateMode = (s.frameRateMode + 1) % 3 },
+                options = listOf("Off", "On", "On, switch back after"),
+                onSelect = { s.frameRateMode = it },
             )
             SettingRow(
                 title = "Match resolution",
@@ -647,7 +651,8 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 title = "Audio language",
                 body = "Used when there's more than one language. You can still switch in the player.",
                 value = SettingValue.Choice(languageLabel(s.audioLanguage)),
-                onClick = { s.audioLanguage = next(s.audioLanguage) },
+                options = Languages.map(::languageLabel),
+                onSelect = { s.audioLanguage = Languages[it] },
             )
             SettingRow(
                 title = "Bigger buffer",
@@ -703,37 +708,43 @@ private fun SubtitleSettings(vm: AppViewModel) {
             title = "Films and series",
             body = "Turns subtitles on by themselves for films and series. Font, size and timing are also in the player's Subtitles menu.",
             value = SettingValue.Choice(if (s.vodSubtitlesOn) "On" else "Off"),
-            onClick = { s.vodSubtitlesOn = !s.vodSubtitlesOn },
+            options = listOf("On", "Off"),
+            onSelect = { s.vodSubtitlesOn = it == 0 },
         )
         SettingRow(
             title = "Live TV",
             body = "Turns subtitles on by themselves when a channel has them.",
             value = SettingValue.Choice(if (s.subtitlesOn) "On" else "Off"),
-            onClick = { s.subtitlesOn = !s.subtitlesOn },
+            options = listOf("On", "Off"),
+            onSelect = { s.subtitlesOn = it == 0 },
         )
         SettingRow(
             title = "Language",
             body = "Preferred language when subtitles turn on by themselves.",
             value = SettingValue.Choice(languageLabel(s.subtitleLanguage)),
-            onClick = { s.subtitleLanguage = next(s.subtitleLanguage) },
+            options = Languages.map(::languageLabel),
+            onSelect = { s.subtitleLanguage = Languages[it] },
         )
         SettingRow(
             title = "Size",
             body = "For text subtitles and captions. Picture-based (DVB) subtitles keep the broadcaster's look.",
             value = SettingValue.Choice(sizes[s.subtitleSize.coerceIn(0, 3)]),
-            onClick = { s.subtitleSize = (s.subtitleSize + 1).mod(sizes.size) },
+            options = sizes,
+            onSelect = { s.subtitleSize = it },
         )
         SettingRow(
             title = "Style",
             body = "How the text stands out from the picture.",
             value = SettingValue.Choice(styles[s.subtitleStyle.coerceIn(0, 2)]),
-            onClick = { s.subtitleStyle = (s.subtitleStyle + 1).mod(styles.size) },
+            options = styles,
+            onSelect = { s.subtitleStyle = it },
         )
         SettingRow(
             title = "Position",
             body = "Raise subtitles if the edge of your TV hides them.",
             value = SettingValue.Choice(if (s.subtitleRaised) "Raised" else "Bottom"),
-            onClick = { s.subtitleRaised = !s.subtitleRaised },
+            options = listOf("Bottom", "Raised"),
+            onSelect = { s.subtitleRaised = it == 1 },
         )
     }
 }
@@ -1506,10 +1517,8 @@ private fun DebridSection(vm: AppViewModel, mvm: MediaViewModel, onPhone: () -> 
             title = "Try first",
             body = "Which service a torrent source goes to first. If it doesn't have it, the others are tried. A source from an add-on that names a service goes there first.",
             value = SettingValue.Choice(connectedNow.firstOrNull { it.id == first }?.name ?: "In the order above"),
-            onClick = {
-                val i = options.indexOf(first).coerceAtLeast(0)
-                mvm.settings.debridFirst = options[(i + 1) % options.size]
-            },
+            options = listOf("In the order above") + connectedNow.map { it.name },
+            onSelect = { mvm.settings.debridFirst = options[it] },
         )
     }
     mvm.message?.let { Text(it, color = ZappColors.Signal, fontSize = TextSize.Small) }
@@ -1673,13 +1682,15 @@ private fun AppearancePane(vm: AppViewModel) {
             title = "Title lettering",
             body = "How film and series names are written when there's no logo.",
             value = SettingValue.Choice(listOf("Cinematic", "Clean modern", "Bold condensed")[s.titleFont.coerceIn(0, 2)]),
-            onClick = { s.titleFont = (s.titleFont + 1) % 3 },
+            options = listOf("Cinematic", "Clean modern", "Bold condensed"),
+                onSelect = { s.titleFont = it },
         )
         SettingRow(
             title = "Glow strength",
             body = "How strongly the theme's colour glows across the page.",
             value = SettingValue.Choice(listOf("Subtle", "Normal", "Vivid")[s.glowLevel.coerceIn(0, 2)]),
-            onClick = { s.glowLevel = (s.glowLevel + 1) % 3 },
+            options = listOf("Subtle", "Normal", "Vivid"),
+                onSelect = { s.glowLevel = it },
         )
         SettingRow(
             title = "Seasonal touches",
@@ -1693,7 +1704,8 @@ private fun AppearancePane(vm: AppViewModel) {
             title = "Corners",
             body = "The corners of posters and cards, and an optional thin border.",
             value = SettingValue.Choice(listOf("Rounded", "Square", "Rounded with border")[s.cardStyle.coerceIn(0, 2)]),
-            onClick = { s.cardStyle = (s.cardStyle + 1) % 3 },
+            options = listOf("Rounded", "Square", "Rounded with border"),
+                onSelect = { s.cardStyle = it },
         )
         SettingRow(
             title = "Glossy cards",
@@ -1713,7 +1725,8 @@ private fun AppearancePane(vm: AppViewModel) {
             title = "Focus outline",
             body = "How thick the outline is around the card you're on.",
             value = SettingValue.Choice(listOf("Thin", "Medium", "Thick")[s.focusRing.coerceIn(0, 2)]),
-            onClick = { s.focusRing = (s.focusRing + 1) % 3 },
+            options = listOf("Thin", "Medium", "Thick"),
+                onSelect = { s.focusRing = it },
         )
         SettingRow(
             title = "Pulsing glow",
@@ -1758,19 +1771,15 @@ private fun AppearancePane(vm: AppViewModel) {
                 title = "Start after",
                 body = "How long you rest on a title on Home before its trailer begins.",
                 value = SettingValue.Choice(if (s.trailerDelay == 0) "Straight away" else "${s.trailerDelay} seconds"),
-                onClick = {
-                    val options = listOf(0, 2, 4, 8, 15)
-                    s.trailerDelay = options[(options.indexOf(s.trailerDelay) + 1).mod(options.size)]
-                },
+                options = listOf(0, 2, 4, 8, 15).map { if (it == 0) "Straight away" else "$it seconds" },
+                onSelect = { s.trailerDelay = listOf(0, 2, 4, 8, 15)[it] },
             )
             SettingRow(
                 title = "Start after, on details pages",
                 body = "How long a details page waits before its trailer begins.",
                 value = SettingValue.Choice(if (s.detailTrailerDelay == 0) "Straight away" else "${s.detailTrailerDelay} seconds"),
-                onClick = {
-                    val options = listOf(0, 2, 4, 6, 8, 15)
-                    s.detailTrailerDelay = options[(options.indexOf(s.detailTrailerDelay) + 1).mod(options.size)]
-                },
+                options = listOf(0, 2, 4, 6, 8, 15).map { if (it == 0) "Straight away" else "$it seconds" },
+                onSelect = { s.detailTrailerDelay = listOf(0, 2, 4, 6, 8, 15)[it] },
             )
             SettingRow(
                 title = "Trailer sound",
@@ -1783,7 +1792,8 @@ private fun AppearancePane(vm: AppViewModel) {
                 body = "The sharpest picture trailers may use, where this TV can play it smoothly." +
                     if (TrailerDevice.small) " This box has 2 GB of memory or less: if 4K trailers stall, choose 1440p." else "",
                 value = SettingValue.Choice(listOf("1080p", "1440p", "4K")[s.trailerQuality.coerceIn(0, 2)]),
-                onClick = { s.trailerQuality = (s.trailerQuality + 1) % 3 },
+                options = listOf("1080p", "1440p", "4K"),
+                onSelect = { s.trailerQuality = it },
             )
             SettingRow(
                 title = "Collection theme music",
@@ -1796,10 +1806,8 @@ private fun AppearancePane(vm: AppViewModel) {
                     title = "Theme music volume",
                     body = "How loud the theme plays behind a collection.",
                     value = SettingValue.Choice("${s.themeVolume}%"),
-                    onClick = {
-                        val options = listOf(15, 30, 45, 60)
-                        s.themeVolume = options[(options.indexOf(s.themeVolume) + 1).mod(options.size)]
-                    },
+                    options = listOf(15, 30, 45, 60).map { "$it%" },
+                    onSelect = { s.themeVolume = listOf(15, 30, 45, 60)[it] },
                 )
             }
             SettingRow(
@@ -1903,10 +1911,8 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
                 title = "Size of every row",
                 body = "Sets the poster size of all your rows at once (Continue watching keeps its own). You can still change one row on its own afterwards.",
                 value = SettingValue.Choice(same?.let { sizes[it.coerceIn(0, 2)] } ?: "Mixed"),
-                onClick = {
-                    val next = ((same ?: 0) + 1) % 3
-                    update(rows.map { if (it.id == CONTINUE_ROW) it else it.copy(size = next) })
-                },
+                options = sizes,
+                onSelect = { next -> update(rows.map { if (it.id == CONTINUE_ROW) it else it.copy(size = next) }) },
             )
         }
         item(key = "gap") {
@@ -1915,7 +1921,8 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
                 title = "Poster spacing",
                 body = "How much space there is between posters in every row.",
                 value = SettingValue.Choice(listOf("Tight", "Normal", "Roomy", "Wide")[s.cardGap.coerceIn(0, 3)]),
-                onClick = { s.cardGap = (s.cardGap + 1) % 4 },
+                options = listOf("Tight", "Normal", "Roomy", "Wide"),
+                onSelect = { s.cardGap = it },
             )
         }
         item(key = "top10") {
@@ -2288,13 +2295,29 @@ fun SettingRow(
     title: String,
     body: String,
     value: SettingValue,
-    onClick: () -> Unit,
+    onClick: () -> Unit = {},
     focusRequester: FocusRequester? = null,
+    /** Every choice there is: OK opens them in a list under the row to pick from. */
+    options: List<String>? = null,
+    onSelect: ((Int) -> Unit)? = null,
 ) {
     val isNew = NewSettings.isNew(title)
     val atFoot = LocalHelpAtFoot.current
+    var picking by remember { mutableStateOf(false) }
+    val hasList = options != null && onSelect != null && options.size > 1
+    if (picking && hasList) {
+        ChoiceDropdown(
+            options = options!!,
+            selected = options.indexOf((value as? SettingValue.Choice)?.label),
+            onSelect = { i ->
+                picking = false
+                onSelect!!(i)
+            },
+            onClose = { picking = false },
+        )
+    }
     FocusSurface(
-        onClick = onClick,
+        onClick = { if (hasList) picking = true else onClick() },
         modifier = Modifier
             .fillMaxWidth()
             .drawBehind {
@@ -2762,7 +2785,8 @@ internal fun Top10Pane(mvm: MediaViewModel, onDone: () -> Unit) {
                     title = "Add",
                     body = "Films and series are separate rows. Choosing both adds two rows.",
                     value = SettingValue.Choice(listOf("Films and series", "Films", "Series")[kinds]),
-                    onClick = { kinds = (kinds + 1) % 3 },
+                    options = listOf("Films and series", "Films", "Series"),
+                    onSelect = { kinds = it },
                 )
             }
             item(key = "svcHead") { SettingsCaption("Services in ${t.country(country)?.name ?: country}") }
@@ -2831,6 +2855,79 @@ internal fun TextResultDialog(title: String, text: String, onClose: () -> Unit) 
             }
             Spacer(Modifier.height(6.dp))
             ZButton("Close", onClose, style = ButtonStyle.Primary, focusRequester = close)
+        }
+    }
+}
+
+
+/**
+ * A setting's choices in a list just under (or, near the bottom of the screen, just over) its row,
+ * on the right where its value is. The current one is ticked and focused; OK picks, Back closes.
+ */
+@Composable
+private fun ChoiceDropdown(options: List<String>, selected: Int, onSelect: (Int) -> Unit, onClose: () -> Unit) {
+    val requesters = remember(options) { options.map { FocusRequester() } }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (selected - 2).coerceAtLeast(0))
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(60)
+        requesters.getOrNull(selected.coerceAtLeast(0))?.tryRequest()
+    }
+    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.roundToPx() }
+    val position = remember(gap) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: androidx.compose.ui.unit.IntRect,
+                windowSize: androidx.compose.ui.unit.IntSize,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                popupContentSize: androidx.compose.ui.unit.IntSize,
+            ): androidx.compose.ui.unit.IntOffset {
+                val x = (anchorBounds.right - popupContentSize.width).coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+                val below = anchorBounds.bottom + gap
+                val y = if (below + popupContentSize.height <= windowSize.height) below
+                else (anchorBounds.top - gap - popupContentSize.height).coerceAtLeast(0)
+                return androidx.compose.ui.unit.IntOffset(x, y)
+            }
+        }
+    }
+    androidx.compose.ui.window.Popup(
+        popupPositionProvider = position,
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+    ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .wrapFocus()
+                .width(300.dp)
+                .heightIn(max = 340.dp)
+                .clip(Shapes.Panel)
+                .background(ZappColors.Panel)
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            items(options.size) { i ->
+                FocusSurface(
+                    onClick = { onSelect(i) },
+                    modifier = Modifier.fillMaxWidth(),
+                    focusRequester = requesters[i],
+                    shape = RoundedCornerShape(10.dp),
+                    focusScale = 1f,
+                ) { focused ->
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            options[i],
+                            fontSize = TextSize.Body,
+                            fontWeight = if (i == selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (focused) ZappColors.OnFocus else ZappColors.Text,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(if (i == selected) "✓" else "", fontSize = TextSize.Body, color = if (focused) ZappColors.OnFocusDim else ZappColors.Brand1)
+                    }
+                }
+            }
         }
     }
 }

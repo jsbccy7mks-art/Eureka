@@ -405,7 +405,8 @@ private fun ProfileDialog(mvm: MediaViewModel, profile: Profile?, onClose: () ->
                     title = "Age limit",
                     body = "Films up to this UK rating. Series are ones made for children (and families, from PG).",
                     value = SettingValue.Choice(listOf("Up to U", "Up to PG", "Up to 12")[limit]),
-                    onClick = { limit = (limit + 1) % 3 },
+                    options = listOf("Up to U", "Up to PG", "Up to 12"),
+                    onSelect = { limit = it },
                 )
             }
             if (profile != null) {
