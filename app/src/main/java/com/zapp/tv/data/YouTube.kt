@@ -272,7 +272,10 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
             )
             .firstOrNull()
         val hls = sd.optString("hlsManifestUrl").takeIf { it.startsWith("http") }
-        if (offered > 0) notes?.add("$who offered up to ${offered}p, this box can play ${video?.optInt("height")?.let { "${it}p" } ?: "none of it"}")
+        if (offered > 0) notes?.add(
+            "$who offered up to ${offered}p; asked for up to ${maxHeight}p; " +
+                (video?.let { "chose ${it.optInt("height")}p ${codecName(it.optString("mimeType"))}" } ?: "this box can't play any of it in that size"),
+        )
         if (video != null && audio != null) {
             // Checked before the player gets them: links YouTube won't let download are skipped at once,
             // instead of the player finding out (slowly) and the backup starting late.
@@ -293,6 +296,13 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
     // ------------------------------------------------------------ what this TV can decode
 
     private val decoderCache = ConcurrentHashMap<String, Boolean>()
+
+    private fun codecName(mime: String) = when {
+        mime.contains("av01") -> "AV1"
+        mime.contains("vp9") || mime.contains("vp09") -> "VP9"
+        mime.contains("avc1") -> "H.264"
+        else -> ""
+    }
 
     private fun isHdr(f: JSONObject): Boolean {
         val transfer = f.optJSONObject("colorInfo")?.optString("transferCharacteristics").orEmpty()

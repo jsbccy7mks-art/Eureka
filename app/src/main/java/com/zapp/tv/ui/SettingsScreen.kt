@@ -814,16 +814,27 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
                 onClick = onPhoneSetup,
             )
             var trailerTest by remember { mutableStateOf<String?>(null) }
+            var testShown by remember { mutableStateOf(false) }
             val testScope = androidx.compose.runtime.rememberCoroutineScope()
             SettingRow(
                 title = "Test trailers",
-                body = trailerTest ?: "Checks trailers at 1080p and 4K, the IMDb backup and theme tunes, and says what went wrong if not.",
+                body = when (trailerTest) {
+                    null -> "Checks trailers at 1080p and 4K, the IMDb backup and theme tunes, and says what went wrong if not."
+                    "Testing…" -> "Testing…"
+                    else -> "Done. Press OK to test again."
+                },
                 value = if (trailerTest == "Testing…") SettingValue.Choice("Testing…") else SettingValue.Action,
                 onClick = {
-                    trailerTest = "Testing…"
-                    testScope.launch { trailerTest = (context.applicationContext as com.zapp.tv.ZappApp).youtube.test() }
+                    if (trailerTest != "Testing…") {
+                        trailerTest = "Testing…"
+                        testScope.launch {
+                            trailerTest = (context.applicationContext as com.zapp.tv.ZappApp).youtube.test()
+                            testShown = true
+                        }
+                    }
                 },
             )
+            if (testShown && trailerTest != null) TextResultDialog("Trailer test", trailerTest.orEmpty()) { testShown = false }
             SettingRow(
                 title = "Show frame rate",
                 body = "A small counter at the top of the screen: frames per second and how many were slow.",
@@ -2782,3 +2793,35 @@ internal fun Top10Pane(mvm: MediaViewModel, onDone: () -> Unit) {
 
 /** Settings, Playback: when Next episode appears on episodes with no known credits. */
 val NEXT_AT_LABELS = listOf("When it ends", "At 97%", "At 98%", "At 99%", "1 min before the end", "2 min before the end", "3 min before the end")
+
+
+/** A result too long for the help line (the trailer test): all of it, each part on its own line. */
+@Composable
+internal fun TextResultDialog(title: String, text: String, onClose: () -> Unit) {
+    val close = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(60)
+        close.tryRequest()
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        DialogBlurBehind()
+        Column(
+            Modifier.wrapFocus().width(760.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(horizontal = 28.dp, vertical = 24.dp),
+        ) {
+            Text(title, fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(14.dp))
+            text.split("\n").forEach { part ->
+                val label = part.substringBefore(": ", "")
+                val rest = if (label.isEmpty()) part else part.substringAfter(": ")
+                if (label.isNotEmpty()) Text(label, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold)
+                Text(rest, color = ZappColors.Dim, fontSize = TextSize.Small)
+                Spacer(Modifier.height(10.dp))
+            }
+            Spacer(Modifier.height(6.dp))
+            ZButton("Close", onClose, style = ButtonStyle.Primary, focusRequester = close)
+        }
+    }
+}

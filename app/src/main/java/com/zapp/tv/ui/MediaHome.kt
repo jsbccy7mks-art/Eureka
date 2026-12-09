@@ -125,7 +125,8 @@ fun ImmersiveLayout(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenHeight = maxHeight
-        val heroHeight = screenHeight * 0.47f
+        // A little shorter than before, so the first row sits higher.
+        val heroHeight = screenHeight * 0.41f
         val backdropUrl = hero?.meta?.let { it.background ?: detail?.preview?.background ?: it.poster }
         // The hero breathes: once the trailer is actually playing, the text steps back and the picture
         // grows; the moment you move, it all comes back.
@@ -141,12 +142,12 @@ fun ImmersiveLayout(
         // Playing: the details go completely, leaving just the title's logo, top left.
         val textAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 0f else 1f, tween(if (breathe) 700 else 250), label = "breathe")
         val logoAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 1f else 0f, tween(if (breathe) 700 else 200), label = "logo")
-        val grow by androidx.compose.animation.core.animateFloatAsState(if (breathe) 1f else 0f, tween(if (breathe) 1600 else 450, easing = TrailerGlide), label = "grow")
         Backdrop(
             backdropUrl,
             trailer = detail?.takeIf { it.preview.id == hero?.meta?.id }?.trailerYoutube,
             trailerKey = hero?.meta?.id,
-            grow = grow,
+            // The trailer stays where the picture is (top right); it no longer grows.
+            grow = 0f,
             onTrailer = { trailerOn = it },
         )
         // The title's colour tints the glow behind the whole screen, sidebar included.
@@ -233,14 +234,14 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
         Box(
             Modifier
                 .align(Alignment.TopEnd)
-                // A whole 16:9 picture sitting higher up, so the rows cover only its faded edge
-                // and the picture (and trailer) isn't cut off behind the cards.
-                .fillMaxHeight(0.66f)
+                // A whole 16:9 picture ending just below the header, so the rows cover only its
+                // faded bottom edge and the picture (and trailer) isn't cut off behind the cards.
+                .fillMaxHeight(0.52f)
                 .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
                 // While the trailer plays it glides to the middle of the screen and grows. Only moved
                 // and scaled (never re-laid out), so it stays smooth.
                 .graphicsLayer {
-                    val w = fullH * 0.66f * 16f / 9f
+                    val w = fullH * 0.52f * 16f / 9f
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     val k = 1f + 0.3f * grow
                     scaleX = k
@@ -257,7 +258,7 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
                         drawRect(Brush.horizontalGradient(*easedMask(start = 1f, end = 1f - 0.22f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                         drawRect(Brush.verticalGradient(*easedMask(start = 0f, end = 0.1f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                     }
-                    drawRect(Brush.verticalGradient(*easedMask(start = 1f, end = 0.62f - 0.08f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    drawRect(Brush.verticalGradient(*easedMask(start = 1f, end = 0.76f - 0.08f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                 },
         ) {
             Crossfade(

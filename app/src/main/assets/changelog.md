@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.98.2
+
+**Changed**
+- Home: the trailer no longer grows across the screen. It stays where the picture is, top right.
+- Home: the picture and trailer are shorter, so the posters cover only a thin faded strip at the
+  bottom instead of a large part of it.
+- Home: the header is shorter, so the first row sits higher.
+- Test trailers now opens all the results in a panel instead of the cut-off help line. The 4K
+  line says what was asked for, what YouTube offered and which size and format Axon chose.
+
 ## 0.98.1
 
 **Changed**
