@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.99.4
+
+**New**
+- Looks: Settings, Appearance, Style now has a Look setting. Axon is today's style, exactly as
+  you have it set. Cinema (true black, gold, film-poster lettering), Bold streaming (pure black,
+  big bold type, one red accent) and Adaptive art (the page glows in the colours of the title
+  you're on) bring their own colours, lettering, cards and focus outline to every page. Switching
+  back to Axon puts all your own settings back.
+- New Home headers: Letterbox (a cinema screen in the middle with the title under it), Billboard
+  (artwork and trailer right across the top, a big title on the left), Poster stage (a large poster
+  beside the details) and Minimal (just the title and facts, with the rows sitting higher).
+  Each Look has its own; "Home header" in the same place lets you mix, for example Cinema with
+  the Billboard header. Classic is today's header and stays the default for Axon.
+- Trailers always play as a whole picture, never cropped or enlarged, in every header.
+
 ## 0.99.3
 
 **Changed**

@@ -1606,6 +1606,24 @@ private fun AddAddonDialog(mvm: MediaViewModel, onClose: () -> Unit) {
 private fun AppearancePane(vm: AppViewModel) {
     val s = vm.settings
     Column(Modifier.verticalScroll(rememberScrollState())) {
+        val look = Look.byId(s.look)
+        val heroNow = HeroStyle.byId(s.heroStyle)
+        SettingsGroup("Style", look.label + ", header: " + (heroNow?.label ?: "the look's own"), startOpen = true) {
+        SettingRow(
+            title = "Look",
+            body = look.blurb + " Axon keeps the settings below; the other looks bring their own colours, lettering and highlights.",
+            value = SettingValue.Choice(look.label),
+            options = Look.values().map { it.label },
+            onSelect = { s.look = Look.values()[it].id },
+        )
+        SettingRow(
+            title = "Home header",
+            body = "How the top of Home looks: the big picture, title and details. Each look has its own; pick one here to mix.",
+            value = SettingValue.Choice(heroNow?.label ?: ("Look's own (" + look.defaultHero.label + ")")),
+            options = listOf("Look's own (" + look.defaultHero.label + ")") + HeroStyle.values().map { it.label },
+            onSelect = { s.heroStyle = if (it == 0) "auto" else HeroStyle.values()[it - 1].id },
+        )
+        }
         SettingsGroup("Theme", (Palettes.all.firstOrNull { it.id == s.theme }?.name ?: "Custom") + ": colours for the glow, highlights and progress bars", startOpen = true) {
         Row(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             (Palettes.all + Palettes.custom(s.customColors.first, s.customColors.second)).forEach { p ->

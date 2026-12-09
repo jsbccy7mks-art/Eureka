@@ -222,7 +222,7 @@ class Settings(context: Context) {
         set(value) {
             themeState.value = value
             prefs.edit().putString("theme", value).apply()
-            applyTheme()
+            applyLook()
         }
 
     /** Custom theme: two swatch numbers (see Palettes.Swatches). */
@@ -231,7 +231,7 @@ class Settings(context: Context) {
         set(value) {
             customState.value = value
             prefs.edit().putInt("custom1", value.first).putInt("custom2", value.second).apply()
-            applyTheme()
+            applyLook()
         }
     private val customState = mutableStateOf(prefs.getInt("custom1", 0) to prefs.getInt("custom2", 7))
 
@@ -735,7 +735,8 @@ class Settings(context: Context) {
         get() = glowLevelState.intValue
         set(value) { glowLevelState.intValue = value; prefs.edit().putInt("glowLevel", value).apply(); com.zapp.tv.ui.FocusStyle.glowLevel = value }
 
-    init {
+    /** Puts every saved appearance setting into effect (the Look is laid over them afterwards). */
+    private fun loadAppearance() {
         com.zapp.tv.ui.FocusStyle.ringWidth = ringWidthFor(prefs.getInt("focusRing", 1))
         com.zapp.tv.ui.FocusStyle.glow = prefs.getBoolean("focusGlow", true)
         com.zapp.tv.ui.FocusStyle.artGlow = prefs.getBoolean("artGlow", true)
@@ -754,6 +755,42 @@ class Settings(context: Context) {
         com.zapp.tv.ui.FocusStyle.cardGap = prefs.getInt("cardGap", 1)
         com.zapp.tv.ui.FocusStyle.glowLevel = prefs.getInt("glowLevel", 1)
         com.zapp.tv.ui.FocusStyle.gloss = prefs.getBoolean("gloss", true)
+    }
+
+    private val lookIdState = mutableStateOf(prefs.getString("look", "axon") ?: "axon")
+    private val heroStyleState = mutableStateOf(prefs.getString("heroStyle", "auto") ?: "auto")
+
+    /** The Look: "axon" (today's style) or "cinema", "bold", "adaptive" (see ui/Look.kt). */
+    var look: String
+        get() = lookIdState.value
+        set(value) {
+            lookIdState.value = value
+            prefs.edit().putString("look", value).apply()
+            applyLook()
+        }
+
+    /** The Home header: "auto" (the Look's own) or a HeroStyle id. */
+    var heroStyle: String
+        get() = heroStyleState.value
+        set(value) {
+            heroStyleState.value = value
+            prefs.edit().putString("heroStyle", value).apply()
+            applyLook()
+        }
+
+    /**
+     * The Look on top of your own colour theme and appearance settings. Those are put back first, so
+     * choosing Axon again brings back every one of them exactly as you had them.
+     */
+    private fun applyLook() {
+        applyTheme()
+        loadAppearance()
+        com.zapp.tv.ui.LookState.apply(com.zapp.tv.ui.Look.byId(look), com.zapp.tv.ui.HeroStyle.byId(heroStyle))
+    }
+
+    init {
+        loadAppearance()
+        applyLook()
     }
 
     private val cachedOnlyState = mutableStateOf(prefs.getBoolean("cachedOnly", false))

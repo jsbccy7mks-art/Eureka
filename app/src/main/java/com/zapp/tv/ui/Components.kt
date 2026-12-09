@@ -538,8 +538,10 @@ val LocalRingTint = androidx.compose.runtime.compositionLocalOf<Color?> { null }
 
 fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFocusRing(corner: Float, pulse: Float, alpha: Float = 1f, tint: Color? = null) {
     val stroke = FocusStyle.ringWidth.dp.toPx()
+    // The Look's own outline colour (gold, white, the title's colour), unless something else asked for one.
+    val t = tint ?: LookState.ringColor()
     drawRoundRect(
-        brush = Brush.linearGradient(if (tint != null) listOf(tint.compositeOverWhite(), tint) else listOf(ZappColors.Focus, ZappColors.Brand2.copy(alpha = 0.9f).compositeOverWhite())),
+        brush = Brush.linearGradient(if (t != null) listOf(t.compositeOverWhite(), t) else listOf(ZappColors.Focus, ZappColors.Brand2.copy(alpha = 0.9f).compositeOverWhite())),
         topLeft = Offset(stroke / 2, stroke / 2),
         size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
         cornerRadius = androidx.compose.ui.geometry.CornerRadius((corner - stroke / 2).coerceAtLeast(0f)),

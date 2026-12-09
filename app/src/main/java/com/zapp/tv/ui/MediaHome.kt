@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -125,8 +126,15 @@ fun ImmersiveLayout(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenHeight = maxHeight
-        // A little shorter than before, so the first row sits higher.
-        val heroHeight = screenHeight * 0.41f
+        val style = LookState.hero
+        // A little shorter than before, so the first row sits higher (more room for the bigger
+        // headers, less for Minimal).
+        val heroHeight = screenHeight * when (style) {
+            HeroStyle.Classic, HeroStyle.Letterbox -> 0.41f
+            HeroStyle.Billboard -> 0.46f
+            HeroStyle.PosterStage -> 0.45f
+            HeroStyle.Minimal -> 0.2f
+        }
         val backdropUrl = hero?.meta?.let { it.background ?: detail?.preview?.background ?: it.poster }
         // The details stay put while the trailer plays (it sits top right, clear of them).
         var trailerOn by remember { mutableStateOf(false) }
@@ -134,14 +142,18 @@ fun ImmersiveLayout(
         // Playing: the details go completely, leaving just the title's logo, top left.
         val textAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 0f else 1f, tween(if (breathe) 700 else 250), label = "breathe")
         val logoAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 1f else 0f, tween(if (breathe) 700 else 200), label = "logo")
-        Backdrop(
-            backdropUrl,
-            trailer = detail?.takeIf { it.preview.id == hero?.meta?.id }?.trailerYoutube,
-            trailerKey = hero?.meta?.id,
-            // The trailer stays where the picture is (top right); it no longer grows.
-            grow = 0f,
-            onTrailer = { trailerOn = it },
-        )
+        // Minimal has no picture (and so no trailer).
+        if (style != HeroStyle.Minimal) {
+            Backdrop(
+                backdropUrl,
+                trailer = detail?.takeIf { it.preview.id == hero?.meta?.id }?.trailerYoutube,
+                trailerKey = hero?.meta?.id,
+                // The trailer stays where the picture is; it no longer grows.
+                grow = 0f,
+                onTrailer = { trailerOn = it },
+                style = style,
+            )
+        }
         // The title's colour tints the glow behind the whole screen, sidebar included.
         val art = rememberArtColor(hero?.meta?.poster ?: backdropUrl)
         LaunchedEffect(art) { ArtTint.color = art }
@@ -172,7 +184,7 @@ fun ImmersiveLayout(
             when {
                 header != null -> header()
                 hero == null && placeholder != null -> placeholder()
-                else -> HeroInfo(hero, detail, heroRatings)
+                else -> HeroInfo(hero, detail, heroRatings, style)
             }
         }
         val shownHero = hero
@@ -217,19 +229,24 @@ fun easedFade(start: Float, end: Float): Array<Pair<Float, Color>> {
 
 /** Artwork of the title you're on, filling the top right and fading into the page. */
 @Composable
-private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = null, grow: Float = 0f, onTrailer: (Boolean) -> Unit = {}) {
+private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = null, grow: Float = 0f, onTrailer: (Boolean) -> Unit = {}, style: HeroStyle = HeroStyle.Classic) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val fullW = constraints.maxWidth.toFloat()
         val fullH = constraints.maxHeight.toFloat()
+        // Where the picture sits: top right (Classic, Poster stage), in the middle like a cinema
+        // screen (Letterbox) or right across the top (Billboard). Always a whole 16:9 picture, so a
+        // trailer is never cropped or enlarged.
+        val placement: Modifier = when (style) {
+            HeroStyle.Letterbox -> Modifier.align(Alignment.TopCenter).fillMaxHeight(0.5f).aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
+            HeroStyle.Billboard -> Modifier.align(Alignment.TopEnd).fillMaxHeight(0.66f).aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
+            else -> Modifier.align(Alignment.TopEnd).fillMaxHeight(0.52f).aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
+        }
         // The picture itself fades out (rather than being covered with page colour), so whatever is
         // behind it, the glow included, shows through evenly right up to the sidebar.
         Box(
-            Modifier
-                .align(Alignment.TopEnd)
+            placement
                 // A whole 16:9 picture ending just below the header, so the rows cover only its
                 // faded bottom edge and the picture (and trailer) isn't cut off behind the cards.
-                .fillMaxHeight(0.52f)
-                .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
                 // While the trailer plays it glides to the middle of the screen and grows. Only moved
                 // and scaled (never re-laid out), so it stays smooth.
                 .graphicsLayer {
@@ -244,6 +261,25 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
                 .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
+                    when (style) {
+                        HeroStyle.Letterbox -> {
+                            // A vignette: soft on every edge, like a screen in a dark cinema.
+                            val dst = androidx.compose.ui.graphics.BlendMode.DstIn
+                            drawRect(Brush.horizontalGradient(*easedMask(start = 0f, end = 0.24f)), blendMode = dst)
+                            drawRect(Brush.horizontalGradient(*easedMask(start = 1f, end = 0.76f)), blendMode = dst)
+                            drawRect(Brush.verticalGradient(*easedMask(start = 0f, end = 0.08f)), blendMode = dst)
+                            drawRect(Brush.verticalGradient(*easedMask(start = 1f, end = 0.62f)), blendMode = dst)
+                            return@drawWithContent
+                        }
+                        HeroStyle.Billboard -> {
+                            // Clear under the title on the left, and fading out before the rows.
+                            val dst = androidx.compose.ui.graphics.BlendMode.DstIn
+                            drawRect(Brush.horizontalGradient(*easedMask(start = 0f, end = 0.8f)), blendMode = dst)
+                            drawRect(Brush.verticalGradient(*easedMask(start = 0.74f, end = 0.42f)), blendMode = dst)
+                            return@drawWithContent
+                        }
+                        else -> Unit
+                    }
                     // A long soft fade on the left at rest; while playing, gentle fades on every edge.
                     drawRect(Brush.horizontalGradient(*easedMask(start = 0f, end = 0.5f - 0.28f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                     if (grow > 0f) {
@@ -281,7 +317,11 @@ fun easedMask(start: Float, end: Float): Array<Pair<Float, Color>> =
     easedFade(start, end).map { (pos, c) -> pos to Color.Black.copy(alpha = 1f - c.alpha) }.toTypedArray()
 
 @Composable
-private fun HeroInfo(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, ratings: Pair<String, List<com.zapp.tv.data.RatingBadge>>? = null) {
+private fun HeroInfo(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, ratings: Pair<String, List<com.zapp.tv.data.RatingBadge>>? = null, style: HeroStyle = HeroStyle.Classic) {
+    if (style != HeroStyle.Classic) {
+        StyledHero(item, detail, ratings, style)
+        return
+    }
     // Fixed slots (label, title, facts, two lines of text, one line of cast), so moving between
     // titles only changes what's shown, never where it sits.
     // A fixed-size block sitting low in the header, just above the rows: same place for every title.
@@ -368,6 +408,176 @@ private fun HeroInfo(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, ra
             }
         }
     }
+    }
+}
+
+/** "FILM  ·  CONTINUE WATCHING": what it is and which row it's from. */
+@Composable
+private fun HeroLabel(h: HeroItem, center: Boolean) {
+    val m = h.meta
+    Text(
+        (if (m.type == "series") "SERIES" else if (m.type == "movie") "FILM" else m.type.uppercase()) + "  ·  " + h.rowTitle.uppercase(),
+        color = LookState.accent,
+        fontSize = TextSize.Tag,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 2.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = if (center) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** How far you are through it (Continue watching), or its year, length, genres and score. */
+@Composable
+private fun HeroMeta(h: HeroItem, d: com.zapp.tv.addons.MetaDetail?, ratings: Pair<String, List<com.zapp.tv.data.RatingBadge>>?, center: Boolean) {
+    val m = h.meta
+    val p = h.progress
+    Row(
+        Modifier.height(16.dp).fillMaxWidth(),
+        horizontalArrangement = if (center) Arrangement.Center else Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (p != null) {
+            ProgressLine(
+                if (p.duration > 1) (p.position.toFloat() / p.duration).coerceIn(0f, 1f)
+                else ((p.percent ?: 0.0) / 100).toFloat().coerceIn(0f, 1f),
+                Modifier.width(110.dp),
+                track = Color(0x33FFFFFF),
+                fill = Color.White,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(listOfNotNull(p.episodeLabel, minutesLeft(p)).joinToString("  ·  "), color = ZappColors.Dim, fontSize = TextSize.Small, maxLines = 1)
+        } else {
+            FactsLine(
+                m.releaseInfo ?: d?.preview?.releaseInfo,
+                m.imdbRating ?: d?.preview?.imdbRating ?: ratings?.takeIf { it.first == m.id }?.second?.firstOrNull { it.source == "IMDb" }?.value,
+                d?.runtime,
+                m.genres.ifEmpty { d?.preview?.genres ?: emptyList() },
+                size = 11.5.sp,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
+    }
+}
+
+/**
+ * The other headers: Letterbox (centred, under the cinema screen), Billboard (a big title on the
+ * left), Poster stage (a large poster beside the details) and Minimal (just the title and facts).
+ * Classic is [HeroInfo]'s own. Like it, the details change in place and sit in the same spot for every title.
+ */
+@Composable
+private fun StyledHero(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, ratings: Pair<String, List<com.zapp.tv.data.RatingBadge>>?, style: HeroStyle) {
+    Box(Modifier.fillMaxSize()) {
+        if (style == HeroStyle.Letterbox) {
+            // A little shade under the centred title, so it reads over the picture.
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to ZappColors.Bg.copy(alpha = 0.8f))))
+        }
+        AnimatedContent(
+            targetState = item,
+            transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(140)) },
+            contentKey = { it?.meta?.id + "|" + it?.progress?.videoId },
+            label = "hero-styled",
+            modifier = Modifier
+                .align(if (style == HeroStyle.Letterbox) Alignment.BottomCenter else Alignment.BottomStart)
+                .padding(start = if (style == HeroStyle.Letterbox) 0.dp else 64.dp, bottom = 20.dp),
+        ) { h ->
+            if (h == null) return@AnimatedContent
+            val m = h.meta
+            val d = detail?.takeIf { it.preview.id == m.id }
+            val logo = m.logo ?: d?.preview?.logo
+            val description = m.description ?: d?.preview?.description
+            when (style) {
+                HeroStyle.Classic -> Unit
+                HeroStyle.Letterbox -> Column(Modifier.width(560.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    HeroLabel(h, true)
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.height(54.dp).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                        TitleLogo(m.id, logo, m.name, Modifier.height(54.dp).widthIn(max = 320.dp), alignment = Alignment.BottomCenter) {
+                            MovieTitle(m.name, if (m.name.length > 30) 20.sp else if (m.name.length > 20) 24.sp else 30.sp, maxLines = 1, center = true)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Box(Modifier.width(48.dp).height(1.dp).background(LookState.accent.copy(alpha = 0.85f)))
+                    Spacer(Modifier.height(10.dp))
+                    HeroMeta(h, d, ratings, true)
+                }
+                HeroStyle.Billboard -> Column(Modifier.width(460.dp)) {
+                    HeroLabel(h, false)
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.height(76.dp).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+                        TitleLogo(m.id, logo, m.name, Modifier.height(76.dp).widthIn(max = 360.dp)) {
+                            MovieTitle(m.name, if (m.name.length > 30) 26.sp else if (m.name.length > 20) 32.sp else 42.sp, maxLines = 1)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    HeroMeta(h, d, ratings, false)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        description.orEmpty(),
+                        color = ZappColors.Dim,
+                        fontSize = TextSize.Small,
+                        lineHeight = 17.5.sp,
+                        minLines = 2,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(420.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        Modifier.clip(RoundedCornerShape(50)).background(Color(0x26FFFFFF)).padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("OK", color = ZappColors.Text, fontSize = TextSize.Tag, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Details", color = ZappColors.Dim, fontSize = TextSize.Tag)
+                    }
+                }
+                HeroStyle.PosterStage -> Row(verticalAlignment = Alignment.Bottom) {
+                    Box(
+                        Modifier
+                            .width(104.dp)
+                            .aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ZappColors.Panel)
+                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(8.dp)),
+                    ) {
+                        AsyncImage(model = m.poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.width(300.dp)) {
+                        HeroLabel(h, false)
+                        Spacer(Modifier.height(8.dp))
+                        Box(Modifier.height(46.dp).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+                            TitleLogo(m.id, logo, m.name, Modifier.height(46.dp).widthIn(max = 260.dp)) {
+                                MovieTitle(m.name, if (m.name.length > 30) 18.sp else if (m.name.length > 20) 22.sp else 27.sp, maxLines = 1)
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        HeroMeta(h, d, ratings, false)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            description.orEmpty(),
+                            color = ZappColors.Dim,
+                            fontSize = TextSize.Small,
+                            lineHeight = 17.5.sp,
+                            minLines = 3,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                HeroStyle.Minimal -> Column(Modifier.width(520.dp)) {
+                    Box(Modifier.height(34.dp).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+                        TitleLogo(m.id, logo, m.name, Modifier.height(34.dp).widthIn(max = 220.dp)) {
+                            MovieTitle(m.name, 22.sp, maxLines = 1)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    HeroMeta(h, d, ratings, false)
+                }
+            }
+        }
     }
 }
 
