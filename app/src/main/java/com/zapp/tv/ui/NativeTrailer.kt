@@ -121,8 +121,8 @@ internal fun buildTrailerPlayer(context: android.content.Context, source: YtSour
 
 /**
  * A YouTube video played by Zapp's own player: it stays invisible until its first frame is
- * actually drawn, then fades in (with its sound rising, if wanted); it fills its box like artwork,
- * zooming in a little when the video has black bars of its own. Errors call [onFailed].
+ * actually drawn, then fades in (with its sound rising, if wanted); it fills its box like artwork
+ * (never zoomed beyond that). Errors call [onFailed].
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -153,7 +153,6 @@ fun NativeVideo(
     val player = holder.player
     var shown by remember(player) { mutableStateOf(false) }
     var videoAspect by remember(player) { mutableFloatStateOf(16f / 9f) }
-    var zoom by remember(player) { mutableFloatStateOf(1f) }
     var texture by remember { mutableStateOf<TextureView?>(null) }
     DisposableEffect(player) {
         onPlayer(player)
@@ -213,21 +212,6 @@ fun NativeVideo(
         }
     }
 
-    // Black bars inside the video: sample a few frames and zoom just enough to hide them.
-    LaunchedEffect(shown, texture) {
-        val tv = texture ?: return@LaunchedEffect
-        if (!shown) return@LaunchedEffect
-        repeat(3) {
-            delay(1_500)
-            val bars = runCatching { letterbox(tv) }.getOrDefault(0f)
-            val z = if (bars >= 0.04f) (1f / (1f - 2f * bars)).coerceAtMost(1.45f) else 1f
-            if (z > zoom + 0.01f) {
-                val anim = Animatable(zoom)
-                anim.animateTo(z, tween(400)) { zoom = value }
-            }
-        }
-    }
-
     if (audioOnly || source.video == null) return // sound only: nothing to draw
 
     BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
@@ -246,34 +230,9 @@ fun NativeVideo(
             },
             update = { tv ->
                 tv.alpha = alpha.value
-                tv.scaleX = zoom
-                tv.scaleY = zoom
             },
             onRelease = { tv -> player.clearVideoTextureView(tv) },
         )
-    }
-}
-
-/** How much of the picture's height is a black bar at the top (and bottom), from 0 to about 0.2. */
-private fun letterbox(tv: TextureView): Float {
-    val bmp = tv.getBitmap(64, 36) ?: return 0f
-    try {
-        fun dark(y: Int): Boolean {
-            var sum = 0
-            for (x in 4 until 60 step 4) {
-                val c = bmp.getPixel(x, y)
-                sum += ((c shr 16) and 0xFF) + ((c shr 8) and 0xFF) + (c and 0xFF)
-            }
-            return sum / (14 * 3) < 18
-        }
-        var top = 0
-        while (top < 10 && dark(top)) top++
-        var bottom = 0
-        while (bottom < 10 && dark(35 - bottom)) bottom++
-        // Both edges dark means real bars (one dark edge is just a dark scene).
-        return minOf(top, bottom) / 36f
-    } finally {
-        bmp.recycle()
     }
 }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.2
+
+**Changed**
+- Trailers no longer zoom in to hide black bars that are part of the video, so the picture is
+  never enlarged. Trailers still fill their space the way artwork does.
+
 ## 0.99.1
 
 **Changed**
