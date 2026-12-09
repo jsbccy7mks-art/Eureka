@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.99.5
+
+**New**
+- Each Look now has its own background light: Cinema a warm gold beam from the top centre, Bold
+  streaming flat black with a red glow rising from the floor, and Adaptive art a big wash of the
+  colours of the title you're on. Axon keeps its two corner glows.
+- Each Look has its own sidebar: Cinema sharp, with a gold marker, spaced capitals and a fine gold
+  edge; Bold streaming a solid panel, a thick red marker and heavier type; Adaptive art a panel and
+  marker in the colour of the title you're on.
+- Film and series pages have their own layouts too: a centred cinema screen (Cinema), a billboard
+  with a bigger title (Bold streaming) and a poster stage with a large poster (Adaptive art).
+  Settings, Appearance, Style has a "Details layout" setting next to "Home header" to mix them.
+- The Looks reach the rest of the app: buttons, rows and panels take each Look's corners (sharp for
+  Cinema, tight for Bold streaming, softer for Adaptive art), Cinema's buttons and headings are in
+  spaced capitals and Bold streaming's in heavy type, progress lines and the player's seek bar are
+  fine in Cinema and heavy in Bold streaming, and Settings headings follow the Look.
+- Axon looks exactly as before.
+
 ## 0.99.4
 
 **New**

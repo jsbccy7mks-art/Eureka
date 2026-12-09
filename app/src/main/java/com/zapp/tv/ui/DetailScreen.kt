@@ -246,6 +246,8 @@ fun DetailScreen(
     ) {
         // ---- a blurred wash of the title's colours across the whole page
         BlurredBackdrop(meta?.background ?: meta?.poster, dim = 0.5f)
+        // How the page is laid out: Classic (today's), a centred cinema screen, a billboard or a poster stage.
+        val style = LookState.detail
         // ---- the picture behind everything: the title, or the episode you're on
         val backdrop = when {
             section == 1 && focusedEpisode?.thumbnail != null -> focusedEpisode?.thumbnail
@@ -253,9 +255,12 @@ fun DetailScreen(
         }
         Box(
             Modifier
-                .align(Alignment.TopEnd)
-                .fillMaxWidth(0.78f + 0.22f * full)
-                .fillMaxHeight((if (section == 1) 0.72f else 0.9f).let { it + (1f - it) * full })
+                .align(if (style == DetailStyle.Centred) Alignment.TopCenter else Alignment.TopEnd)
+                .fillMaxWidth((when (style) { DetailStyle.Centred -> 0.62f; DetailStyle.Billboard -> 1f; else -> 0.78f }).let { it + (1f - it) * full })
+                .fillMaxHeight(
+                    (if (style == DetailStyle.Centred) (if (section == 1) 0.5f else 0.66f) else if (section == 1) 0.72f else 0.9f)
+                        .let { it + (1f - it) * full },
+                )
                 // While the trailer plays it glides to the middle of the screen (moved and scaled
                 // only, never re-laid out, so it stays smooth).
                 .graphicsLayer {
@@ -272,7 +277,13 @@ fun DetailScreen(
                     // Full screen: no soft edges at all.
                     if (full >= 0.98f) return@drawWithContent
                     // A long soft fade on the left at rest; just a slight one on each side while playing.
-                    drawRect(Brush.horizontalGradient(*easedMask(start = 0f, end = (0.55f - 0.33f * grow) * (1f - full))), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    val leftEnd = (when (style) { DetailStyle.Centred -> 0.22f; DetailStyle.Billboard -> 0.42f; else -> 0.55f - 0.33f * grow }) * (1f - full)
+                    drawRect(Brush.horizontalGradient(*easedMask(start = 0f, end = leftEnd)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    if (style == DetailStyle.Centred) {
+                        // A cinema screen: soft on every side.
+                        drawRect(Brush.horizontalGradient(*easedMask(start = 1f, end = 1f - 0.22f * (1f - full))), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                        drawRect(Brush.verticalGradient(*easedMask(start = 0f, end = 0.1f * (1f - full))), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    }
                     if (grow > 0f) {
                         drawRect(Brush.horizontalGradient(*easedMask(start = 1f, end = 1f - 0.22f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                         drawRect(Brush.verticalGradient(*easedMask(start = 0f, end = 0.1f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
@@ -296,6 +307,23 @@ fun DetailScreen(
                     onShowing = { trailerShowing = it },
                 )
             }
+        }
+        // Billboard: a dark left side for the bigger title; Poster stage: the picture dimmed behind the poster.
+        // Both melt away as the trailer fills the screen.
+        when (style) {
+            DetailStyle.Billboard -> Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 1f - full }
+                    .background(Brush.horizontalGradient(0f to ZappColors.Bg.copy(alpha = 0.8f), 0.55f to ZappColors.Bg.copy(alpha = 0.3f), 0.85f to Color.Transparent)),
+            )
+            DetailStyle.Poster -> Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 1f - full }
+                    .background(ZappColors.Bg.copy(alpha = 0.55f)),
+            )
+            else -> Unit
         }
         // The shade over the full-screen trailer, in the theme's colour: deepest top left, where the
         // logo is, and along the bottom.
@@ -396,12 +424,29 @@ fun DetailScreen(
                                 }
                             }
                         }
+                        if (style == DetailStyle.Poster) {
+                            // The poster, large, on the right.
+                            Box(
+                                Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(end = 72.dp, bottom = 36.dp)
+                                    .fillMaxHeight(0.62f)
+                                    .aspectRatio(2f / 3f)
+                                    .graphicsLayer { alpha = textAlpha }
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ZappColors.Panel)
+                                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp)),
+                            ) {
+                                AsyncImage(model = meta.poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            }
+                        }
                         Column(
                             Modifier
                                 .align(Alignment.BottomStart)
                                 .fillMaxWidth()
-                                .padding(start = 56.dp, end = 48.dp, bottom = 30.dp)
+                                .padding(start = 56.dp, end = if (style == DetailStyle.Poster) 340.dp else 48.dp, bottom = 30.dp)
                                 .graphicsLayer { alpha = textAlpha },
+                            horizontalAlignment = if (style == DetailStyle.Centred) Alignment.CenterHorizontally else Alignment.Start,
                         ) {
                             val credit = when {
                                 tmdb?.createdBy?.isNotEmpty() == true -> "CREATED BY " + tmdb!!.createdBy.take(2).joinToString(", ").uppercase()
@@ -411,7 +456,7 @@ fun DetailScreen(
                             }
                             Text(
                                 listOfNotNull(tmdb?.network?.uppercase() ?: if (isSeries) "SERIES" else "FILM", credit).joinToString("   ·   "),
-                                color = ZappColors.Brand2.copy(alpha = 0.9f),
+                                color = if (LookState.look == Look.Axon) ZappColors.Brand2.copy(alpha = 0.9f) else LookState.accent,
                                 fontSize = TextSize.Label,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 2.2.sp,
@@ -420,8 +465,15 @@ fun DetailScreen(
                             )
                             Spacer(Modifier.height(10.dp))
                             // The title's own logo when there is one, otherwise its name in poster lettering.
-                            TitleLogo(meta.id, meta.logo, meta.name, Modifier.heightIn(max = 120.dp).widthIn(max = 460.dp)) {
-                                MovieTitle(meta.name, if (meta.name.length > 24) 38.sp else 48.sp, maxLines = 2, modifier = Modifier.widthIn(max = 600.dp))
+                            val big = style == DetailStyle.Billboard
+                            TitleLogo(meta.id, meta.logo, meta.name, Modifier.heightIn(max = if (big) 150.dp else 120.dp).widthIn(max = if (big) 560.dp else 460.dp)) {
+                                MovieTitle(
+                                    meta.name,
+                                    if (big) (if (meta.name.length > 24) 46.sp else 60.sp) else if (meta.name.length > 24) 38.sp else 48.sp,
+                                    maxLines = 2,
+                                    modifier = Modifier.widthIn(max = if (big) 760.dp else 600.dp),
+                                    center = style == DetailStyle.Centred,
+                                )
                             }
                             // Tagline: the first sentence of the story, after a short accent line.
                             val tagline = tmdb?.tagline ?: meta.description?.let { d -> d.split(Regex("(?<=[.!?])\\s")).firstOrNull()?.trim() }?.takeIf { it.length in 8..140 }
@@ -433,7 +485,7 @@ fun DetailScreen(
                                             .width(26.dp)
                                             .height(2.dp)
                                             .clip(RoundedCornerShape(50))
-                                            .background(Brush.horizontalGradient(listOf(ZappColors.Brand1, ZappColors.Brand2))),
+                                            .background(if (LookState.look == Look.Axon) Brush.horizontalGradient(listOf(ZappColors.Brand1, ZappColors.Brand2)) else androidx.compose.ui.graphics.SolidColor(LookState.accent)),
                                     )
                                     Spacer(Modifier.width(12.dp))
                                     Text(tagline, fontSize = TextSize.Heading, fontWeight = FontWeight.Medium, color = ZappColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 520.dp))
@@ -524,11 +576,13 @@ fun DetailScreen(
                                     Spacer(Modifier.width(16.dp))
                                     Text("Ends at ${timeFormat.format(endsAt)}", color = ZappColors.Dim, fontSize = TextSize.Small, fontWeight = FontWeight.Medium)
                                 }
-                                Spacer(Modifier.weight(1f))
-                                // A few of the cast, quietly, on the right.
-                                Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                                    (tmdb?.cast?.map { it.name } ?: detail?.people.orEmpty().map { it.name }).take(2).forEach { name ->
-                                        Text(name.uppercase(), color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.8.sp, maxLines = 1)
+                                if (style != DetailStyle.Centred) {
+                                    Spacer(Modifier.weight(1f))
+                                    // A few of the cast, quietly, on the right.
+                                    Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                                        (tmdb?.cast?.map { it.name } ?: detail?.people.orEmpty().map { it.name }).take(2).forEach { name ->
+                                            Text(name.uppercase(), color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.8.sp, maxLines = 1)
+                                        }
                                     }
                                 }
                             }

@@ -915,7 +915,15 @@ fun RowHeader(title: String, subtitle: String? = null) {
         Modifier.padding(start = RowInset, bottom = 9.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        Text(title, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp)
+        // Cinema: gold capitals with wide spacing; Bold streaming: big and heavy.
+        val look = LookState.look
+        Text(
+            if (look == Look.Cinema) title.uppercase() else title,
+            fontSize = when (look) { Look.Cinema -> TextSize.Small; Look.Bold -> TextSize.Body * 1.25f; else -> TextSize.Body },
+            fontWeight = if (look == Look.Bold) FontWeight.ExtraBold else FontWeight.SemiBold,
+            letterSpacing = if (look == Look.Cinema) 2.sp else 0.1.sp,
+            color = if (look == Look.Cinema) LookState.Gold.copy(alpha = 0.9f) else Color.Unspecified,
+        )
         subtitle?.let {
             Spacer(Modifier.width(8.dp))
             Text(it, fontSize = TextSize.Small, color = ZappColors.Faint)

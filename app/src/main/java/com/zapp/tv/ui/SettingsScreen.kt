@@ -1608,6 +1608,7 @@ private fun AppearancePane(vm: AppViewModel) {
     Column(Modifier.verticalScroll(rememberScrollState())) {
         val look = Look.byId(s.look)
         val heroNow = HeroStyle.byId(s.heroStyle)
+        val detailNow = DetailStyle.byId(s.detailStyle)
         SettingsGroup("Style", look.label + ", header: " + (heroNow?.label ?: "the look's own"), startOpen = true) {
         SettingRow(
             title = "Look",
@@ -1622,6 +1623,13 @@ private fun AppearancePane(vm: AppViewModel) {
             value = SettingValue.Choice(heroNow?.label ?: ("Look's own (" + look.defaultHero.label + ")")),
             options = listOf("Look's own (" + look.defaultHero.label + ")") + HeroStyle.values().map { it.label },
             onSelect = { s.heroStyle = if (it == 0) "auto" else HeroStyle.values()[it - 1].id },
+        )
+        SettingRow(
+            title = "Details layout",
+            body = "How a film or series page is laid out: its picture, title and buttons. Each look has its own; pick one here to mix.",
+            value = SettingValue.Choice(detailNow?.label ?: ("Look's own (" + look.defaultDetail.label + ")")),
+            options = listOf("Look's own (" + look.defaultDetail.label + ")") + DetailStyle.values().map { it.label },
+            onSelect = { s.detailStyle = if (it == 0) "auto" else DetailStyle.values()[it - 1].id },
         )
         }
         SettingsGroup("Theme", (Palettes.all.firstOrNull { it.id == s.theme }?.name ?: "Custom") + ": colours for the glow, highlights and progress bars", startOpen = true) {
@@ -2471,7 +2479,14 @@ fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, co
         ) { focused ->
             if (focused && atFoot) androidx.compose.runtime.SideEffect { SettingsHelp.show(title, help.ifBlank { summary }) }
             Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, color = if (focused) ZappColors.OnFocus else ZappColors.Text)
+                val cinema = LookState.look == Look.Cinema
+                Text(
+                    if (cinema) title.uppercase() else title,
+                    fontSize = if (cinema) TextSize.Small else TextSize.Body,
+                    fontWeight = if (LookState.look == Look.Bold) FontWeight.Bold else FontWeight.SemiBold,
+                    letterSpacing = if (cinema) 1.6.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
+                    color = if (focused) ZappColors.OnFocus else ZappColors.Text,
+                )
                 val dot by androidx.compose.animation.core.animateFloatAsState(if (NewSettings.groupHasNew(title)) 1f else 0f, androidx.compose.animation.core.tween(300), label = "newDot")
                 if (dot > 0f) {
                     Spacer(Modifier.width(8.dp))

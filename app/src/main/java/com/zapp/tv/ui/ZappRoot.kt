@@ -1151,6 +1151,24 @@ private fun Sidebar(
         label = "sideTint",
     )
     val scrim by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f, if (snapShut) androidx.compose.animation.core.snap() else tween(140), label = "scrim")
+    // Each Look has its own sidebar: Cinema sharp corners, a gold marker and credit-style labels;
+    // Bold streaming a solid panel, a thick red marker and heavier type; Adaptive art a panel and
+    // marker in the colour of the title you're on, with rounder items. Axon is as it was.
+    val look = LookState.look
+    // (The corners themselves follow the Look inside FocusSurface.)
+    val itemShape = RoundedCornerShape(12.dp)
+    val scrimBase = if (look == Look.Adaptive) androidx.compose.ui.graphics.lerp(ZappColors.Bg, sideTint, 0.16f) else ZappColors.Bg
+    val markBrush: Brush = when (look) {
+        Look.Cinema -> androidx.compose.ui.graphics.SolidColor(LookState.Gold)
+        Look.Bold -> androidx.compose.ui.graphics.SolidColor(ZappColors.Brand1)
+        else -> Brush.verticalGradient(listOf(sideTint, ZappColors.Brand2))
+    }
+    val selectedIcon = when (look) {
+        Look.Cinema -> LookState.Gold
+        Look.Bold -> Color.White
+        Look.Adaptive -> androidx.compose.ui.graphics.lerp(sideTint, Color.White, 0.35f)
+        Look.Axon -> ZappColors.Text
+    }
 
     // Closed: a slim column of icons floating over the page. Open: labels slide out over a soft fade.
     Box(
@@ -1164,12 +1182,23 @@ private fun Sidebar(
                 .graphicsLayer { alpha = scrim }
                 .background(
                     Brush.horizontalGradient(
-                        0f to ZappColors.Bg.copy(alpha = 0.97f),
-                        0.55f to ZappColors.Bg.copy(alpha = 0.85f),
+                        0f to scrimBase.copy(alpha = 0.97f),
+                        0.55f to scrimBase.copy(alpha = if (look == Look.Bold) 0.95f else 0.85f),
                         1f to Color.Transparent,
                     ),
                 ),
         )
+        if (look == Look.Cinema) {
+            // A fine gold line down the edge of the open panel.
+            Box(
+                Modifier
+                    .padding(start = width)
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .graphicsLayer { alpha = scrim }
+                    .background(Brush.verticalGradient(0f to Color.Transparent, 0.5f to LookState.Gold.copy(alpha = 0.35f), 1f to Color.Transparent)),
+            )
+        }
         Column(
             Modifier
                 .width(width)
@@ -1219,7 +1248,7 @@ private fun Sidebar(
                     modifier = Modifier
                         .focusProperties { canFocus = !locked }
                         .width(if (open) RailOpenWidth - 28.dp else 44.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = itemShape,
                     focusScale = 1f,
                 ) { focused ->
                     Row(Modifier.height(44.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1241,7 +1270,7 @@ private fun Sidebar(
                     modifier = Modifier
                         .focusProperties { canFocus = !locked }
                         .width(if (open) RailOpenWidth - 28.dp else 44.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = itemShape,
                     focusScale = 1f,
                 ) { focused ->
                     Row(Modifier.height(44.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1271,7 +1300,7 @@ private fun Sidebar(
                             .focusProperties { canFocus = !locked }
                             .width(if (open) RailOpenWidth - 28.dp else 44.dp),
                         focusRequester = if (selected) railFocus else null,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = itemShape,
                         focusScale = 1f,
                     ) { focused ->
                         Row(
@@ -1282,11 +1311,11 @@ private fun Sidebar(
                             Box(
                                 Modifier
                                     .padding(start = 3.dp)
-                                    .width(3.dp)
-                                    .height(16.dp)
+                                    .width(when (look) { Look.Cinema -> 2.dp; Look.Bold -> 4.dp; else -> 3.dp })
+                                    .height(when (look) { Look.Cinema -> 22.dp; Look.Bold -> 24.dp; Look.Adaptive -> 18.dp; Look.Axon -> 16.dp })
                                     .clip(RoundedCornerShape(50))
                                     .background(
-                                        if (selected && !focused) Brush.verticalGradient(listOf(sideTint, ZappColors.Brand2))
+                                        if (selected && !focused) markBrush
                                         else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)),
                                     ),
                             )
@@ -1295,7 +1324,7 @@ private fun Sidebar(
                                     d.glyph,
                                     when {
                                         focused -> ZappColors.OnFocus
-                                        selected -> ZappColors.Text
+                                        selected -> selectedIcon
                                         else -> ZappColors.Faint
                                     },
                                     20.dp,
@@ -1311,14 +1340,16 @@ private fun Sidebar(
                             }
                             AnimatedVisibility(visible = open, enter = fadeIn(tween(120)), exit = fadeOut(tween(70))) {
                                 Text(
-                                    d.label,
+                                    if (look == Look.Cinema) d.label.uppercase() else d.label,
                                     color = when {
                                         focused -> ZappColors.OnFocus
-                                        selected -> ZappColors.Text
+                                        selected -> if (look == Look.Axon) ZappColors.Text else selectedIcon
                                         else -> ZappColors.Dim
                                     },
-                                    fontSize = TextSize.Body,
-                                    fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontSize = when (look) { Look.Cinema -> TextSize.Small; Look.Bold -> TextSize.Body * 1.12f; else -> TextSize.Body },
+                                    letterSpacing = if (look == Look.Cinema) 1.6.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
+                                    fontWeight = if (look == Look.Bold) (if (selected || focused) FontWeight.ExtraBold else FontWeight.SemiBold)
+                                    else if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
                                     maxLines = 1,
                                     modifier = Modifier.padding(start = 14.dp),
                                 )

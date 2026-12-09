@@ -38,9 +38,9 @@ object Space {
 
 object Shapes {
     /** Rows, menu items, small panels. */
-    val Row = RoundedCornerShape(10.dp)
+    val Row get() = RoundedCornerShape(10.dp * LookState.corners)
     /** Panels, dialogs, sheets. */
-    val Panel = RoundedCornerShape(16.dp)
+    val Panel get() = RoundedCornerShape(16.dp * LookState.corners)
     /** Buttons and chips. */
-    val Pill = RoundedCornerShape(50)
+    val Pill get() = if (LookState.corners < 1f) RoundedCornerShape((50 * LookState.corners).toInt()) else RoundedCornerShape(50)
 }

@@ -759,6 +759,7 @@ class Settings(context: Context) {
 
     private val lookIdState = mutableStateOf(prefs.getString("look", "axon") ?: "axon")
     private val heroStyleState = mutableStateOf(prefs.getString("heroStyle", "auto") ?: "auto")
+    private val detailStyleState = mutableStateOf(prefs.getString("detailStyle", "auto") ?: "auto")
 
     /** The Look: "axon" (today's style) or "cinema", "bold", "adaptive" (see ui/Look.kt). */
     var look: String
@@ -778,6 +779,15 @@ class Settings(context: Context) {
             applyLook()
         }
 
+    /** The details page layout: "auto" (the Look's own) or a DetailStyle id. */
+    var detailStyle: String
+        get() = detailStyleState.value
+        set(value) {
+            detailStyleState.value = value
+            prefs.edit().putString("detailStyle", value).apply()
+            applyLook()
+        }
+
     /**
      * The Look on top of your own colour theme and appearance settings. Those are put back first, so
      * choosing Axon again brings back every one of them exactly as you had them.
@@ -785,7 +795,7 @@ class Settings(context: Context) {
     private fun applyLook() {
         applyTheme()
         loadAppearance()
-        com.zapp.tv.ui.LookState.apply(com.zapp.tv.ui.Look.byId(look), com.zapp.tv.ui.HeroStyle.byId(heroStyle))
+        com.zapp.tv.ui.LookState.apply(com.zapp.tv.ui.Look.byId(look), com.zapp.tv.ui.HeroStyle.byId(heroStyle), com.zapp.tv.ui.DetailStyle.byId(detailStyle))
     }
 
     init {

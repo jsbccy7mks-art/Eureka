@@ -277,7 +277,9 @@ fun FocusSurface(
     // Card style (Appearance): square corners, or a thin border at rest.
     val isCard = ring && ringCorner <= 14.dp // cards, not round swatches
     val corner = if (isCard && FocusStyle.cardStyle == 1) 3.dp else ringCorner
-    val cardShape = if (isCard) RoundedCornerShape(corner) else shape
+    // The Look's corners for buttons and rows (cards keep their own).
+    val looked = remember(shape, LookState.look) { lookShape(shape) }
+    val cardShape = if (isCard) RoundedCornerShape(corner) else looked
     val fill by animateColorAsState(
         when {
             focused -> focusColor
@@ -565,6 +567,9 @@ fun ZButton(
     onLongClick: (() -> Unit)? = null,
 ) {
     // Minimal: primary is a soft filled pill, others a hairline outline; focus turns any of them white.
+    // Cinema outlines in gold with spaced capitals, Bold streaming fills (red for the main one).
+    val look = LookState.look
+    val pill = remember(look) { lookShape(RoundedCornerShape(50)) }
     var isFocused by remember { mutableStateOf(false) }
     FocusSurface(
         onClick = onClick,
@@ -572,8 +577,8 @@ fun ZButton(
         // Always the same modifiers (only the colour changes), so focus is never lost by rebuilding them.
         modifier = modifier.border(
             1.dp,
-            if (!isFocused && style != ButtonStyle.Primary && style != ButtonStyle.Quiet) Color(0x2EFFFFFF) else Color.Transparent,
-            RoundedCornerShape(50),
+            if (!isFocused && style != ButtonStyle.Primary && style != ButtonStyle.Quiet) (if (look == Look.Cinema) LookState.Gold.copy(alpha = 0.5f) else Color(0x2EFFFFFF)) else Color.Transparent,
+            pill,
         ),
         focusRequester = focusRequester,
         onFocusChange = {
@@ -583,12 +588,13 @@ fun ZButton(
         shape = RoundedCornerShape(50),
         focusScale = 1.03f,
         restColor = when (style) {
-            ButtonStyle.Primary -> Color(0x2EFFFFFF)
+            ButtonStyle.Primary -> when (look) { Look.Bold -> ZappColors.Brand1; Look.Cinema -> LookState.Gold.copy(alpha = 0.2f); else -> Color(0x2EFFFFFF) }
+            ButtonStyle.Secondary -> if (look == Look.Bold) Color(0x2EFFFFFF) else Color.Transparent
             else -> Color.Transparent
         },
     ) { focused ->
         Text(
-            text = text,
+            text = if (look == Look.Cinema) text.uppercase() else text,
             color = when {
                 focused && style == ButtonStyle.Danger -> Color(0xFFD6243F)
                 focused -> ZappColors.OnFocus
@@ -596,8 +602,8 @@ fun ZButton(
                 else -> ZappColors.Text
             },
             fontSize = TextSize.Small,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.1.sp,
+            fontWeight = if (look == Look.Bold) FontWeight.Bold else FontWeight.Medium,
+            letterSpacing = if (look == Look.Cinema) 1.2.sp else 0.1.sp,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
@@ -716,7 +722,7 @@ fun barColors(): List<Color> =
     if (ZappColors.palette.id == "mono") listOf(Color(0xFFC8C8C8), Color.White) else listOf(ZappColors.Brand1, ZappColors.Brand2)
 
 @Composable
-fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, track: Color = ZappColors.Line, fill: Color = Color.Unspecified, thickness: androidx.compose.ui.unit.Dp = 3.dp) {
+fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, track: Color = ZappColors.Line, fill: Color = Color.Unspecified, thickness: androidx.compose.ui.unit.Dp = LookState.lineThickness) {
     // No colour given: the theme's gradient, like the focus ring.
     val brush = if (fill == Color.Unspecified) Brush.horizontalGradient(barColors()) else SolidColor(fill)
     Box(
@@ -781,6 +787,11 @@ fun AmbientGlow(strengthIn: Float = 1f, modifier: Modifier = Modifier, tint: Col
     val c1 by animateColorAsState(tint ?: ZappColors.Brand1, tween(900), label = "glow1")
     val c2 by animateColorAsState(if (tint != null) androidx.compose.ui.graphics.lerp(tint, ZappColors.Brand2, 0.45f) else ZappColors.Brand2, tween(900), label = "glow2")
     Canvas(modifier.fillMaxSize()) {
+        // Each Look has its own light; Axon keeps the two corner glows below.
+        if (LookState.look != Look.Axon) {
+            drawLookGlow(LookState.look, strengthIn, c1, c2)
+            return@Canvas
+        }
         val w = size.width
         val h = size.height
         drawRect(

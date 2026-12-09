@@ -615,7 +615,9 @@ internal fun SeekBar(
     val picture = thumbs?.shown?.takeIf { seeking && kotlin.math.abs(it.first - position) < 40_000 }
 
     Spacer(Modifier.height(2.dp))
-    val thick by androidx.compose.animation.core.animateDpAsState(if (barFocused) 6.dp else 3.dp, androidx.compose.animation.core.tween(160), label = "bar")
+    // The bar's weight follows the Look: Cinema fine, Bold streaming heavy (it doubles when you're on it).
+    val barBase = when (LookState.look) { Look.Cinema -> 2.dp; Look.Bold -> 5.dp; else -> 3.dp }
+    val thick by androidx.compose.animation.core.animateDpAsState(if (barFocused) barBase * 2 else barBase, androidx.compose.animation.core.tween(160), label = "bar")
     val fraction = (position.toFloat() / duration).coerceIn(0f, 1f)
     Column {
         // While seeking: a picture from that moment, with the time and part, above the playhead.
