@@ -137,8 +137,16 @@ fun progressOf(start: Long?, stop: Long?, now: Long): Float {
  * Used instead of Compose's focusRestorer, which can crash inside scrolling lists in this
  * Compose version ("Release should only be called once").
  */
-class FocusMemory {
-    private val requesters = HashMap<Any, FocusRequester>()
+class FocusMemory(
+    /**
+     * Going into a list you haven't been in yet lands on its first item. Compose's own choice is the
+     * item nearest the middle of the card you left, so after a wide card (an episode, or a title that
+     * opens wide) it picked the second one.
+     */
+    private val startAtFirst: Boolean = false,
+) {
+    // In the order the items came on screen, which for a list that hasn't moved is first to last.
+    private val requesters = LinkedHashMap<Any, FocusRequester>()
     var last: Any? = null
 
     fun attach(key: Any, requester: FocusRequester) {
@@ -150,14 +158,19 @@ class FocusMemory {
     }
 
     /** The remembered item if it is on screen; otherwise Compose's normal choice. */
-    fun target(): FocusRequester = last?.let { requesters[it] }?.orDefault() ?: FocusRequester.Default
+    fun target(): FocusRequester {
+        val key = last
+        if (key != null) return requesters[key]?.orDefault() ?: FocusRequester.Default
+        if (startAtFirst) requesters.values.firstOrNull { AttachedRequesters.isAttached(it) }?.let { return it }
+        return FocusRequester.Default
+    }
 
     /** The item under [key], if it's on screen. */
     fun requester(key: Any): FocusRequester? = requesters[key]
 }
 
 @Composable
-fun rememberFocusMemory(): FocusMemory = remember { FocusMemory() }
+fun rememberFocusMemory(startAtFirst: Boolean = false): FocusMemory = remember { FocusMemory(startAtFirst) }
 
 /**
  * Which focus requesters are on screen right now. A requester handed to focusProperties (up =,

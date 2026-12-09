@@ -1227,7 +1227,7 @@ private fun CastSection(
                 if (people.isNotEmpty()) {
                     Text("Cast", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(12.dp))
-                    val memory = rememberFocusMemory()
+                    val memory = rememberFocusMemory(startAtFirst = true)
                     MinimalScrolling {
                         LazyRow(modifier = Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(people, key = { it.name }) { person ->
@@ -1298,7 +1298,7 @@ private fun CastSection(
         if (reviews.isNotEmpty()) {
             Spacer(Modifier.height(30.dp))
             Text("Reviews", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, bottom = 12.dp))
-            val memory = rememberFocusMemory()
+            val memory = rememberFocusMemory(startAtFirst = true)
             PivotScrolling(56.dp) {
                 LazyRow(
                     modifier = Modifier.restoreFocus(memory),
@@ -1406,7 +1406,7 @@ private fun MoreSection(
         if (similar.isNotEmpty()) {
             Column(Modifier.reveal()) {
                 Text("More like this", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, bottom = 10.dp))
-                val memory = rememberFocusMemory()
+                val memory = rememberFocusMemory(startAtFirst = true)
                 PivotScrolling(56.dp) {
                     LazyRow(
                         modifier = Modifier.restoreFocus(memory),
@@ -1440,7 +1440,7 @@ private fun MoreSection(
 private fun TmdbRow(title: String, items: List<com.zapp.tv.data.TmdbItem>, onOpen: (com.zapp.tv.data.TmdbItem) -> Unit) {
     Column {
         Text(title, fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, bottom = 10.dp))
-        val memory = rememberFocusMemory()
+        val memory = rememberFocusMemory(startAtFirst = true)
         PivotScrolling(56.dp) {
             LazyRow(
                 modifier = Modifier.restoreFocus(memory),

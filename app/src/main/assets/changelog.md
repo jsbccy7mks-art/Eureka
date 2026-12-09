@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.10
+
+**Fixed**
+- On a film or series page, moving down into a row for the first time (More with…, People also
+  watched, More like this, Cast, Reviews) now lands on the row's first card instead of the second.
+  Rows you have already been in still return you to the card you left.
+
 ## 0.99.9
 
 **New**
