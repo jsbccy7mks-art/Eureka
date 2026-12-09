@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.99.3
+
+**Changed**
+- Rate films and series is now a random mix, a fresh one each time you open it: things in your
+  library, things you've started or watched (even if you never marked them watched), titles like
+  the ones you've liked, and what's popular now, films and series together.
+- "Show more" at the bottom brings another batch of 30 and puts you on its first poster. Titles
+  you've rated never come back in a later batch, and nothing shows twice in a visit.
+- Hold OK on a poster you haven't seen: it's hidden from Rate films and series for good (this
+  isn't a rating, so it doesn't change your taste). Focus moves on to the next poster.
+- Kids profiles only get age-suitable suggestions from the popular and "like your likes" part of
+  the mix.
+- Without a TMDB key you get your library and what you've watched; with one, the rest of the mix
+  comes in too.
+
 ## 0.99.2
 
 **Changed**

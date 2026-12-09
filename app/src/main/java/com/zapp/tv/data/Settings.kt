@@ -565,6 +565,11 @@ class Settings(context: Context) {
         get() = prefs.getString(acct("ratings"), "") ?: ""
         set(value) { prefs.edit().putString(acct("ratings"), value).apply() }
 
+    /** Titles this profile hasn't seen, hidden from "Rate films and series" for good (ids). */
+    var rateHiddenIds: Set<String>
+        get() = (prefs.getString(acct("rateHidden"), "") ?: "").split('\n').filter { it.isNotBlank() }.toSet()
+        set(value) { prefs.edit().putString(acct("rateHidden"), value.joinToString("\n")).apply() }
+
     /** Teams this profile follows (JSON). */
     /** Public lists (MDBList, Trakt) added to Home, this profile. */
     var homeListsJson: String

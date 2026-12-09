@@ -1869,7 +1869,7 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
         item(key = "rate") {
             SettingRow(
                 title = "Rate films and series",
-                body = "Like, love or dislike what you've watched. For you, Because you loved and the % match on details pages all come from these.",
+                body = "Like, love or dislike films and series, from a mix of your library, what you've watched and what's popular. For you, Because you loved and the % match on details pages all come from these.",
                 value = SettingValue.Choice("${mvm.ratings.all().size} rated"),
                 onClick = { NavShortcuts.rate() },
             )

@@ -2293,32 +2293,148 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         return previewsOf(items.shuffled(java.util.Random(System.currentTimeMillis() / 86_400_000L)), 15)
     }
 
-    /** For "Rate a few": popular films right now. */
-    suspend fun popularToRate(): List<MetaPreview> = previewsOf(runCatching { tmdb.popular() }.getOrDefault(emptyList()), 15)
+    // ---- Rate films and series: a random mix, a batch at a time
+
+    /** Hides a title from "Rate films and series" for good ("Haven't seen it"). It isn't a rating. */
+    fun hideFromRating(id: String) {
+        settings.rateHiddenIds = settings.rateHiddenIds + id
+    }
+
+    /** A title that could be rated, before its name and picture are known. */
+    class RateCand(val id: String, val type: String, val name: String?, val poster: String?, val background: String?)
+
+    /** A fresh mix for one visit to "Rate films and series". */
+    fun newRateMix(): RateMix = RateMix()
 
     /**
-     * Things you've definitely watched, to rate: films and series marked or finished as watched,
-     * and series you've seen at least three episodes of. Newest first; ones you've rated stay in.
+     * The mix on "Rate films and series": what's in your library, what you've started or watched
+     * (marked or not), what's like the things you've liked, and what's popular now, films and
+     * series, shuffled and handed out a batch at a time. Rated and hidden titles never come back,
+     * and nothing shows twice in a visit.
      */
-    suspend fun watchedToRate(): List<MetaPreview> = withContext(Dispatchers.IO) {
-        val pid = settings.profileId
-        val dao = zapp.mediaDao
-        val lib = dao.allLibrary(pid).associateBy { it.metaId }
-        val rows = (dao.watchedTitleRows(pid) + dao.seriesWatchedRows(pid, 3)).distinctBy { it.metaId }.take(60)
-        rows.map { r ->
-            async {
-                val l = lib[r.metaId]
-                var name = l?.name?.takeIf { it.isNotBlank() && !it.startsWith("tt") } ?: r.name.takeIf { it.isNotBlank() && !it.startsWith("tt") }
-                var poster = l?.poster ?: r.poster
-                if (name == null || poster == null) {
-                    val m = runCatching { meta(r.type, r.metaId) }.getOrNull()
-                    name = name ?: m?.preview?.name
-                    poster = poster ?: m?.preview?.poster
-                }
-                val n = name ?: return@async null
-                MetaPreview(r.metaId, r.type, n, poster ?: fallbackPoster(r.metaId), "poster", r.background, null, null, null, null, emptyList())
+    inner class RateMix {
+        private val lock = kotlinx.coroutines.sync.Mutex()
+        private val shown = HashSet<String>()
+        private var local: ArrayList<RateCand>? = null
+        private var localIds: Set<String> = emptySet()
+        private val related = kotlin.collections.ArrayDeque<com.zapp.tv.data.TmdbItem>()
+        private val trending = kotlin.collections.ArrayDeque<com.zapp.tv.data.TmdbItem>()
+        private var seeded = false
+        private var trendingPage = 0
+        private var trendingDone = false
+
+        private fun fresh(id: String, hidden: Set<String>): Boolean = id !in shown && id !in hidden && ratingOf(id) == null
+
+        /** Library, then anything started or watched, in a random order. */
+        private suspend fun localPool(): ArrayList<RateCand> = withContext(Dispatchers.IO) {
+            val pid = settings.profileId
+            val dao = zapp.mediaDao
+            val skip = ratings.all().map { it.metaId }.toSet() + settings.rateHiddenIds
+            val out = LinkedHashMap<String, RateCand>()
+            fun usable(id: String, type: String) = id.startsWith("tt") && id !in skip && (type == "movie" || type == "series")
+            fun clean(name: String?) = name?.takeIf { it.isNotBlank() && !it.startsWith("tt") }
+            dao.allLibrary(pid).forEach { l ->
+                if (usable(l.metaId, l.type)) out[l.metaId] = RateCand(l.metaId, l.type, clean(l.name), l.poster, null)
             }
-        }.awaitAll().filterNotNull()
+            dao.allProgress(pid).forEach { r ->
+                val started = r.watched || r.position > 5 * 60_000L || (r.percent ?: 0.0) >= 5.0
+                if (started && usable(r.metaId, r.type)) {
+                    val before = out[r.metaId]
+                    out[r.metaId] = RateCand(r.metaId, r.type, before?.name ?: clean(r.name), before?.poster ?: r.poster, before?.background ?: r.background)
+                }
+            }
+            ArrayList(out.values.shuffled())
+        }
+
+        private suspend fun resolve(c: RateCand): MetaPreview? {
+            var name = c.name
+            var poster = c.poster
+            if (name == null || poster == null) {
+                val m = runCatching { meta(c.type, c.id) }.getOrNull()
+                name = name ?: m?.preview?.name
+                poster = poster ?: m?.preview?.poster
+            }
+            val n = name ?: return null
+            return MetaPreview(c.id, c.type, n, poster ?: fallbackPoster(c.id), "poster", c.background, null, null, null, null, emptyList())
+        }
+
+        /** Tops up what's like your likes (once) and what's trending (a page of films and of series at a time). */
+        private suspend fun fillRemote() {
+            if (!seeded) {
+                seeded = true
+                val liked = ratings.all().filter { it.rating != com.zapp.tv.data.Rating.Dislike }.shuffled().take(4).map { it.metaId to it.type }
+                val started = local.orEmpty().shuffled().take(3).map { it.id to it.type }
+                val seeds = (liked + started).distinctBy { it.first }
+                val recs = kotlinx.coroutines.coroutineScope {
+                    seeds.map { (id, type) -> async { runCatching { tmdb.details(id, type)?.recommendations }.getOrNull().orEmpty() } }.awaitAll()
+                }
+                related.addAll(recs.flatten().distinctBy { it.id }.shuffled())
+            }
+            if (trending.size < 12 && !trendingDone) {
+                trendingPage++
+                if (trendingPage > 15) {
+                    trendingDone = true
+                } else {
+                    val page = trendingPage
+                    val both = kotlinx.coroutines.coroutineScope {
+                        val films = async { runCatching { tmdb.titles("trending/movie/week", emptyMap(), "movie", page) }.getOrDefault(emptyList()) }
+                        val shows = async { runCatching { tmdb.titles("trending/tv/week", emptyMap(), "tv", page) }.getOrDefault(emptyList()) }
+                        films.await() + shows.await()
+                    }
+                    if (both.isEmpty()) trendingDone = true else trending.addAll(both.shuffled())
+                }
+            }
+        }
+
+        /** [need] titles from TMDB: one that's like what you've liked, then one that's trending, and so on. */
+        private suspend fun remote(need: Int, hidden: Set<String>): List<MetaPreview> {
+            val out = ArrayList<MetaPreview>()
+            var turn = 0
+            var rounds = 0
+            while (out.size < need && rounds < 4) {
+                rounds++
+                fillRemote()
+                val items = ArrayList<com.zapp.tv.data.TmdbItem>()
+                val want = (need - out.size) + 2
+                while (items.size < want) {
+                    val next = (if (turn++ % 2 == 0) related.removeFirstOrNull() ?: trending.removeFirstOrNull() else trending.removeFirstOrNull() ?: related.removeFirstOrNull()) ?: break
+                    if (!isKids || kidsOk(next)) items.add(next)
+                }
+                if (items.isEmpty()) {
+                    if (trendingDone) break else continue
+                }
+                val previews = kotlinx.coroutines.coroutineScope {
+                    items.map { item -> async { runCatching { tmdbToPreview(item) }.getOrNull() } }.awaitAll()
+                }.filterNotNull()
+                for (p in previews) {
+                    if (out.size >= need) break
+                    if (p.id !in localIds && fresh(p.id, hidden) && out.none { it.id == p.id }) out.add(p)
+                }
+            }
+            return out
+        }
+
+        /** The next [count] titles, shuffled. Empty when there's nothing more to offer right now. */
+        suspend fun next(count: Int = 30): List<MetaPreview> = lock.withLock {
+            val pool = local ?: localPool().also { found ->
+                local = found
+                localIds = found.map { it.id }.toSet()
+            }
+            val hidden = settings.rateHiddenIds
+            val remoteOn = tmdb.enabled
+            val wantLocal = if (remoteOn) minOf(pool.size, count * 2 / 3) else minOf(pool.size, count)
+            val mine = ArrayList<MetaPreview>()
+            while (mine.size < wantLocal && pool.isNotEmpty()) {
+                val chunk = ArrayList<RateCand>()
+                while (chunk.size < wantLocal - mine.size && pool.isNotEmpty()) chunk.add(pool.removeAt(0))
+                val got = kotlinx.coroutines.coroutineScope { chunk.map { c -> async { resolve(c) } }.awaitAll() }
+                got.filterNotNull().filter { fresh(it.id, hidden) }.forEach { mine.add(it) }
+            }
+            val others = if (remoteOn) remote(count - mine.size, hidden) else emptyList()
+            val batch = (mine + others).shuffled()
+            batch.forEach { shown.add(it.id) }
+            batch
+        }
     }
 
     // ---- public lists on Home (MDBList, Trakt)
