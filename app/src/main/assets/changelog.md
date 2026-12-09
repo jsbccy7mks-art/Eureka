@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.99.9
+
+**New**
+- Cinema has colour options: Settings, Appearance, Style shows a "Colour" setting when Cinema is the
+  look. Gold (as before), Silver, Rose gold, Crimson, Emerald or Sapphire, for its highlights,
+  outline, lines and headings.
+- Cinema now uses the Billboard header on Home and the Billboard layout on film and series pages
+  by default (you can still pick another under Home header and Details layout).
+
+**Changed**
+- Cinema is a little smaller: its buttons, the sidebar's icons and text, the Play and action buttons
+  on film pages and the capital headings in rows and Settings.
+- Each look shows only its own options in Settings, Appearance: the colour themes (Theme) only in
+  Axon, Colour only in Cinema, and Gradient and Page brightness only in Adaptive art. Page brightness
+  now applies in Adaptive art only.
+
 ## 0.99.8
 
 **Fixed**

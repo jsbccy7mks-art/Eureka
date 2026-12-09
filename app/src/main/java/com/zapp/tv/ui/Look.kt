@@ -46,6 +46,20 @@ enum class DetailStyle(val id: String, val label: String) {
     }
 }
 
+/** The colour Cinema is lit in: its highlights, outline, lines and headings. */
+enum class CinemaTone(val id: String, val label: String, val brand1: Color, val brand2: Color, val signal: Color) {
+    Gold("gold", "Gold", Color(0xFFD9B26A), Color(0xFF8F6B2E), Color(0xFFE3C07A)),
+    Silver("silver", "Silver", Color(0xFFC9CED8), Color(0xFF7A8190), Color(0xFFDDE1E8)),
+    RoseGold("rose", "Rose gold", Color(0xFFE3A898), Color(0xFF9C5E52), Color(0xFFEDB9AB)),
+    Crimson("crimson", "Crimson", Color(0xFFE5535F), Color(0xFF8F1D2A), Color(0xFFF06A75)),
+    Emerald("emerald", "Emerald", Color(0xFF4FC79A), Color(0xFF1F7A5A), Color(0xFF6EDDB2)),
+    Sapphire("sapphire", "Sapphire", Color(0xFF6BA6FF), Color(0xFF2E5FB8), Color(0xFF8DBBFF));
+
+    companion object {
+        fun byId(id: String?): CinemaTone? = entries.firstOrNull { it.id == id }
+    }
+}
+
 /** How Adaptive art's background colour is laid across the page. */
 enum class GradientStyle(val id: String, val label: String) {
     /** Two more colours from the title's artwork drifting across the page. */
@@ -67,7 +81,7 @@ enum class GradientStyle(val id: String, val label: String) {
  */
 enum class Look(val id: String, val label: String, val blurb: String, val defaultHero: HeroStyle, val defaultDetail: DetailStyle) {
     Axon("axon", "Axon (today's style)", "Your colour theme and appearance settings, as they are.", HeroStyle.Classic, DetailStyle.Classic),
-    Cinema("cinema", "Cinema", "True black with gold, film-poster lettering and a cinema-screen header.", HeroStyle.Letterbox, DetailStyle.Centred),
+    Cinema("cinema", "Cinema", "True black with a colour of your choice, film-poster lettering and a billboard header.", HeroStyle.Billboard, DetailStyle.Billboard),
     Bold("bold", "Bold streaming", "Pure black, big bold type, one red accent and a billboard header.", HeroStyle.Billboard, DetailStyle.Billboard),
     Adaptive("adaptive", "Adaptive art", "The page glows in the colours of the title you're on, with a poster stage header.", HeroStyle.PosterStage, DetailStyle.Poster);
 
@@ -78,7 +92,7 @@ enum class Look(val id: String, val label: String, val blurb: String, val defaul
 
 /** The colours of the Looks that bring their own. */
 object LookPalettes {
-    val Cinema = ZappPalette("cinema", "Cinema", Color(0xFF050505), Color(0xFF111111), Color(0xFFD9B26A), Color(0xFF8F6B2E), Color(0xFFE3C07A))
+    fun cinema(tone: CinemaTone) = ZappPalette("cinema", "Cinema", Color(0xFF050505), Color(0xFF111111), tone.brand1, tone.brand2, tone.signal)
     val Bold = ZappPalette("bold", "Bold streaming", Color(0xFF000000), Color(0xFF141414), Color(0xFFFF3B47), Color(0xFFB3121F), Color(0xFFFF5A64))
     val Adaptive = ZappPalette("adaptive", "Adaptive art", Color(0xFF08080D), Color(0xFF14141C), Color(0xFF6E8BFF), Color(0xFFC265FF), Color(0xFF8FA4FF))
 }
@@ -114,7 +128,11 @@ object LookState {
 
     val detail: DetailStyle get() = detailChoice ?: look.defaultDetail
 
-    val Gold = Color(0xFFE3C07A)
+    /** The colour Cinema is lit in (Settings, Appearance, Style); gold unless you pick another. */
+    var cinemaTone by mutableStateOf(CinemaTone.Gold)
+
+    /** Cinema's highlight colour. */
+    val Gold: Color get() = cinemaTone.signal
 
     /** How round corners are: 1 is Axon's; Cinema is sharp, Bold tighter, Adaptive art softer. */
     val corners: Float get() = when (look) { Look.Axon -> 1f; Look.Cinema -> 0.3f; Look.Bold -> 0.55f; Look.Adaptive -> 1.3f }
@@ -137,16 +155,18 @@ object LookState {
      * Puts [look] on top of the saved appearance (Settings has just put your own settings back,
      * so Axon needs nothing more). Performance mode, trailers and sound are never touched.
      */
-    fun apply(look: Look, hero: HeroStyle?, detail: DetailStyle? = null, gradient: GradientStyle? = null, brightness: Float = 1f) {
+    fun apply(look: Look, hero: HeroStyle?, detail: DetailStyle? = null, gradient: GradientStyle? = null, brightness: Float = 1f, cinemaTone: CinemaTone? = null) {
         this.look = look
         heroChoice = hero
         detailChoice = detail
         this.gradient = gradient ?: GradientStyle.Aurora
-        this.brightness = brightness.coerceIn(0.4f, 1f)
+        // Page brightness belongs to Adaptive art: in the other looks it isn't offered, so it isn't applied.
+        this.brightness = if (look == Look.Adaptive) brightness.coerceIn(0.4f, 1f) else 1f
+        this.cinemaTone = cinemaTone ?: CinemaTone.Gold
         when (look) {
             Look.Axon -> Unit
             Look.Cinema -> {
-                ZappColors.palette = LookPalettes.Cinema
+                ZappColors.palette = LookPalettes.cinema(this.cinemaTone)
                 FocusStyle.trueBlack = true
                 FocusStyle.glow = false
                 FocusStyle.ringWidth = 2f
@@ -203,7 +223,7 @@ fun DrawScope.drawLookGlow(look: Look, s: Float, c1: Color, c2: Color) {
             )
             drawRect(
                 Brush.radialGradient(
-                    listOf(Color(0xFF8F6B2E).copy(alpha = 0.07f * s), Color.Transparent),
+                    listOf(LookState.cinemaTone.brand2.copy(alpha = 0.07f * s), Color.Transparent),
                     center = Offset(w * 0.5f, h * 1.1f),
                     radius = w * 0.7f,
                 ),

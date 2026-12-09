@@ -762,6 +762,7 @@ class Settings(context: Context) {
     private val detailStyleState = mutableStateOf(prefs.getString("detailStyle", "auto") ?: "auto")
     private val gradientState = mutableStateOf(prefs.getString("lookGradient", "aurora") ?: "aurora")
     private val brightnessState = mutableIntStateOf(prefs.getInt("pageBrightness", 100))
+    private val cinemaToneState = mutableStateOf(prefs.getString("cinemaTone", "gold") ?: "gold")
 
     /** The Look: "axon" (today's style) or "cinema", "bold", "adaptive" (see ui/Look.kt). */
     var look: String
@@ -790,6 +791,15 @@ class Settings(context: Context) {
             applyLook()
         }
 
+    /** The colour Cinema is lit in: "gold", "silver", "rose", "crimson", "emerald" or "sapphire" (see CinemaTone). */
+    var cinemaTone: String
+        get() = cinemaToneState.value
+        set(value) {
+            cinemaToneState.value = value
+            prefs.edit().putString("cinemaTone", value).apply()
+            applyLook()
+        }
+
     /** Page brightness in percent, 40 to 100 in steps of 10: dims glows, artwork and Now Playing's colour. */
     var pageBrightness: Int
         get() = brightnessState.intValue
@@ -815,7 +825,7 @@ class Settings(context: Context) {
     private fun applyLook() {
         applyTheme()
         loadAppearance()
-        com.zapp.tv.ui.LookState.apply(com.zapp.tv.ui.Look.byId(look), com.zapp.tv.ui.HeroStyle.byId(heroStyle), com.zapp.tv.ui.DetailStyle.byId(detailStyle), com.zapp.tv.ui.GradientStyle.byId(lookGradient), pageBrightness / 100f)
+        com.zapp.tv.ui.LookState.apply(com.zapp.tv.ui.Look.byId(look), com.zapp.tv.ui.HeroStyle.byId(heroStyle), com.zapp.tv.ui.DetailStyle.byId(detailStyle), com.zapp.tv.ui.GradientStyle.byId(lookGradient), pageBrightness / 100f, com.zapp.tv.ui.CinemaTone.byId(cinemaTone))
     }
 
     init {

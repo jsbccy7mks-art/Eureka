@@ -1633,6 +1633,16 @@ private fun AppearancePane(vm: AppViewModel) {
             options = listOf("Look's own (" + look.defaultDetail.label + ")") + DetailStyle.values().map { it.label },
             onSelect = { s.detailStyle = if (it == 0) "auto" else DetailStyle.values()[it - 1].id },
         )
+        if (look == Look.Cinema) {
+        SettingRow(
+            title = "Colour",
+            body = "The colour Cinema is lit in: its highlights, outline, lines and headings.",
+            value = SettingValue.Choice(CinemaTone.byId(s.cinemaTone)?.label ?: CinemaTone.Gold.label),
+            options = CinemaTone.values().map { it.label },
+            onSelect = { s.cinemaTone = CinemaTone.values()[it].id },
+        )
+        }
+        if (look == Look.Adaptive) {
         SettingRow(
             title = "Gradient",
             body = "The colour behind every page in Adaptive art: Aurora (the title's colour and its neighbours), Fade down (its colour fading to black) or Soft wash. Very bright titles are toned down.",
@@ -1642,12 +1652,15 @@ private fun AppearancePane(vm: AppViewModel) {
         )
         SettingRow(
             title = "Page brightness",
-            body = "Dims the glows, the colour behind pages, the artwork and Music's colour on every screen, in every look. 100% is as normal.",
+            body = "Dims the glows, the colour behind pages, the artwork and Music's colour, for when some screens are too bright. 100% is as normal.",
             value = SettingValue.Choice(s.pageBrightness.toString() + "%"),
             options = brightnessSteps.map { it.toString() + "%" },
             onSelect = { s.pageBrightness = brightnessSteps[it] },
         )
         }
+        }
+        // Axon's colour themes only count in Axon: the other looks bring their own colours.
+        if (look == Look.Axon) {
         SettingsGroup("Theme", (Palettes.all.firstOrNull { it.id == s.theme }?.name ?: "Custom") + ": colours for the glow, highlights and progress bars", startOpen = true) {
         Row(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             (Palettes.all + Palettes.custom(s.customColors.first, s.customColors.second)).forEach { p ->
@@ -1711,6 +1724,7 @@ private fun AppearancePane(vm: AppViewModel) {
                 }
                 Spacer(Modifier.height(10.dp))
             }
+        }
         }
         }
         SettingsGroup("Look", "Black, lettering and glow") {
@@ -2498,9 +2512,9 @@ fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, co
                 val cinema = LookState.look == Look.Cinema
                 Text(
                     if (cinema) title.uppercase() else title,
-                    fontSize = if (cinema) TextSize.Small else TextSize.Body,
+                    fontSize = if (cinema) TextSize.Label else TextSize.Body,
                     fontWeight = if (LookState.look == Look.Bold) FontWeight.Bold else FontWeight.SemiBold,
-                    letterSpacing = if (cinema) 1.6.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
+                    letterSpacing = if (cinema) 1.2.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                     color = if (focused) ZappColors.OnFocus else ZappColors.Text,
                 )
                 val dot by androidx.compose.animation.core.animateFloatAsState(if (NewSettings.groupHasNew(title)) 1f else 0f, androidx.compose.animation.core.tween(300), label = "newDot")

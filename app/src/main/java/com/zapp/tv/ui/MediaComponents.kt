@@ -919,9 +919,9 @@ fun RowHeader(title: String, subtitle: String? = null) {
         val look = LookState.look
         Text(
             if (look == Look.Cinema) title.uppercase() else title,
-            fontSize = when (look) { Look.Cinema -> TextSize.Small; Look.Bold -> TextSize.Body * 1.25f; else -> TextSize.Body },
+            fontSize = when (look) { Look.Cinema -> TextSize.Label; Look.Bold -> TextSize.Body * 1.25f; else -> TextSize.Body },
             fontWeight = if (look == Look.Bold) FontWeight.ExtraBold else FontWeight.SemiBold,
-            letterSpacing = if (look == Look.Cinema) 2.sp else 0.1.sp,
+            letterSpacing = if (look == Look.Cinema) 1.6.sp else 0.1.sp,
             color = if (look == Look.Cinema) LookState.Gold.copy(alpha = 0.9f) else Color.Unspecified,
         )
         subtitle?.let {

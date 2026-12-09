@@ -114,17 +114,19 @@ private fun runtimeMinutes(runtime: String?): Int? =
 @Composable
 private fun IconAction(symbol: String, onClick: () -> Unit, highlight: Boolean = false) {
     var f by remember { mutableStateOf(false) }
+    val cinema = LookState.look == Look.Cinema
+    val outline = remember(LookState.look) { lookShape(RoundedCornerShape(12.dp)) }
     FocusSurface(
         onClick = onClick,
         modifier = Modifier
-            .size(40.dp)
-            .border(1.dp, if (f) Color.Transparent else if (highlight) ZappColors.Brand2.copy(alpha = 0.7f) else Color(0x2EFFFFFF), RoundedCornerShape(12.dp)),
+            .size(if (cinema) 34.dp else 40.dp)
+            .border(1.dp, if (f) Color.Transparent else if (highlight) ZappColors.Brand2.copy(alpha = 0.7f) else if (cinema) LookState.Gold.copy(alpha = 0.4f) else Color(0x2EFFFFFF), outline),
         onFocusChange = { f = it },
         shape = RoundedCornerShape(12.dp),
         focusScale = 1.06f,
     ) { focused ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(symbol, fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, color = if (focused) ZappColors.OnFocus else ZappColors.Text)
+            Text(symbol, fontSize = if (cinema) TextSize.Body else TextSize.Heading, fontWeight = FontWeight.SemiBold, color = if (focused) ZappColors.OnFocus else ZappColors.Text)
         }
     }
 }
@@ -1507,7 +1509,11 @@ private fun PlayButton(label: String, progress: WatchProgress?, requester: Focus
         restColor = Color(0x2EFFFFFF),
     ) { focused ->
         val fg = if (focused) ZappColors.OnFocus else Color.White
-        Row(Modifier.padding(start = 16.dp, end = 18.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val cinema = LookState.look == Look.Cinema
+        Row(
+            if (cinema) Modifier.padding(start = 13.dp, end = 14.dp, top = 6.dp, bottom = 6.dp) else Modifier.padding(start = 16.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             androidx.compose.foundation.Canvas(Modifier.size(9.dp)) {
                 val w = size.width
                 drawPath(
@@ -1521,7 +1527,7 @@ private fun PlayButton(label: String, progress: WatchProgress?, requester: Focus
                 )
             }
             Spacer(Modifier.width(10.dp))
-            Text(label, color = fg, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(label, color = fg, fontSize = if (cinema) TextSize.Label else TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 1)
             if (progress != null) {
                 Spacer(Modifier.width(12.dp))
                 ProgressLine(

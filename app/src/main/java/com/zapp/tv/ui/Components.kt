@@ -601,11 +601,11 @@ fun ZButton(
                 style == ButtonStyle.Quiet -> ZappColors.Dim
                 else -> ZappColors.Text
             },
-            fontSize = TextSize.Small,
+            fontSize = if (look == Look.Cinema) TextSize.Label else TextSize.Small,
             fontWeight = if (look == Look.Bold) FontWeight.Bold else FontWeight.Medium,
-            letterSpacing = if (look == Look.Cinema) 1.2.sp else 0.1.sp,
+            letterSpacing = if (look == Look.Cinema) 1.0.sp else 0.1.sp,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = if (look == Look.Cinema) Modifier.padding(horizontal = 13.dp, vertical = 6.dp) else Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
     }
 }

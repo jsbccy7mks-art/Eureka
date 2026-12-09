@@ -1338,7 +1338,7 @@ private fun Sidebar(
                         focusScale = 1f,
                     ) { focused ->
                         Row(
-                            Modifier.height(42.dp),
+                            Modifier.height(if (look == Look.Cinema) 38.dp else 42.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             // The current page: a short gradient bar beside its icon.
@@ -1346,7 +1346,7 @@ private fun Sidebar(
                                 Modifier
                                     .padding(start = 3.dp)
                                     .width(when (look) { Look.Cinema -> 2.dp; Look.Bold -> 4.dp; else -> 3.dp })
-                                    .height(when (look) { Look.Cinema -> 22.dp; Look.Bold -> 24.dp; Look.Adaptive -> 18.dp; Look.Axon -> 16.dp })
+                                    .height(when (look) { Look.Cinema -> 16.dp; Look.Bold -> 24.dp; Look.Adaptive -> 18.dp; Look.Axon -> 16.dp })
                                     .clip(RoundedCornerShape(50))
                                     .background(
                                         if (selected && !focused) markBrush
@@ -1361,7 +1361,7 @@ private fun Sidebar(
                                         selected -> selectedIcon
                                         else -> ZappColors.Faint
                                     },
-                                    20.dp,
+                                    if (look == Look.Cinema) 18.dp else 20.dp,
                                 )
                                 if (d == Dest.Settings && updateReady) {
                                     Box(
@@ -1380,8 +1380,8 @@ private fun Sidebar(
                                         selected -> if (look == Look.Axon) ZappColors.Text else selectedIcon
                                         else -> ZappColors.Dim
                                     },
-                                    fontSize = when (look) { Look.Cinema -> TextSize.Small; Look.Bold -> TextSize.Body * 1.12f; else -> TextSize.Body },
-                                    letterSpacing = if (look == Look.Cinema) 1.6.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
+                                    fontSize = when (look) { Look.Cinema -> TextSize.Label; Look.Bold -> TextSize.Body * 1.12f; else -> TextSize.Body },
+                                    letterSpacing = if (look == Look.Cinema) 1.2.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                                     fontWeight = if (look == Look.Bold) (if (selected || focused) FontWeight.ExtraBold else FontWeight.SemiBold)
                                     else if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
                                     maxLines = 1,
