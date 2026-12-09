@@ -79,7 +79,7 @@ fun trailerHeightCap(): Int = when (FocusStyle.trailerQuality) {
 /** Builds a trailer's (or tune's) player, already loading and set to play. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun buildTrailerPlayer(context: android.content.Context, source: YtSource, audioOnly: Boolean, loop: Boolean, startMs: Long, play: Boolean = true): ExoPlayer {
-    val factory = DefaultMediaSourceFactory(YtChunksFactory(YT_UA))
+    val factory = DefaultMediaSourceFactory(TrailerCache.factory(context, YT_UA))
     // Tunes start almost at once. Pictures wait for enough to play without stopping again:
     // a little for 1080p, more for 1440p and 4K, whose pieces are much bigger. A memory cap keeps
     // high-bitrate trailers from crowding out the rest of the app.
@@ -148,12 +148,7 @@ fun NativeVideo(
     val failed by rememberUpdatedState(onFailed)
     val ended by rememberUpdatedState(onEnded)
     val holder = remember(source) {
-        // A trailer made ready ahead (or one just left on another page) starts at once.
-        TrailerWarm.take(source)?.also { p ->
-            p.volume = 0f
-            p.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-            p.playWhenReady = true
-        }?.let { PlayerHolder(it) } ?: PlayerHolder(buildTrailerPlayer(context, source, audioOnly, loop, startMs, play = underPlayer || !TrailerGate.filmOpen))
+        PlayerHolder(buildTrailerPlayer(context, source, audioOnly, loop, startMs, play = underPlayer || !TrailerGate.filmOpen))
     }
     val player = holder.player
     var shown by remember(player) { mutableStateOf(false) }
@@ -193,10 +188,7 @@ fun NativeVideo(
             player.removeListener(l)
             TrailerPlayers.players.remove(player)
             holder.handedOn = true
-            // A looping trailer is kept (paused) for a moment, so the same trailer on the next page
-            // carries on from here instead of starting again.
-            if (loop && !audioOnly && source.video != null && !underPlayer && !TrailerGate.filmOpen) TrailerWarm.park(source, player)
-            else player.release()
+            player.release()
         }
     }
     LaunchedEffect(paused, player) { player.playWhenReady = !paused && (underPlayer || !TrailerGate.filmOpen) }
@@ -458,61 +450,77 @@ object TrailerPlayers {
             w.evaluateJavascript("try{P.mute();P.pauseVideo();}catch(e){}", null)
             w.onPause()
         }
-        TrailerWarm.clear()
     }
 }
 
 /**
- * Instant trailers: the trailer for whatever you've settled on is loaded (paused) while the usual
- * wait runs, so it starts the moment the wait is over; and a trailer that was just on screen is
- * kept briefly, so opening the details page carries it on. Only one is ever held.
+ * Instant trailers: once you've rested on a title, the first seconds of its trailer are saved to the
+ * box's storage, so the player starts from there the moment the wait is over. Nothing is decoded
+ * until it plays (a hidden, ready player kept hold of one of the box's few video decoders, which
+ * made the trailer on screen choppy). Kept across restarts, oldest let go first.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
-object TrailerWarm {
-    private var key: String? = null
-    private var held: ExoPlayer? = null
-    private var heldAt = 0L
-    private var wasShowing = false
+object TrailerCache {
+    @Volatile private var cache: androidx.media3.datasource.cache.SimpleCache? = null
 
-    /** [source] was on screen moments ago and is being kept. */
-    fun parked(source: YtSource): Boolean = wasShowing && held != null && key == keyOf(source) && System.currentTimeMillis() - heldAt < 60_000L
-
-    private fun keyOf(s: YtSource) = (s.video ?: s.audio).orEmpty()
-
-    /** Starts loading [source] (unless it's already held). */
-    fun warm(context: android.content.Context, source: YtSource, startMs: Long) {
-        if (TrailerGate.filmOpen || source.video == null) return
-        if (key == keyOf(source) && held != null) return
-        clear()
-        key = keyOf(source)
-        held = buildTrailerPlayer(context.applicationContext, source, audioOnly = false, loop = true, startMs = startMs, play = false)
-        heldAt = System.currentTimeMillis()
-        wasShowing = false
+    private fun cache(context: android.content.Context): androidx.media3.datasource.cache.SimpleCache? = cache ?: synchronized(this) {
+        cache ?: runCatching {
+            androidx.media3.datasource.cache.SimpleCache(
+                java.io.File(context.applicationContext.cacheDir, "trailer-start"),
+                androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor(400L * 1024 * 1024),
+                androidx.media3.database.StandaloneDatabaseProvider(context.applicationContext),
+            )
+        }.getOrNull().also { cache = it }
     }
 
-    /** Keeps a trailer that's just left the screen, paused, in case the next page shows it too. */
-    fun park(source: YtSource, player: ExoPlayer) {
-        player.volume = 0f
-        player.playWhenReady = false
-        if (held !== player) clear()
-        key = keyOf(source)
-        held = player
-        heldAt = System.currentTimeMillis()
-        wasShowing = true
+    /** The same file whatever its (expiring) link: YouTube's video and format, or IMDb's address. */
+    private fun keyOf(uri: android.net.Uri): String {
+        if (uri.host?.endsWith("googlevideo.com") == true) {
+            val id = uri.getQueryParameter("id")
+            val itag = uri.getQueryParameter("itag")
+            if (id != null && itag != null) return "yt:$id:$itag"
+        }
+        return uri.buildUpon().clearQuery().build().toString()
     }
 
-    /** The held player for [source], if there is one (it's then the caller's). */
-    fun take(source: YtSource): ExoPlayer? {
-        val p = held ?: return null
-        if (key != keyOf(source) || System.currentTimeMillis() - heldAt > 10 * 60_000L) return null
-        held = null
-        key = null
-        return p
+    fun factory(context: android.content.Context, userAgent: String): androidx.media3.datasource.DataSource.Factory {
+        val upstream = com.zapp.tv.data.YtChunksFactory(userAgent)
+        val c = cache(context) ?: return upstream
+        return androidx.media3.datasource.cache.CacheDataSource.Factory()
+            .setCache(c)
+            .setCacheKeyFactory { spec -> keyOf(spec.uri) }
+            .setUpstreamDataSourceFactory(upstream)
+            .setFlags(androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
     }
 
-    fun clear() {
-        held?.release()
-        held = null
-        key = null
+    /** Saves the start of [source]: enough for the first several seconds at its size. */
+    suspend fun preload(context: android.content.Context, source: YtSource) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (source.hls || TrailerGate.filmOpen) return@withContext
+        val f = factory(context, YT_UA) as? androidx.media3.datasource.cache.CacheDataSource.Factory ?: return@withContext
+        val videoBytes = when {
+            source.height > 1440 -> 24L * 1024 * 1024
+            source.height > 1080 -> 12L * 1024 * 1024
+            else -> 6L * 1024 * 1024
+        }
+        val audioBytes = if (source.video == null) 1L * 1024 * 1024 else 600L * 1024
+        for ((url, bytes) in listOf(source.video to videoBytes, source.audio to audioBytes)) {
+            url ?: continue
+            val writer = androidx.media3.datasource.cache.CacheWriter(
+                f.createDataSource(),
+                androidx.media3.datasource.DataSpec.Builder().setUri(url).setPosition(0).setLength(bytes).build(),
+                null,
+                null,
+            )
+            val job = coroutineContext[kotlinx.coroutines.Job]
+            val stop = job?.invokeOnCompletion { writer.cancel() }
+            try {
+                writer.cache()
+            } catch (e: Exception) {
+                // Cancelled (you moved on) or the download failed: the player fetches it itself.
+            } finally {
+                stop?.dispose()
+            }
+            if (job?.isActive == false) return@withContext
+        }
     }
 }

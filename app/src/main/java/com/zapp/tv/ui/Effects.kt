@@ -407,25 +407,21 @@ fun DelayedTrailer(
     var show by remember(key) { mutableStateOf(false) }
     // Never behind something full screen (What's new, Rate films).
     val allowed = enabled && TrailerGate.appVisible && !TrailerGate.playing && !OverlayFocus.open && (onDetail || !TrailerGate.detailOpen)
-    // Find the trailer's streams straight away, so it starts the moment the wait is over.
-    LaunchedEffect(youtubeId) {
-        if (youtubeId != null && FocusStyle.trailers) (context.applicationContext as com.zapp.tv.ZappApp).youtube.prefetch(youtubeId, trailerHeightCap())
-    }
-    // Instant trailers: once you've settled on a title, its trailer loads (paused) during the wait.
+    // Once you've rested on the title, find its trailer (YouTube, else IMDb) and save its first
+    // seconds, so it starts at once when the wait is over. Not for every title you pass: YouTube
+    // asks a box that looks things up too often to prove it isn't a bot.
     LaunchedEffect(key, youtubeId, allowed) {
         if (youtubeId == null || !FocusStyle.trailers || !allowed) return@LaunchedEffect
-        delay(600)
+        delay(1_200)
         val yt = (context.applicationContext as com.zapp.tv.ZappApp).youtube
-        val src = yt.resolve(youtubeId, trailerHeightCap()) ?: return@LaunchedEffect
-        if (!show) TrailerWarm.warm(context, src, 4_000L)
+        val src = yt.resolve(youtubeId, trailerHeightCap()) ?: imdbId?.let { yt.imdbTrailer(it) } ?: return@LaunchedEffect
+        TrailerCache.preload(context, src)
     }
-    LaunchedEffect(key, youtubeId, FocusStyle.trailers, FocusStyle.trailerDelay, allowed) {
+    // The wait: its own length on the details page.
+    LaunchedEffect(key, youtubeId, FocusStyle.trailers, FocusStyle.trailerDelay, FocusStyle.detailTrailerDelay, allowed) {
         show = false
         if (youtubeId == null || !FocusStyle.trailers || !allowed) return@LaunchedEffect
-        // The same trailer was on screen a moment ago (Home, then its details page): it carries on
-        // almost at once instead of waiting all over again.
-        val held = (context.applicationContext as com.zapp.tv.ZappApp).youtube.cached(youtubeId, trailerHeightCap())
-        delay(if (held != null && TrailerWarm.parked(held)) 500L else FocusStyle.trailerDelay * 1_000L)
+        delay((if (onDetail) FocusStyle.detailTrailerDelay else FocusStyle.trailerDelay) * 1_000L)
         show = true
     }
     // "Showing" means the trailer is actually on screen (its first frame), not just asked for.

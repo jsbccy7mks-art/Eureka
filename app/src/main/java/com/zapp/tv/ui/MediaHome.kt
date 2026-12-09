@@ -128,17 +128,9 @@ fun ImmersiveLayout(
         // A little shorter than before, so the first row sits higher.
         val heroHeight = screenHeight * 0.41f
         val backdropUrl = hero?.meta?.let { it.background ?: detail?.preview?.background ?: it.poster }
-        // The hero breathes: once the trailer is actually playing, the text steps back and the picture
-        // grows; the moment you move, it all comes back.
+        // The details stay put while the trailer plays (it sits top right, clear of them).
         var trailerOn by remember { mutableStateOf(false) }
-        var breathe by remember { mutableStateOf(false) }
-        LaunchedEffect(trailerOn, hero?.meta?.id) {
-            breathe = false
-            if (trailerOn) {
-                delay(600)
-                breathe = true
-            }
-        }
+        val breathe = false
         // Playing: the details go completely, leaving just the title's logo, top left.
         val textAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 0f else 1f, tween(if (breathe) 700 else 250), label = "breathe")
         val logoAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 1f else 0f, tween(if (breathe) 700 else 200), label = "logo")

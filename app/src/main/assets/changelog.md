@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.99.0
+
+**Changed**
+- Instant trailers work differently. Once you rest on a title, the first seconds of its trailer
+  are saved to the box's storage, and the trailer starts from there when the wait is over. Before,
+  Axon kept a hidden player ready, and that held onto one of the box's video decoders, which made
+  trailers choppy. The saved starts are kept after Axon closes; the oldest are cleared first.
+- Details pages have their own trailer wait: Settings, Motion and sound, "Start after, on details
+  pages". A trailer no longer carries straight on from Home.
+- Home: the logo and synopsis stay where they are while a trailer plays.
+- Axon asks YouTube for far fewer trailers: only once you've rested on a title for over a second,
+  and in one way rather than two. The iPhone way no longer gave anything playable.
+- When YouTube asks to "confirm you're not a bot", Axon leaves YouTube alone for ten minutes and
+  uses IMDb's trailers in the meantime.
+
 ## 0.98.2
 
 **Changed**

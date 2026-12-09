@@ -53,11 +53,6 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
             "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
             mapOf("deviceMake" to "Oculus", "deviceModel" to "Quest 3", "androidSdkVersion" to 32, "osName" to "Android", "osVersion" to "12L"),
         ),
-        Caller(
-            "IOS", 5, "20.10.4",
-            "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-            mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.3.2.22D82"),
-        ),
     )
 
     fun cached(videoId: String, maxHeight: Int): YtSource? =
@@ -107,6 +102,11 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
                     val o = ask(c, id)
                     if (o == null) { notes.add("${c.name}: no answer"); return@Callable null }
                     val st = o.optJSONObject("playabilityStatus")
+                    if (st?.optString("status") == "LOGIN_REQUIRED") {
+                        // "Confirm you're not a bot": leave YouTube alone for ten minutes (IMDb
+                        // stands in) rather than asking again and again.
+                        quietUntil = System.currentTimeMillis() + 10 * 60_000L
+                    }
                     if (st?.optString("status") != "OK") {
                         notes.add("${c.name}: ${st?.optString("status")} ${st?.optString("reason").orEmpty()}".trim())
                         return@Callable null

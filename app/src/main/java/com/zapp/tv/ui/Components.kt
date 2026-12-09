@@ -377,6 +377,7 @@ object FocusStyle {
     var lite by mutableStateOf(false)
     /** Seconds on a title before its trailer starts. */
     var trailerDelay by mutableStateOf(4)
+    var detailTrailerDelay by mutableStateOf(4)
     /** Trailers with sound. */
     var trailerSound by mutableStateOf(false)
     /** Trailers in up to 4K. */

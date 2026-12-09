@@ -403,6 +403,16 @@ class Settings(context: Context) {
             com.zapp.tv.ui.FocusStyle.trailerDelay = value
         }
 
+    private val detailTrailerDelayState = mutableIntStateOf(prefs.getInt("detailTrailerDelay", prefs.getInt("trailerDelay", 4)))
+    /** Seconds before a trailer starts on a details page. */
+    var detailTrailerDelay: Int
+        get() = detailTrailerDelayState.intValue
+        set(value) {
+            detailTrailerDelayState.intValue = value
+            prefs.edit().putInt("detailTrailerDelay", value).apply()
+            com.zapp.tv.ui.FocusStyle.detailTrailerDelay = value
+        }
+
     private val trailerSoundState = mutableStateOf(prefs.getBoolean("trailerSound", false))
     var trailerSound: Boolean
         get() = trailerSoundState.value
@@ -728,6 +738,7 @@ class Settings(context: Context) {
         com.zapp.tv.ui.FocusStyle.drift = prefs.getBoolean("drift", true)
         com.zapp.tv.ui.FocusStyle.lite = prefs.getBoolean("performanceMode", false)
         com.zapp.tv.ui.FocusStyle.trailerDelay = prefs.getInt("trailerDelay", 4)
+        com.zapp.tv.ui.FocusStyle.detailTrailerDelay = prefs.getInt("detailTrailerDelay", prefs.getInt("trailerDelay", 4))
         com.zapp.tv.ui.FocusStyle.trailerSound = prefs.getBoolean("trailerSound", false)
         com.zapp.tv.ui.FocusStyle.trailerBest = prefs.getBoolean("trailerBest", true)
         com.zapp.tv.ui.FocusStyle.trailerQuality = trailerQuality

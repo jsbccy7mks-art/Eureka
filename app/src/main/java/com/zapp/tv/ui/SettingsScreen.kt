@@ -1756,11 +1756,20 @@ private fun AppearancePane(vm: AppViewModel) {
         if (s.trailers) {
             SettingRow(
                 title = "Start after",
-                body = "How long you rest on a title before its trailer begins.",
+                body = "How long you rest on a title on Home before its trailer begins.",
                 value = SettingValue.Choice(if (s.trailerDelay == 0) "Straight away" else "${s.trailerDelay} seconds"),
                 onClick = {
                     val options = listOf(0, 2, 4, 8, 15)
                     s.trailerDelay = options[(options.indexOf(s.trailerDelay) + 1).mod(options.size)]
+                },
+            )
+            SettingRow(
+                title = "Start after, on details pages",
+                body = "How long a details page waits before its trailer begins.",
+                value = SettingValue.Choice(if (s.detailTrailerDelay == 0) "Straight away" else "${s.detailTrailerDelay} seconds"),
+                onClick = {
+                    val options = listOf(0, 2, 4, 6, 8, 15)
+                    s.detailTrailerDelay = options[(options.indexOf(s.detailTrailerDelay) + 1).mod(options.size)]
                 },
             )
             SettingRow(
