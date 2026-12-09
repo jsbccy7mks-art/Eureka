@@ -253,6 +253,9 @@ class Playback(
     /** How long what's playing is (ms): a replay is as long as its programme. */
     fun lengthMs(): Long = replay?.let { it.to - it.from } ?: player.duration
 
+    /** How far ahead of the playhead data is ready (ms, in the same terms as [positionMs]). */
+    fun bufferedMs(): Long = positionMs() + (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+
     /** Moves playback to [ms] (in a replay, from the start of its programme). */
     fun seekToMs(ms: Long) {
         val r = replay

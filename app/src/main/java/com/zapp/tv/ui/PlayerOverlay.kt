@@ -580,6 +580,9 @@ private fun ControlsPanel(
     }
 }
 
+/** What the seek bar shows: where you are, how long it is, whether it can be moved through, and how far it's buffered. */
+private data class SeekState(val position: Long, val duration: Long, val seekable: Boolean, val buffered: Long)
+
 /** Progress and seeking, shown only when the stream can actually be moved through. */
 @Composable
 internal fun SeekBar(
@@ -596,18 +599,18 @@ internal fun SeekBar(
     var barFocused by remember { mutableStateOf(false) }
     // While you seek: quicker updates, and a moment's memory that you're seeking.
     var seekingUntil by remember { mutableLongStateOf(0L) }
-    val state by produceState(Triple(0L, 0L, false), active) {
+    val state by produceState(SeekState(0L, 0L, false, 0L), active) {
         var last = playback.positionMs()
         while (true) {
             val p = playback.positionMs()
             if (kotlin.math.abs(p - last) > 3_000) seekingUntil = System.currentTimeMillis() + 1_600
             last = p
             // A catch-up replay always has a bar: its whole programme, moved through by re-asking the provider.
-            value = Triple(p, playback.lengthMs(), playback.replay != null || player.isCurrentMediaItemSeekable)
+            value = SeekState(p, playback.lengthMs(), playback.replay != null || player.isCurrentMediaItemSeekable, playback.bufferedMs())
             delay(if (barFocused || System.currentTimeMillis() < seekingUntil) 150 else 500)
         }
     }
-    val (position, duration, seekable) = state
+    val (position, duration, seekable, buffered) = state
     if (!seekable || duration <= 0 || duration == C.TIME_UNSET) return
 
     val seeking = barFocused || System.currentTimeMillis() < seekingUntil
@@ -692,6 +695,9 @@ internal fun SeekBar(
                     val w = size.width
                     val r = androidx.compose.ui.geometry.CornerRadius(h / 2f)
                     drawRoundRect(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(0f, y - h / 2f), androidx.compose.ui.geometry.Size(w, h), r)
+                    // How much is ready ahead of the playhead: a lighter shade between the track and the progress.
+                    val bufferedW = (buffered.toFloat() / duration).coerceIn(0f, 1f) * w
+                    if (bufferedW > 0f) drawRoundRect(Color.White.copy(alpha = 0.4f), androidx.compose.ui.geometry.Offset(0f, y - h / 2f), androidx.compose.ui.geometry.Size(bufferedW, h), r)
                     // Intro, recap and credits marked on the bar.
                     for (m in markers) {
                         val a = (m.startMs.toFloat() / duration).coerceIn(0f, 1f) * w

@@ -147,7 +147,6 @@ fun DetailScreen(
     /** Search for someone in the cast (OK on their photo). */
     onSearchPerson: (String) -> Unit = {},
 ) {
-    BackHandler(onBack = onClose)
     val loaded by produceState<Pair<Boolean, MetaDetail?>>(false to null, request.id) {
         value = true to mvm.meta(request.type, request.id)
     }
@@ -184,6 +183,23 @@ fun DetailScreen(
     // the theme's colour behind the logo; any press brings the page back.
     val full by androidx.compose.animation.core.animateFloatAsState(if (breathe) 1f else 0f, androidx.compose.animation.core.tween(if (breathe) 700 else 300), label = "trailerFull")
     val grow = 0f
+    // Back while the trailer plays stops it and shows the page again, instead of leaving. The press
+    // that stops it is noted as it goes down, because by the time Back is let go the trailer is
+    // already off (so it would look like a plain Back).
+    var backStoppedTrailer by remember(request.id) { mutableStateOf(false) }
+    LaunchedEffect(backStoppedTrailer) {
+        if (backStoppedTrailer) {
+            kotlinx.coroutines.delay(1_500)
+            backStoppedTrailer = false
+        }
+    }
+    BackHandler {
+        when {
+            backStoppedTrailer -> backStoppedTrailer = false
+            trailerShowing || breathe -> keyTick++
+            else -> onClose()
+        }
+    }
     // Have the trailer's streams ready before Trailer is pressed (or Play rested on).
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     LaunchedEffect(detail?.trailerYoutube) {
@@ -239,6 +255,7 @@ fun DetailScreen(
             .trapFocus()
             .onPreviewKeyEvent { e ->
                 if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (e.key == androidx.compose.ui.input.key.Key.Back && (trailerShowing || breathe)) backStoppedTrailer = true
                 keyTick++
                 false
             }

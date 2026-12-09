@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.7
+
+**New**
+- The player's seek bar shows how much is buffered ahead of where you are, as a lighter shade
+  between the track and the progress.
+
+**Fixed**
+- Pressing Back while a trailer autoplays on a film or series page now stops the trailer and
+  shows the page again, instead of leaving it and going back to Home. A second Back leaves as usual.
+
 ## 0.99.6
 
 **New**
