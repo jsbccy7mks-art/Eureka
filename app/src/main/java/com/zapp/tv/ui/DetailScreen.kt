@@ -560,6 +560,17 @@ fun DetailScreen(
                                 Spacer(Modifier.height(8.dp))
                                 Text("$m% match", color = if (m >= 70) Color(0xFF7EE2A8) else if (m < 40) Color(0xFFFF8A8A) else ZappColors.Text, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold)
                             }
+                            if (style == DetailStyle.Poster) {
+                                // With the poster taking the right side the buttons have no room beside the cast
+                                // and the finishing time, so they sit on a line of their own above the buttons.
+                                val starring = (tmdb?.cast?.map { it.name } ?: detail?.people.orEmpty().map { it.name }).take(3)
+                                val tail = if (endsAt != null && !isSeries) "ENDS AT ${timeFormat.format(endsAt)}" else null
+                                val line = (starring.map { it.uppercase() } + listOfNotNull(tail)).joinToString("   ·   ")
+                                if (line.isNotEmpty()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(line, color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                             Spacer(Modifier.height(26.dp))
                             Text(
                                 "↓   " + if (isSeries) "EPISODES, CAST AND MORE" else "STORY, CAST AND MORE",
@@ -591,11 +602,11 @@ fun DetailScreen(
                                         onPlay(PlayRequest(meta, null, emptyList(), movieProgress?.position ?: 0L, autoPlay = false))
                                     }
                                 })
-                                if (endsAt != null && !isSeries) {
+                                if (endsAt != null && !isSeries && style != DetailStyle.Poster) {
                                     Spacer(Modifier.width(16.dp))
                                     Text("Ends at ${timeFormat.format(endsAt)}", color = ZappColors.Dim, fontSize = TextSize.Small, fontWeight = FontWeight.Medium)
                                 }
-                                if (style != DetailStyle.Centred) {
+                                if (style == DetailStyle.Classic || style == DetailStyle.Billboard) {
                                     Spacer(Modifier.weight(1f))
                                     // A few of the cast, quietly, on the right.
                                     Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {

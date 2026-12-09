@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.8
+
+**Fixed**
+- Adaptive art's film and series page: the cast names no longer run into the buttons at the
+  bottom left. With the poster on the right they now sit on a line of their own above the buttons,
+  together with when it ends.
+
 ## 0.99.7
 
 **New**
