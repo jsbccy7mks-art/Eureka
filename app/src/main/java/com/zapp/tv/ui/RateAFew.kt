@@ -45,7 +45,14 @@ import kotlinx.coroutines.launch
  * another batch. Rated titles stay on screen (with their mark) but never come back in a later batch.
  */
 @Composable
-fun RateAFewScreen(mvm: MediaViewModel, onDone: () -> Unit) {
+fun RateAFewScreen(
+    mvm: MediaViewModel,
+    /** Screen tests only: the batches to show, instead of the real mix. */
+    testBatch: (suspend () -> List<MetaPreview>)? = null,
+    /** Screen tests only: told which title's card has just taken focus. */
+    onCardFocus: (String) -> Unit = {},
+    onDone: () -> Unit,
+) {
     BackHandler(onBack = onDone)
     val mix = remember { mvm.newRateMix() }
     val titles = remember { mutableStateListOf<MetaPreview>() }
@@ -69,7 +76,7 @@ fun RateAFewScreen(mvm: MediaViewModel, onDone: () -> Unit) {
         if (loadingMore) return
         loadingMore = true
         val before = titles.size
-        val batch = runCatching { mix.next(30) }.getOrDefault(emptyList())
+        val batch = runCatching { testBatch?.invoke() ?: mix.next(30) }.getOrDefault(emptyList())
         titles.addAll(batch)
         noMore = batch.isEmpty()
         loadingMore = false
@@ -168,7 +175,7 @@ fun RateAFewScreen(mvm: MediaViewModel, onDone: () -> Unit) {
                             PosterCard(
                                 meta = m,
                                 modifier = Modifier.focusRequesterSafe(requesterFor(m.id)),
-                                onFocus = { lastCard = m.id },
+                                onFocus = { lastCard = m.id; onCardFocus(m.id) },
                                 onClick = {
                                     val next = when (r) {
                                         null -> Rating.Like
