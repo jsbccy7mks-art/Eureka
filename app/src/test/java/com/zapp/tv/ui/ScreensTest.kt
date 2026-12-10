@@ -654,6 +654,60 @@ class ScreensTest {
     }
 
     /** Lets the database (real threads) and the main looper catch up, moving the clock as it goes. */
+    /** The film player's controls: title with badges, the centred row, the caption under the button you're on. */
+    @Test fun playerControls() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        val vm = AppViewModel(app)
+        val info = MediaInfo("tt1", "tt1", "movie", "The Last Meridian", null, null, null, "", emptyMap())
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            ZappTheme {
+                val scope = rememberCoroutineScope()
+                val playback = remember { Playback(app, scope, vm.settings) { "" } }
+                Box(
+                    Modifier.fillMaxSize().background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(androidx.compose.ui.graphics.Color(0xFF2C2A4A), androidx.compose.ui.graphics.Color(0xFF6B4F78), androidx.compose.ui.graphics.Color(0xFFB0707A), androidx.compose.ui.graphics.Color(0xFF1A1826)),
+                        ),
+                    ),
+                ) {
+                    // A long title, up top: its badges drop to a line of their own.
+                    Box(Modifier.align(androidx.compose.ui.Alignment.TopStart).padding(start = 56.dp, top = 40.dp, end = 56.dp)) {
+                        PlayerTitleRow("The Lord of the Rings: The Return of the King", listOf("1080p", "HDR10", "Dolby Digital+", "5.1"), "2003  ·  3h 21m  ·  Adventure")
+                    }
+                    Box(Modifier.align(androidx.compose.ui.Alignment.BottomCenter)) {
+                        BottomScrim {
+                            androidx.compose.foundation.layout.Column {
+                                PlayerTitleRow("The Last Meridian", listOf("4K", "Dolby Vision", "Dolby Atmos", "5.1"), "2024  ·  2h 17m  ·  Sci-Fi")
+                                androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+                                VodControls(playback, info, next = null, focusable = true, onAudio = {}, onSubtitles = {}, onDetails = {}, onSources = {}, onNext = {})
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            settle(2000)
+            save("player-controls")
+            // Right three times: forward 10, Audio, Subtitles.
+            repeat(3) { key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT) }
+            settle(600)
+            save("player-controls-subtitles")
+            // Right to the end of the row: the caption stays on screen.
+            repeat(6) { key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT) }
+            settle(600)
+            save("player-controls-end")
+            // Another palette: the rings and badge follow it.
+            ZappColors.palette = Palettes.Ocean
+            settle(600)
+            save("player-controls-ocean")
+        } finally {
+            ZappColors.palette = Palettes.Aurora
+        }
+    }
+
     private fun settle(ms: Long) {
         var left = ms
         while (left > 0) {

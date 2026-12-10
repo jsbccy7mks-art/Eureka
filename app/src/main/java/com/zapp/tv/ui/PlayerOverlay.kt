@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -594,6 +595,8 @@ internal fun SeekBar(
     thumbs: SeekThumbs? = null,
     /** For Up from the buttons below to land here. */
     requester: FocusRequester? = null,
+    /** The film player's look: the time so far left of the bar, the full length right, and a playhead always showing. */
+    inline: Boolean = false,
 ) {
     val player = playback.player
     var barFocused by remember { mutableStateOf(false) }
@@ -623,6 +626,9 @@ internal fun SeekBar(
     val thick by androidx.compose.animation.core.animateDpAsState(if (barFocused) barBase * 2 else barBase, androidx.compose.animation.core.tween(160), label = "bar")
     val fraction = (position.toFloat() / duration).coerceIn(0f, 1f)
     Column {
+      Row(verticalAlignment = Alignment.Bottom) {
+        if (inline) SeekTime(formatClock(position), Color.White, end = false)
+        Column(Modifier.weight(1f)) {
         // While seeking: a picture from that moment, with the time and part, above the playhead.
         BoxWithConstraints(Modifier.fillMaxWidth().height(if (thumbs != null && seeking) 128.dp else if (seeking) 24.dp else 6.dp)) {
             if (seeking) {
@@ -710,15 +716,40 @@ internal fun SeekBar(
                         androidx.compose.ui.geometry.Size(w * fraction, h),
                         r,
                     )
-                    if (focused) drawCircle(Color.White, radius = h * 1.25f, center = androidx.compose.ui.geometry.Offset(w * fraction, y))
+                    val head = androidx.compose.ui.geometry.Offset(w * fraction, y)
+                    if (inline) {
+                        // Always a playhead, with a soft halo in the theme's colour.
+                        // Kept inside the bar's 20dp, whatever the Look's thickness.
+                        val dot = (if (focused) h * 1.25f else maxOf(h * 1.7f, 4.5.dp.toPx())).coerceAtMost(7.dp.toPx())
+                        drawCircle(barColors().last().copy(alpha = 0.3f), radius = (dot + 3.dp.toPx()).coerceAtMost(9.5.dp.toPx()), center = head)
+                        drawCircle(Color.White, radius = dot, center = head)
+                    } else if (focused) {
+                        drawCircle(Color.White, radius = h * 1.25f, center = head)
+                    }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Text(formatClock(position), color = Color.White.copy(alpha = 0.75f), fontSize = TextSize.Small, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.weight(1f))
-            Text("-" + formatClock(duration - position), color = Color.White.copy(alpha = 0.55f), fontSize = TextSize.Small, fontWeight = FontWeight.Medium)
         }
+        if (inline) SeekTime(formatClock(duration), Color.White.copy(alpha = 0.6f), end = true)
+      }
+        if (!inline) {
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Text(formatClock(position), color = Color.White.copy(alpha = 0.75f), fontSize = TextSize.Small, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.weight(1f))
+                Text("-" + formatClock(duration - position), color = Color.White.copy(alpha = 0.55f), fontSize = TextSize.Small, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+}
+
+/** A time beside the seek bar, level with it; fixed-width digits so it doesn't jiggle as it counts. */
+@Composable
+private fun SeekTime(text: String, color: Color, end: Boolean) {
+    Box(
+        Modifier.height(20.dp).widthIn(min = 64.dp).padding(start = if (end) 14.dp else 0.dp, end = if (end) 0.dp else 14.dp),
+        contentAlignment = if (end) Alignment.CenterEnd else Alignment.CenterStart,
+    ) {
+        Text(text, color = color, fontSize = TextSize.Small, fontWeight = FontWeight.Medium, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
     }
 }
 

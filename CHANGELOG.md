@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.99.12
+
+**Changed**
+- A new look for the film and episode player. Everything sits at the bottom; the clock and when
+  it ends stay top right. On the left, the title with badges for what's actually playing: the
+  resolution (4K, 1080p) filled in your theme's colours, then Dolby Vision or HDR10, Dolby Atmos
+  or DTS, and 5.1 or 7.1. After them, the year, length and genre (or the season, episode and its
+  name). A long title puts the badges on a line under it.
+- The seek bar runs the full width with the time so far on its left and the full length on its
+  right, and the playhead always shows.
+- One centred row of buttons under the bar: back 10, play/pause and forward 10, then Audio,
+  Subtitles, Sources, Picture, Night mode, Stream info (and Next episode). The button you're on
+  gets a ring in your theme's colours, and its name and setting appear just under it. Down from the
+  bar goes straight to play/pause.
+- The paused view and the quick bar while seeking use the same title line and seek bar.
+
 ## 0.99.11
 
 **New**

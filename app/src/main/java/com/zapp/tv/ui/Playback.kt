@@ -533,49 +533,70 @@ class Playback(
     @OptIn(UnstableApi::class)
     fun techParts(): List<String> {
         val v = player.videoFormat
-        val a = player.audioFormat
-        val out = ArrayList<String>()
+        val sound = listOfNotNull(soundFormat(), soundChannels()).joinToString(" ").takeIf { it.isNotBlank() }
+        val fps = v?.frameRate?.takeIf { it > 1f }?.let { f ->
+            (if (abs(f - Math.round(f)) < 0.01f) "${Math.round(f)}" else String.format(java.util.Locale.UK, "%.3f", f)) + " fps"
+        }
+        return listOfNotNull(resolution(), dynamicRange(), sound, fps)
+    }
+
+    /**
+     * The badges by the title in the player: the picture and sound worth showing off ("4K",
+     * "Dolby Vision", "Dolby Atmos", "5.1"). Plain AAC, stereo and frame rate stay in Stream info.
+     */
+    fun techBadges(): List<String> = listOfNotNull(
+        resolution(),
+        dynamicRange(),
+        soundFormat()?.takeIf { it != "AAC" },
+        soundChannels()?.takeIf { it != "Mono" && it != "Stereo" },
+    )
+
+    @OptIn(UnstableApi::class)
+    private fun resolution(): String? {
+        val v = player.videoFormat
         val h = if (videoHeight > 0) videoHeight else v?.height ?: 0
         val w = if (videoWidth > 0) videoWidth else v?.width ?: 0
         // By width first: widescreen films have the black bars cropped off, so a 4K film is
         // 3840 wide but often only about 1600 tall (that used to read as "1080p").
-        when {
-            w >= 3200 || h >= 2000 -> out.add("4K")
-            w >= 1800 || h >= 1000 -> out.add("1080p")
-            w >= 1200 || h >= 700 -> out.add("720p")
-            w > 0 || h > 0 -> out.add("SD")
+        return when {
+            w >= 3200 || h >= 2000 -> "4K"
+            w >= 1800 || h >= 1000 -> "1080p"
+            w >= 1200 || h >= 700 -> "720p"
+            w > 0 || h > 0 -> "SD"
+            else -> null
         }
-        if (v != null) {
-            when {
-                v.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || v.codecs?.startsWith("dvh") == true || v.codecs?.startsWith("dva") == true -> out.add("Dolby Vision")
-                v.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> out.add("HDR10")
-                v.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG -> out.add("HLG")
-            }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun dynamicRange(): String? {
+        val v = player.videoFormat ?: return null
+        return when {
+            v.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || v.codecs?.startsWith("dvh") == true || v.codecs?.startsWith("dva") == true -> "Dolby Vision"
+            v.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10"
+            v.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
+            else -> null
         }
-        if (a != null) {
-            val codec = when (a.sampleMimeType) {
-                MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Atmos"
-                MimeTypes.AUDIO_TRUEHD -> "Dolby TrueHD"
-                MimeTypes.AUDIO_E_AC3 -> "Dolby Digital+"
-                MimeTypes.AUDIO_AC3 -> "Dolby Digital"
-                MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS -> "DTS"
-                MimeTypes.AUDIO_AAC -> "AAC"
-                else -> null
-            }
-            val ch = when (a.channelCount) {
-                1 -> "Mono"
-                2 -> "Stereo"
-                6 -> "5.1"
-                8 -> "7.1"
-                Format.NO_VALUE -> null
-                else -> "${a.channelCount}ch"
-            }
-            listOfNotNull(codec, ch).joinToString(" ").takeIf { it.isNotBlank() }?.let { out.add(it) }
-        }
-        v?.frameRate?.takeIf { it > 1f }?.let { f ->
-            out.add((if (abs(f - Math.round(f)) < 0.01f) "${Math.round(f)}" else String.format(java.util.Locale.UK, "%.3f", f)) + " fps")
-        }
-        return out
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun soundFormat(): String? = when (player.audioFormat?.sampleMimeType) {
+        MimeTypes.AUDIO_E_AC3_JOC -> "Dolby Atmos"
+        MimeTypes.AUDIO_TRUEHD -> "Dolby TrueHD"
+        MimeTypes.AUDIO_E_AC3 -> "Dolby Digital+"
+        MimeTypes.AUDIO_AC3 -> "Dolby Digital"
+        MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS -> "DTS"
+        MimeTypes.AUDIO_AAC -> "AAC"
+        else -> null
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun soundChannels(): String? = when (val n = player.audioFormat?.channelCount) {
+        null, Format.NO_VALUE -> null
+        1 -> "Mono"
+        2 -> "Stereo"
+        6 -> "5.1"
+        8 -> "7.1"
+        else -> "${n}ch"
     }
 
     fun play(c: Channel) {

@@ -9,6 +9,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -647,7 +651,8 @@ fun VodPlayer(
             BottomScrim {
                 Column {
                     PlayerInfoBlock(playback, request, info, synopsis = false, compact = true)
-                    SeekBar(playback, active = false, markers = listOfNotNull(segments?.intro, segments?.recap, segments?.outro), chapterAt = chapterAt, thumbs = thumbs)
+                    Spacer(Modifier.height(10.dp))
+                    SeekBar(playback, active = false, markers = listOfNotNull(segments?.intro, segments?.recap, segments?.outro), chapterAt = chapterAt, thumbs = thumbs, inline = true)
                 }
             }
         }
@@ -670,6 +675,7 @@ fun VodPlayer(
             BottomScrim {
                 Column {
                 PlayerInfoBlock(playback, request, info, synopsis = false)
+                Spacer(Modifier.height(12.dp))
                 VodControls(
                     playback = playback,
                     info = info,
@@ -707,7 +713,8 @@ fun VodPlayer(
                     BottomScrim {
                         Column {
                             PlayerInfoBlock(playback, request, info, synopsis = true)
-                            SeekBar(playback, active = false, markers = listOfNotNull(segments?.intro, segments?.recap, segments?.outro))
+                            Spacer(Modifier.height(12.dp))
+                            SeekBar(playback, active = false, markers = listOfNotNull(segments?.intro, segments?.recap, segments?.outro), inline = true)
                         }
                     }
                 }
@@ -931,45 +938,128 @@ private fun VodTopBar(playback: Playback) {
 }
 
 /**
- * Bottom left, above the seek bar: the title's logo (or its name in poster lettering), the episode,
- * and a quiet line saying what's actually playing (4K · HDR10 · Dolby Atmos 5.1 · 24 fps).
- * [synopsis]: the paused view also shows the story.
+ * Bottom left, above the seek bar: the title in poster lettering, badges for what's actually playing
+ * (4K, Dolby Vision, Dolby Atmos, 5.1) and a quiet line after them: the year, length and genre, or
+ * the episode. [synopsis]: the paused view also shows the story.
  */
 @Composable
 private fun PlayerInfoBlock(playback: Playback, request: PlayRequest, info: MediaInfo, synopsis: Boolean, compact: Boolean = false) {
-    val tech by produceState(emptyList<String>(), info.videoId) {
+    val badges by produceState(emptyList<String>(), info.videoId) {
         while (true) {
-            value = playback.techParts()
+            value = playback.techBadges()
             delay(2_000)
         }
     }
-    val logo = request.meta.logo
-    Column(Modifier.widthIn(max = 620.dp)) {
-        TitleLogo(request.meta.id, logo, info.title, Modifier.heightIn(max = if (compact) 46.dp else 70.dp).widthIn(max = if (compact) 220.dp else 320.dp)) {
-            MovieTitle(info.title, if (compact) 22.sp else 30.sp, maxLines = 1)
+    val length by produceState(0L, info.videoId) {
+        while (true) {
+            val d = playback.lengthMs()
+            value = if (d > 0 && d != C.TIME_UNSET) d else 0L
+            delay(if (value > 0) 30_000 else 2_000)
         }
-        val ep = request.video
-        if (ep != null) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                listOfNotNull(ep.season?.let { "S$it" }, ep.episode?.let { "E$it" }, ep.title.takeIf { it.isNotBlank() }).joinToString("  ·  "),
-                fontSize = TextSize.Body,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White.copy(alpha = 0.9f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+    }
+    val ep = request.video
+    val meta = if (ep != null) {
+        listOfNotNull(
+            listOfNotNull(ep.season?.let { "S$it" }, ep.episode?.let { "E$it" }).joinToString(" ").ifBlank { null },
+            ep.title.takeIf { it.isNotBlank() },
+        ).joinToString("  ·  ").ifBlank { null }
+    } else {
+        listOfNotNull(
+            request.meta.releaseInfo?.let { Regex("\\d{4}").find(it)?.value },
+            length.takeIf { it > 0 }?.let { lengthLabel(it) },
+            request.meta.genres.firstOrNull(),
+        ).joinToString("  ·  ").ifBlank { null }
+    }
+    Column {
+        PlayerTitleRow(info.title, badges, meta, compact)
         if (synopsis) {
             (ep?.overview ?: request.meta.description)?.takeIf { it.isNotBlank() }?.let {
                 Spacer(Modifier.height(8.dp))
-                Text(it, fontSize = TextSize.Body, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.78f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(it, fontSize = TextSize.Body, lineHeight = 19.sp, color = Color.White.copy(alpha = 0.78f), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 620.dp))
             }
         }
-        if (tech.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            Text(tech.joinToString("  ·  "), fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = Color.White.copy(alpha = 0.6f), maxLines = 1)
+    }
+}
+
+/** "2h 17m", or "47m" under an hour. */
+internal fun lengthLabel(ms: Long): String {
+    val mins = ((ms + 30_000) / 60_000).toInt()
+    return if (mins >= 60) "${mins / 60}h ${mins % 60}m" else "${mins}m"
+}
+
+private fun String.isResolution(): Boolean = this == "4K" || this == "SD" || (endsWith("p") && dropLast(1).all { it.isDigit() })
+
+/**
+ * The title with its badges and facts beside it, after a thin line. When a long title leaves no
+ * room, the badges go on a line of their own under it.
+ */
+@Composable
+internal fun PlayerTitleRow(title: String, badges: List<String>, meta: String?, compact: Boolean = false) {
+    val extras = badges.isNotEmpty() || meta != null
+    Layout(
+        content = {
+            MovieTitle(title, if (compact) 22.sp else 28.sp, maxLines = 1)
+            if (extras) {
+                Box(Modifier.padding(horizontal = 16.dp).width(1.dp).height(if (compact) 18.dp else 22.dp).background(Color.White.copy(alpha = 0.28f)))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    badges.forEachIndexed { i, b ->
+                        if (i > 0) Spacer(Modifier.width(6.dp))
+                        QualityBadge(b, primary = i == 0 && b.isResolution())
+                    }
+                    if (meta != null) {
+                        if (badges.isNotEmpty()) Spacer(Modifier.width(12.dp))
+                        Text(meta, fontSize = TextSize.Body, fontWeight = FontWeight.Medium, color = ZappColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        },
+    ) { parts, c ->
+        val loose = c.copy(minWidth = 0, minHeight = 0)
+        val t = parts[0].measure(loose)
+        if (parts.size < 3) return@Layout layout(t.width, t.height) { t.place(0, 0) }
+        val line = parts[1].measure(loose)
+        val rest = parts[2].measure(loose)
+        if (!c.hasBoundedWidth || t.width + line.width + rest.width <= c.maxWidth) {
+            val h = maxOf(t.height, rest.height)
+            layout(t.width + line.width + rest.width, h) {
+                t.place(0, (h - t.height) / 2)
+                line.place(t.width, (h - line.height) / 2)
+                rest.place(t.width + line.width, (h - rest.height) / 2)
+            }
+        } else {
+            val gap = 10.dp.roundToPx()
+            layout(maxOf(t.width, rest.width), t.height + gap + rest.height) {
+                t.place(0, 0)
+                rest.place(0, t.height + gap)
+            }
         }
+    }
+}
+
+/** A small badge: the resolution filled with the theme's colours, the rest outlined. */
+@Composable
+internal fun QualityBadge(text: String, primary: Boolean) {
+    val shape = RoundedCornerShape(5.dp)
+    val mono = ZappColors.palette.id == "mono"
+    Box(
+        Modifier
+            .height(20.dp)
+            .clip(shape)
+            .then(
+                if (primary) Modifier.background(Brush.horizontalGradient(barColors()))
+                else Modifier.background(Color.White.copy(alpha = 0.05f)).border(1.dp, Color.White.copy(alpha = 0.5f), shape),
+            )
+            .padding(horizontal = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (primary) text else text.uppercase(java.util.Locale.UK),
+            color = if (primary && mono) Color(0xFF101218) else Color.White,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.7.sp,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1167,10 +1257,15 @@ internal fun PlayerIconButton(
     glyph: Dp,
     requester: FocusRequester?,
     tint: Color = Color.White.copy(alpha = 0.85f),
+    /** The film player's look: on focus a ring in the theme's colours with a soft glow, instead of a white disc. */
+    ring: Boolean = false,
+    /** With [ring]: a faint ring even at rest, for the main button (play/pause). */
+    restRing: Boolean = false,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val own = remember { FocusRequester() }
+    val colors = if (ring) barColors() else emptyList()
     val click by androidx.compose.runtime.rememberUpdatedState(onClick)
     val down = remember { booleanArrayOf(false) }
     Box(
@@ -1194,18 +1289,31 @@ internal fun PlayerIconButton(
                 true
             }
             .focusable()
-            .drawBehind { if (focused) drawCircle(Color.White) },
+            .drawBehind {
+                if (!ring) {
+                    if (focused) drawCircle(Color.White)
+                    return@drawBehind
+                }
+                // Plain circles and gradients, no blur or animation: cheap while a film decodes.
+                val r = this.size.minDimension / 2f
+                val diagonal = Offset(this.size.width, this.size.height)
+                if (focused) {
+                    drawCircle(Brush.radialGradient(0.62f to colors.last().copy(alpha = 0.34f), 1f to Color.Transparent, center = center, radius = r * 1.55f), radius = r * 1.55f)
+                    drawCircle(Color.White.copy(alpha = 0.14f), r)
+                    val sw = 2.5.dp.toPx()
+                    drawCircle(Brush.linearGradient(colors, start = Offset.Zero, end = diagonal), r - sw / 2f, style = Stroke(sw))
+                } else if (restRing) {
+                    drawCircle(Color.White.copy(alpha = 0.08f), r)
+                    val sw = 2.dp.toPx()
+                    drawCircle(Brush.linearGradient(colors.map { it.copy(alpha = it.alpha * 0.5f) }, start = Offset.Zero, end = diagonal), r - sw / 2f, style = Stroke(sw))
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
-        if (!focused) GlyphShadow(icon, glyph)
-        PlayerGlyph(icon, if (focused) Color(0xFF101218) else tint, glyph)
+        if (!focused || ring) GlyphShadow(icon, glyph)
+        PlayerGlyph(icon, if (focused) (if (ring) Color.White else Color(0xFF101218)) else tint, glyph)
     }
 }
-
-/** A player icon on its own. */
-@Composable
-internal fun RoundButton(icon: PlayerIcon, big: Boolean, requester: FocusRequester?, onClick: () -> Unit) =
-    PlayerIconButton(icon, if (big) 56.dp else 44.dp, if (big) 30.dp else 24.dp, requester, onClick = onClick)
 
 /** One soft shadow under a player icon, so it reads over a bright picture (no blur: cheap to draw). */
 @Composable
@@ -1274,7 +1382,7 @@ private fun ChipButton(label: String, value: String?, onClick: () -> Unit, reque
 }
 
 @Composable
-private fun VodControls(
+internal fun VodControls(
     playback: Playback,
     info: MediaInfo,
     next: Video?,
@@ -1326,62 +1434,85 @@ private fun VodControls(
         playback.seekToMs(if (d > 0 && d != C.TIME_UNSET) target.coerceAtMost(d - 1_000) else target)
     }
 
+    // The button you're on is named under it: which one (by key), each one's name and setting, and
+    // where each sits across the screen. State, so the caption alone redraws as you move.
+    var focusedKey by remember { mutableStateOf<String?>(null) }
+    val names = remember { androidx.compose.runtime.mutableStateMapOf<String, Pair<String, String?>>() }
+    val centres = remember { androidx.compose.runtime.mutableStateMapOf<String, Float>() }
+
+    @Composable
+    fun named(key: String, label: String, value: String?, option: Boolean, content: @Composable () -> Unit) {
+        val name = label to value
+        if (androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { names[key] } != name) names[key] = name
+        Box(
+            Modifier
+                .onGloballyPositioned { c ->
+                    val x = c.positionInRoot().x + c.size.width / 2f
+                    if (centres[key] != x) centres[key] = x
+                }
+                .onFocusChanged {
+                    if (it.hasFocus) {
+                        focusedKey = key
+                        lastOption = if (option) key else null
+                    } else if (focusedKey == key) {
+                        focusedKey = null
+                    }
+                },
+        ) { content() }
+    }
+
+    @Composable
+    fun opt(icon: PlayerIcon, label: String, value: String?, accent: Boolean = false, onClick: () -> Unit) =
+        named(label, label, value, option = true) {
+            PlayerIconButton(
+                icon, 44.dp, 22.dp, optionFocus.getOrPut(label) { FocusRequester() },
+                tint = if (accent) ZappColors.Brand2 else Color.White.copy(alpha = 0.82f),
+                ring = true,
+                onClick = onClick,
+            )
+        }
+
     Column(Modifier.onFocusChanged { inside = it.hasFocus }) {
         playback.error?.let {
             ErrorBanner("This source isn't playing. Try again, or choose another source.")
         }
-        Box(Modifier.upCloses(onUpFromTop)) {
-            SeekBar(playback, active = focusable, markers = markers, chapterAt = chapterAt, thumbs = thumbs, requester = seekFocus)
+        // Down from the bar goes to play/pause, in the middle of the row below.
+        Box(Modifier.upCloses(onUpFromTop).focusProperties { down = first.orDefault() }) {
+            SeekBar(playback, active = focusable, markers = markers, chapterAt = chapterAt, thumbs = thumbs, requester = seekFocus, inline = true)
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
+        // One centred row: back 10, play/pause and forward 10, then the options.
         // The buttons are the top row when there's no seek bar (or the source failed).
-        Row(
+        Box(
             Modifier
+                .fillMaxWidth()
                 .upCloses(onUpFromTop) { playback.error != null || !playback.hasSeekBar() }
                 .focusGroup()
                 // Up from any button goes to the seek bar.
                 .focusProperties { if (playback.error == null && playback.hasSeekBar()) up = seekFocus.orDefault() },
-            verticalAlignment = Alignment.CenterVertically,
+            contentAlignment = Alignment.Center,
         ) {
-            if (playback.error != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ChipButton("Choose another source", null, onSources, requester = first, accent = true)
-                    ChipButton("Try again", null, { playback.retry() })
-                }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.onFocusChanged { if (it.hasFocus) lastOption = null }) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RoundButton(PlayerIcon.Back10, false, null) { seekBy(-10_000) }
-                            RoundButton(if (playing) PlayerIcon.Pause else PlayerIcon.Play, true, first) { playback.togglePause() }
-                            RoundButton(PlayerIcon.Forward10, false, null) { seekBy(10_000) }
-                        }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (playback.error != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ChipButton("Choose another source", null, onSources, requester = first, accent = true)
+                        ChipButton("Try again", null, { playback.retry() })
+                    }
+                } else {
+                    named("back", "Back 10 seconds", null, option = false) {
+                        PlayerIconButton(PlayerIcon.Back10, 46.dp, 25.dp, null, ring = true) { seekBy(-10_000) }
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    named("play", if (playing) "Pause" else "Play", null, option = false) {
+                        PlayerIconButton(if (playing) PlayerIcon.Pause else PlayerIcon.Play, 58.dp, 26.dp, first, ring = true, restRing = true) { playback.togglePause() }
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    named("forward", "Forward 10 seconds", null, option = false) {
+                        PlayerIconButton(PlayerIcon.Forward10, 46.dp, 25.dp, null, ring = true) { seekBy(10_000) }
                     }
                 }
-            }
-            Spacer(Modifier.weight(1f))
-            // Options as small icons; the one you're on is named (with its setting) just above.
-            var caption by remember { mutableStateOf<String?>(null) }
-            Column(horizontalAlignment = Alignment.End) {
-                Box(Modifier.height(18.dp)) {
-                    caption?.let { Text(it, fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.85f), maxLines = 1, style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), Offset(0f, 1.5f), 6f))) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    @Composable
-                    fun opt(icon: PlayerIcon, label: String, value: String?, accent: Boolean = false, onClick: () -> Unit) {
-                        Box(
-                            Modifier.onFocusChanged {
-                                if (it.hasFocus) {
-                                    caption = listOfNotNull(label, value).joinToString("  ·  ")
-                                    lastOption = label
-                                } else if (caption?.startsWith(label) == true) {
-                                    caption = null
-                                }
-                            },
-                        ) {
-                            IconOption(icon, label, value, onClick, requester = optionFocus.getOrPut(label) { FocusRequester() }, accent = accent)
-                        }
-                    }
+                Box(Modifier.padding(horizontal = 20.dp).width(1.dp).height(26.dp).background(Color.White.copy(alpha = 0.2f)))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     opt(PlayerIcon.Audio, "Audio", audioNow ?: "Default", onClick = onAudio)
                     opt(PlayerIcon.Subtitles, "Subtitles", subsNow, onClick = onSubtitles)
                     opt(PlayerIcon.Sources, "Sources", null, onClick = onSources)
@@ -1390,6 +1521,56 @@ private fun VodControls(
                     opt(PlayerIcon.Info, "Stream info", null, onClick = onDetails)
                     if (next != null) opt(PlayerIcon.Next, "Next episode", next.episode?.let { e -> "S${next.season ?: 1} E$e" }, accent = true, onClick = onNext)
                 }
+            }
+        }
+        ButtonCaption({ focusedKey }, names, centres)
+    }
+}
+
+/**
+ * The name (and setting) of the button you're on, centred under it and kept on screen at the ends.
+ * Its own small part of the screen: moving along the row redraws only this.
+ */
+@Composable
+private fun ButtonCaption(focused: () -> String?, names: Map<String, Pair<String, String?>>, centres: Map<String, Float>) {
+    val key = focused()
+    val name = key?.let { names[it] }
+    val left = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    Layout(
+        content = {
+            if (name != null) {
+                Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White, fontWeight = FontWeight.SemiBold))
+                        append(name.first)
+                        pop()
+                        name.second?.let {
+                            pushStyle(androidx.compose.ui.text.SpanStyle(color = ZappColors.Dim, fontWeight = FontWeight.Medium))
+                            append("  ·  $it")
+                            pop()
+                        }
+                    },
+                    fontSize = TextSize.Small,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), Offset(0f, 1.5f), 6f)),
+                )
+            }
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(24.dp)
+            .onGloballyPositioned { c ->
+                val x = c.positionInRoot().x
+                if (left.floatValue != x) left.floatValue = x
+            },
+    ) { parts, c ->
+        val p = parts.firstOrNull()?.measure(c.copy(minWidth = 0, minHeight = 0))
+        layout(c.maxWidth, c.maxHeight) {
+            if (p != null) {
+                val centre = key?.let { centres[it] } ?: (left.floatValue + c.maxWidth / 2f)
+                val x = (centre - left.floatValue - p.width / 2f).toInt().coerceIn(0, (c.maxWidth - p.width).coerceAtLeast(0))
+                p.place(x, (c.maxHeight - p.height) / 2)
             }
         }
     }
