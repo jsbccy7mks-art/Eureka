@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.99.17
+
+**New**
+- Choosing someone in the cast now opens their page instead of Search: their photo, what they're
+  known for, when and where they were born, a short bio, and everything they've been in or made
+  as posters, with what they did on each ("as Bruce Wayne", "Director · Writer") and ticks on what
+  you've watched. All, Films or Series, and sort by Popular, Newest, Oldest, Top rated or A–Z.
+  Chat shows and appearances as themselves are left out. OK on a poster opens it; Back returns to
+  the poster, then to the cast member you chose.
+- A Behind the camera row above Cast, in the same part of the page: the series' network or the
+  film's studio as a logo button first, then the creators or directors, writers and composer with
+  photos. Each opens its page the same way: a network's series or a studio's films and series,
+  with the same sorting.
+
+**Changed**
+- Skip intro, Play now and Keep watching: the button you're on now has a thicker ring in your
+  theme's colours, a light see-through fill and a soft glow (like the player's round buttons),
+  instead of filling with the theme's colours.
+
 ## 0.99.16
 
 **New**

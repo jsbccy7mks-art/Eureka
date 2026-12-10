@@ -9,8 +9,41 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
-/** Someone in the cast, from TMDB. */
+/** Someone in the cast or crew, from TMDB ([role]: who they play, or their job). */
 data class TmdbPerson(val id: Long, val name: String, val role: String?, val photo: String?)
+
+/** A TV network ([network]) or a film studio, from TMDB. */
+data class TmdbCompany(val id: Long, val name: String, val logo: String?, val network: Boolean)
+
+/** One title on a person's or a studio's page: what they did on it, and what it's sorted by. */
+data class TmdbCredit(
+    val item: TmdbItem,
+    /** "as Bruce Wayne", "Director", "as Bruce Wayne · Director"… */
+    val role: String?,
+    /** The full date it came out ("2008-07-16"), or "" if TMDB doesn't know. */
+    val date: String,
+    val popularity: Double,
+    val votes: Int,
+    /** How well known it is for this person (a one-episode guest part counts for less). */
+    val fame: Double = 0.0,
+)
+
+/** A person's page: who they are, and everything they've been in or made. */
+data class TmdbPersonPage(
+    val id: Long,
+    val name: String,
+    val photo: String?,
+    /** "Acting", "Directing", "Writing"… */
+    val known: String?,
+    val born: String?,
+    val died: String?,
+    val place: String?,
+    val bio: String?,
+    val credits: List<TmdbCredit>,
+)
+
+/** One page of a network's or studio's titles, and how many there are in all. */
+data class TmdbCompanyPage(val credits: List<TmdbCredit>, val pages: Int, val total: Int)
 
 /** A film or series from TMDB (for "More with …" and "People also watched"). */
 data class TmdbItem(
@@ -69,6 +102,10 @@ data class TmdbDetails(
     val voteCount: Int = 0,
     val name: String = "",
     val poster: String? = null,
+    /** Behind the camera, with photos: directors or creators first, then writers and the composer. */
+    val crew: List<TmdbPerson> = emptyList(),
+    /** The series' network, or the film's studio. */
+    val company: TmdbCompany? = null,
 )
 
 /** Episodes aired so far ([total]) and each season's episode count. */
@@ -130,7 +167,10 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
 
     private val gate = java.util.concurrent.Semaphore(8, true)
 
-    private fun img(path: String?, size: String): String? = path?.takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/$size$it" }
+    private fun img(path: String?, size: String): String? = path?.takeIf { it.isNotBlank() && it != "null" }?.let { "https://image.tmdb.org/t/p/$size$it" }
+
+    /** A text field, "" when it's missing or null (optString gives "null" for a JSON null). */
+    private fun JSONObject.str(name: String): String = if (isNull(name)) "" else optString(name)
 
     /** Checks a key by asking TMDB for its configuration. */
     suspend fun check(): Boolean = withContext(Dispatchers.IO) { get("configuration") != null }
@@ -158,6 +198,30 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
         }
         val crew = o.optJSONObject("credits")?.optJSONArray("crew").objects()
         fun crewJob(vararg jobs: String) = crew.filter { it.optString("job") in jobs }.map { it.optString("name") }.distinct().take(3)
+        // Behind the camera, with photos (for the row above the cast): one entry each, jobs joined.
+        val makers = LinkedHashMap<Long, TmdbPerson>()
+        fun addMaker(p: JSONObject, job: String) {
+            val pid = p.optLong("id").takeIf { it > 0 } ?: return
+            val name = p.optString("name").takeIf { it.isNotBlank() } ?: return
+            val had = makers[pid]
+            makers[pid] = if (had == null) TmdbPerson(pid, name, job, img(p.str("profile_path"), "w185"))
+            else if (had.role?.split(" · ")?.contains(job) == true) had
+            else had.copy(role = listOfNotNull(had.role, job).joinToString(" · "))
+        }
+        o.optJSONArray("created_by").objects().take(3).forEach { addMaker(it, "Creator") }
+        crew.filter { it.optString("job") == "Director" }.take(3).forEach { addMaker(it, "Director") }
+        crew.filter { it.optString("job") in setOf("Screenplay", "Writer", "Story") }.distinctBy { it.optLong("id") }.take(3).forEach { addMaker(it, "Writer") }
+        crew.filter { it.optString("job") == "Original Music Composer" }.take(1).forEach { addMaker(it, "Composer") }
+        // The series' network, or the film's studio (the first one with a logo, if any has one).
+        val company = if (tv) {
+            o.optJSONArray("networks").objects().firstOrNull()?.let { n ->
+                TmdbCompany(n.optLong("id"), n.optString("name"), img(n.optString("logo_path"), "w300"), network = true)
+            }
+        } else {
+            o.optJSONArray("production_companies").objects().let { c -> c.firstOrNull { it.str("logo_path").isNotBlank() } ?: c.firstOrNull() }?.let { n ->
+                TmdbCompany(n.optLong("id"), n.optString("name"), img(n.optString("logo_path"), "w300"), network = false)
+            }
+        }?.takeIf { it.id > 0 && it.name.isNotBlank() }
         val certification = if (tv) {
             o.optJSONObject("content_ratings")?.optJSONArray("results").objects().let { r ->
                 (r.firstOrNull { it.optString("iso_3166_1") == "GB" } ?: r.firstOrNull { it.optString("iso_3166_1") == "US" })?.optString("rating")
@@ -227,6 +291,8 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
             voteCount = o.optInt("vote_count"),
             name = o.optString("title").ifBlank { o.optString("name") },
             poster = img(o.optString("poster_path"), "w342"),
+            crew = makers.values.take(7),
+            company = company,
         )
         details[cacheKey] = d
         d
@@ -334,6 +400,121 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
             .map { item(it, "movie") }
         credits[personId] = list
         list
+    }
+
+    private val people = ConcurrentHashMap<Long, TmdbPersonPage>()
+
+    /**
+     * Everything someone has been in or made (films and series), for their page. Chat shows, news
+     * and award shows they appear on as themselves are left out; a title they both acted in and
+     * directed is one entry with both jobs.
+     */
+    suspend fun person(personId: Long): TmdbPersonPage? = withContext(Dispatchers.IO) {
+        people[personId]?.let { return@withContext it }
+        val o = get("person/$personId", mapOf("append_to_response" to "combined_credits")) ?: return@withContext null
+        val cc = o.optJSONObject("combined_credits")
+        val page = personPage(o, cc?.optJSONArray("cast").objects(), cc?.optJSONArray("crew").objects())
+        people[personId] = page
+        page
+    }
+
+    private fun personPage(o: JSONObject, cast: List<JSONObject>, crew: List<JSONObject>): TmdbPersonPage {
+        val selfShows = setOf(10763, 10764, 10767) // news, reality, talk
+        val selfPart = Regex("(?i)\\b(self|himself|herself|themselves|themself)\\b")
+        class Acc(val o: JSONObject, val roles: LinkedHashSet<String>, var fame: Double)
+        val byTitle = LinkedHashMap<String, Acc>()
+        fun fameOf(it: JSONObject): Double = it.optInt("vote_count") + (it.optDouble("popularity").takeIf { p -> !p.isNaN() } ?: 0.0) * 10
+        fun add(it: JSONObject, role: String?, weight: Double) {
+            val kind = it.optString("media_type")
+            if (kind != "movie" && kind != "tv") return
+            if (it.str("poster_path").isBlank()) return
+            val key = kind + it.optLong("id")
+            val acc = byTitle.getOrPut(key) { Acc(it, LinkedHashSet(), 0.0) }
+            role?.let { r -> acc.roles.add(r) }
+            acc.fame = maxOf(acc.fame, fameOf(it) * weight)
+        }
+        cast.forEach {
+            val character = it.str("character").trim()
+            val g = it.optJSONArray("genre_ids")
+            val genres = if (g == null) emptyList() else (0 until g.length()).map { i -> g.optInt(i) }
+            if (it.optString("media_type") == "tv" && genres.any { id -> id in selfShows }) return@forEach
+            if (selfPart.containsMatchIn(character)) return@forEach
+            // A guest part in an episode or two of a long series counts for less than a lead role.
+            val weight = if (it.optString("media_type") == "tv" && it.optInt("episode_count") in 1..2) 0.25 else 1.0
+            add(it, character.takeIf { c -> c.isNotBlank() }?.let { c -> "as $c" }, weight)
+        }
+        val jobs = mapOf(
+            "Director" to "Director", "Creator" to "Creator", "Screenplay" to "Writer", "Writer" to "Writer",
+            "Story" to "Writer", "Novel" to "Book", "Original Music Composer" to "Composer", "Music" to "Composer",
+        )
+        crew.forEach { c ->
+            val job = jobs[c.optString("job")] ?: return@forEach
+            val weight = if (c.optString("media_type") == "tv" && job == "Director" && c.optInt("episode_count") in 1..2) 0.4 else 1.0
+            add(c, job, weight)
+        }
+        val credits = byTitle.values.map { a ->
+            val kind = a.o.optString("media_type")
+            TmdbCredit(
+                item = item(a.o, kind),
+                role = a.roles.joinToString(" · ").takeIf { it.isNotBlank() },
+                date = a.o.str("release_date").ifBlank { a.o.str("first_air_date") },
+                popularity = a.o.optDouble("popularity").takeIf { !it.isNaN() } ?: 0.0,
+                votes = a.o.optInt("vote_count"),
+                fame = a.fame,
+            )
+        }.sortedByDescending { it.fame }
+        fun date(field: String) = o.str(field).takeIf { it.length >= 4 }
+        return TmdbPersonPage(
+            id = o.optLong("id"),
+            name = o.optString("name"),
+            photo = img(o.str("profile_path"), "h632"),
+            known = o.str("known_for_department").takeIf { it.isNotBlank() },
+            born = date("birthday"),
+            died = date("deathday"),
+            place = o.str("place_of_birth").takeIf { it.isNotBlank() },
+            bio = o.str("biography").replace(Regex("\\s+"), " ").trim().takeIf { it.isNotBlank() },
+            credits = credits,
+        )
+    }
+
+    /** For tests: a person's page from TMDB's own answer. */
+    internal fun personPageFrom(json: String): TmdbPersonPage {
+        val o = JSONObject(json)
+        val cc = o.optJSONObject("combined_credits")
+        return personPage(o, cc?.optJSONArray("cast").objects(), cc?.optJSONArray("crew").objects())
+    }
+
+    /**
+     * A network's series or a studio's films ([tv]) or series, one page of 20 at a time, in the
+     * order chosen: "popular", "newest", "oldest", "rated" or "az".
+     */
+    suspend fun companyTitles(company: TmdbCompany, tv: Boolean, sort: String, page: Int): TmdbCompanyPage? = withContext(Dispatchers.IO) {
+        val kind = if (tv) "tv" else "movie"
+        val dateField = if (tv) "first_air_date" else "primary_release_date"
+        val today = java.time.LocalDate.now().toString()
+        val params = HashMap<String, String>()
+        params[if (company.network) "with_networks" else "with_companies"] = company.id.toString()
+        when (sort) {
+            "newest" -> { params["sort_by"] = "$dateField.desc"; params["$dateField.lte"] = today }
+            "oldest" -> { params["sort_by"] = "$dateField.asc"; params["$dateField.gte"] = "1900-01-01" }
+            "rated" -> { params["sort_by"] = "vote_average.desc"; params["vote_count.gte"] = if (tv) "50" else "100" }
+            "az" -> { params["sort_by"] = if (tv) "name.asc" else "title.asc"; params["vote_count.gte"] = "5" }
+            else -> params["sort_by"] = "popularity.desc"
+        }
+        params["page"] = page.toString()
+        val o = get("discover/$kind", params) ?: return@withContext null
+        val list = o.optJSONArray("results").objects()
+            .filter { it.str("poster_path").isNotBlank() }
+            .map {
+                TmdbCredit(
+                    item = item(it, kind),
+                    role = null,
+                    date = it.str("release_date").ifBlank { it.str("first_air_date") },
+                    popularity = it.optDouble("popularity").takeIf { p -> !p.isNaN() } ?: 0.0,
+                    votes = it.optInt("vote_count"),
+                )
+            }
+        TmdbCompanyPage(list, o.optInt("total_pages").coerceAtMost(500), o.optInt("total_results"))
     }
 
     private val collections = ConcurrentHashMap<Long, TmdbCollection>()

@@ -890,31 +890,51 @@ fun ZappRoot(vm: AppViewModel) {
             exit = fadeOut(tween(180)) + androidx.compose.animation.scaleOut(tween(180), targetScale = 0.985f),
         ) {
             shownDetail?.let { d -> androidx.compose.runtime.key(d.type, d.id) {
-                DetailScreen(
-                    mvm = mvm,
-                    request = d,
-                    focusTick = detailTick,
-                    onPlay = { playRequest = it },
-                    onOpenTitle = { m ->
-                        detail?.let { cur -> if (cur.id != m.id) detailBack.add(cur) }
-                        detail = DetailRequest(m.type, m.id, m)
-                    },
-                    onSearchPerson = { name ->
+                fun back() {
+                    if (detailBack.isNotEmpty()) {
+                        detail = detailBack.removeAt(detailBack.lastIndex)
+                    } else {
+                        lockRail()
                         detail = null
-                        collectionOpen = null
-                        vm.setSearch(name)
-                        open(Dest.Search)
-                    },
-                    onClose = {
-                        if (detailBack.isNotEmpty()) {
-                            detail = detailBack.removeAt(detailBack.lastIndex)
-                        } else {
-                            lockRail()
+                        requestContentFocus()
+                    }
+                }
+                val openFromPage: (com.zapp.tv.addons.MetaPreview) -> Unit = { m ->
+                    detail?.let { cur -> if (cur.id != m.id) detailBack.add(cur.copy(returnTo = null)) }
+                    detail = DetailRequest(m.type, m.id, m)
+                }
+                val credits = d.credits
+                if (credits != null) {
+                    // Someone's page, or a network's or studio's: under any title opened from it.
+                    CreditsScreen(
+                        mvm = mvm,
+                        ref = credits,
+                        place = d.place ?: remember { CreditsPlace() },
+                        focusTick = detailTick,
+                        onOpen = openFromPage,
+                        onClose = { back() },
+                    )
+                } else {
+                    DetailScreen(
+                        mvm = mvm,
+                        request = d,
+                        focusTick = detailTick,
+                        onPlay = { playRequest = it },
+                        onOpenTitle = openFromPage,
+                        onSearchPerson = { name ->
                             detail = null
-                            requestContentFocus()
-                        }
-                    },
-                )
+                            collectionOpen = null
+                            vm.setSearch(name)
+                            open(Dest.Search)
+                        },
+                        onCredits = { ref, from ->
+                            detail?.let { cur -> detailBack.add(cur.copy(returnTo = from)) }
+                            val id = ref.personId?.let { "person:$it" } ?: "company:${ref.company?.id}:${ref.company?.network}"
+                            detail = DetailRequest("credits", id, null, credits = ref, place = CreditsPlace())
+                        },
+                        onClose = { back() },
+                    )
+                }
             } }
         }
 

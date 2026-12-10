@@ -756,6 +756,138 @@ class ScreensTest {
         }
     }
 
+    private fun focusLog(name: String, log: StringBuilder) {
+        File(File("build/screens").apply { mkdirs() }, "$name.txt").writeText(log.toString())
+    }
+
+    private fun fakeCredits(): List<com.zapp.tv.data.TmdbCredit> = (1..24).map { i ->
+        com.zapp.tv.data.TmdbCredit(
+            item = com.zapp.tv.data.TmdbItem(i.toLong(), if (i % 4 == 0) "series" else "movie", "Title Number $i", null, null, "${1990 + i}", rating = 5.0 + (i % 5)),
+            role = if (i % 5 == 0) "Director · Writer" else "as Character $i",
+            date = "${1990 + i}-06-01",
+            popularity = 100.0 - i,
+            votes = 2000 - i * 10,
+            fame = 1000.0 - i,
+        )
+    }
+
+    /** Behind the camera (the network first) above the cast; back from someone's page lands on their photo. */
+    @Test fun castAndCrew() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        val mvm = MediaViewModel(app)
+        fun person(id: Long, name: String, role: String) = com.zapp.tv.data.TmdbPerson(id, name, role, null)
+        val tmdb = com.zapp.tv.data.TmdbDetails(
+            tmdbId = 1, type = "tv", tagline = null, certification = "15", network = "BBC One", createdBy = listOf("Jane Maker"),
+            writers = emptyList(), music = emptyList(),
+            cast = (1..9).map { person(100L + it, "Actor Number $it", "Character $it") },
+            reviews = emptyList(), recommendations = emptyList(),
+            crew = listOf(person(1, "Jane Maker", "Creator"), person(2, "Sam Writer", "Writer"), person(3, "Alex Composer", "Composer")),
+            company = com.zapp.tv.data.TmdbCompany(9, "BBC One", null, network = true),
+        )
+        val meta = com.zapp.tv.addons.MetaPreview("tt1", "series", "Test Series", null, "poster", null, null, "A made-up series.", "2024", "8.1", listOf("Drama"))
+        val returnTo = androidx.compose.runtime.mutableStateOf<String?>("crew:2")
+        val log = StringBuilder()
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            ZappTheme {
+                Box(Modifier.fillMaxSize().background(ZappColors.Bg)) {
+                    CastSection(
+                        meta = meta,
+                        detail = null,
+                        tmdb = tmdb,
+                        mvm = mvm,
+                        returnTo = returnTo.value,
+                        onReturned = { returnTo.value = null; log.append("returned to Sam Writer\n") },
+                        onCredits = { ref, from -> log.append("open ${ref.name} (${ref.personId ?: ref.company?.id}) from $from\n") },
+                    )
+                }
+            }
+        }
+        settle(1500)
+        save("cast-crew-back")
+        key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        settle(600)
+        save("cast-crew-cast")
+        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        settle(300)
+        key(android.view.KeyEvent.KEYCODE_DPAD_UP)
+        settle(300)
+        repeat(3) { key(android.view.KeyEvent.KEYCODE_DPAD_LEFT) }
+        settle(600)
+        save("cast-crew-network")
+        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        settle(300)
+        focusLog("cast-crew", log)
+    }
+
+    /** Someone's page: opens on the first poster; up to the tabs and sorting; Films; Newest. */
+    @Test fun creditsPerson() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        val mvm = MediaViewModel(app)
+        CreditsTestHooks.person = com.zapp.tv.data.TmdbPersonPage(
+            7, "Test Person", null, "Acting", "1970-07-30", null, "London, England, UK",
+            "A made-up actor for the screen tests, with a biography long enough to need more than one line on the page so the header can be checked for how it wraps and where it stops.",
+            fakeCredits(),
+        )
+        try {
+            rule.mainClock.autoAdvance = false
+            rule.setContent { ZappTheme { CreditsScreen(mvm, CreditsRef(personId = 7, name = "Test Person"), CreditsPlace(), 0, onOpen = {}, onClose = {}) } }
+            settle(1800)
+            save("credits-person")
+            repeat(2) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+            settle(900)
+            save("credits-person-down")
+            repeat(3) { key(android.view.KeyEvent.KEYCODE_DPAD_UP) }
+            settle(900)
+            save("credits-person-chips")
+            key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+            key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            settle(900)
+            save("credits-person-films")
+            repeat(3) { key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT) }
+            key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+            settle(900)
+            save("credits-person-newest")
+        } finally {
+            CreditsTestHooks.person = null
+        }
+    }
+
+    /** Back to someone's page from a title: the poster you opened, further down, has focus again. */
+    @Test fun creditsPersonBack() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        val mvm = MediaViewModel(app)
+        CreditsTestHooks.person = com.zapp.tv.data.TmdbPersonPage(7, "Test Person", null, "Directing", null, null, null, null, fakeCredits())
+        try {
+            rule.mainClock.autoAdvance = false
+            rule.setContent { ZappTheme { CreditsScreen(mvm, CreditsRef(personId = 7, name = "Test Person"), CreditsPlace(key = "movie17", index = 9, offset = 0), 0, onOpen = {}, onClose = {}) } }
+            settle(1800)
+            save("credits-person-back")
+        } finally {
+            CreditsTestHooks.person = null
+        }
+    }
+
+    /** A network's page: its logo (or name), Series only, sorting. */
+    @Test fun creditsNetwork() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        val mvm = MediaViewModel(app)
+        CreditsTestHooks.company = com.zapp.tv.data.TmdbCompanyPage(fakeCredits().map { it.copy(role = null) }, 1, 1234)
+        try {
+            rule.mainClock.autoAdvance = false
+            val bbc = com.zapp.tv.data.TmdbCompany(9, "BBC One", null, network = true)
+            rule.setContent { ZappTheme { CreditsScreen(mvm, CreditsRef(company = bbc, name = bbc.name, series = true), CreditsPlace(), 0, onOpen = {}, onClose = {}) } }
+            settle(1800)
+            save("credits-network")
+        } finally {
+            CreditsTestHooks.company = null
+        }
+    }
+
     private fun settle(ms: Long) {
         var left = ms
         while (left > 0) {

@@ -1669,14 +1669,14 @@ private fun ButtonCaption(focused: () -> String?, names: Map<String, Pair<String
 internal fun SkipPill(label: String, remaining: Float, requester: FocusRequester, onClick: () -> Unit) {
     val ring by androidx.compose.animation.core.animateFloatAsState(remaining, androidx.compose.animation.core.tween(450), label = "skipRing")
     val colors = barColors()
-    PlayerPill(requester, onClick, contentPadding = PaddingValues(start = 8.dp, end = 18.dp, top = 7.dp, bottom = 7.dp)) { focused, fg ->
+    PlayerPill(requester, onClick, contentPadding = PaddingValues(start = 8.dp, end = 18.dp, top = 7.dp, bottom = 7.dp)) { _, fg ->
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                 val stroke = 2.5.dp.toPx()
                 drawCircle(fg.copy(alpha = 0.22f), radius = size.minDimension / 2 - stroke / 2, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
-                // The ring empties as the intro runs out: in the theme's colours, white on the filled pill.
+                // The ring empties as the intro runs out, in the theme's colours.
                 drawArc(
-                    if (focused) androidx.compose.ui.graphics.SolidColor(fg) else Brush.linearGradient(colors, start = Offset.Zero, end = Offset(size.width, size.height)),
+                    Brush.linearGradient(colors, start = Offset.Zero, end = Offset(size.width, size.height)),
                     startAngle = -90f,
                     sweepAngle = 360f * ring,
                     useCenter = false,
@@ -1693,9 +1693,9 @@ internal fun SkipPill(label: String, remaining: Float, requester: FocusRequester
 }
 
 /**
- * The film player's pill button (Skip intro, Play now, Keep watching): see-through dark with an
- * outline in the theme's colours at rest; filled with the theme's gradient, a touch bigger and with a
- * soft glow when it has focus, like the 4K badge and the buttons' rings.
+ * The film player's pill button (Skip intro, Play now, Keep watching): see-through dark with a thin
+ * outline in the theme's colours at rest. With focus, like the round player buttons: a thicker ring
+ * in the theme's gradient, a light see-through fill and a soft glow, and the text stays white.
  */
 @Composable
 internal fun PlayerPill(
@@ -1707,14 +1707,13 @@ internal fun PlayerPill(
 ) {
     var focused by remember { mutableStateOf(false) }
     val colors = barColors()
-    val mono = ZappColors.palette.id == "mono"
     val shape = lookShape(RoundedCornerShape(50))
     Box(
         modifier.drawBehind {
             if (!focused) return@drawBehind
-            // A soft glow around the pill, in the theme's colour (two plain layers: cheap during a film).
+            // A soft glow around the pill, in the theme's colour (plain layers: cheap during a film).
             val r = size.height / 2f
-            for ((grow, alpha) in listOf(9.dp.toPx() to 0.12f, 4.5.dp.toPx() to 0.22f)) {
+            for ((grow, alpha) in listOf(10.dp.toPx() to 0.08f, 6.dp.toPx() to 0.14f, 3.dp.toPx() to 0.20f)) {
                 drawRoundRect(
                     colors.last().copy(alpha = alpha),
                     topLeft = Offset(-grow, -grow),
@@ -1729,17 +1728,17 @@ internal fun PlayerPill(
             focusRequester = requester,
             onFocusChange = { focused = it },
             shape = RoundedCornerShape(50),
-            focusScale = 1.05f,
+            focusScale = 1.04f,
             scaleMs = 90,
             restColor = Color.Black.copy(alpha = 0.5f),
-            focusColor = Color.Transparent,
+            focusColor = Color.Black.copy(alpha = 0.45f),
         ) { f ->
-            val fg = if (f && mono) Color(0xFF101218) else Color.White
+            val fg = Color.White
             Row(
                 Modifier
                     .then(
-                        if (f) Modifier.background(Brush.horizontalGradient(colors))
-                        else Modifier.border(1.5.dp, Brush.horizontalGradient(colors), shape),
+                        if (f) Modifier.background(Color.White.copy(alpha = 0.14f)).border(2.5.dp, Brush.horizontalGradient(colors), shape)
+                        else Modifier.border(1.5.dp, Brush.horizontalGradient(colors.map { it.copy(alpha = it.alpha * 0.6f) }), shape),
                     )
                     .padding(contentPadding),
                 verticalAlignment = Alignment.CenterVertically,

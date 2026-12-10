@@ -67,8 +67,20 @@ import com.zapp.tv.addons.MetaPreview
 import com.zapp.tv.addons.Video
 import com.zapp.tv.data.WatchProgress
 
-/** [episodeId]: opened from a Continue watching or Up next card, the episode on that card. */
-data class DetailRequest(val type: String, val id: String, val preview: MetaPreview?, val episodeId: String? = null)
+/**
+ * [episodeId]: opened from a Continue watching or Up next card, the episode on that card.
+ * [credits]: not a title but a person's or a network's page ([place] keeps where you were on it).
+ * [returnTo]: back from such a page, the photo or logo to land on ("p:123", "c:45").
+ */
+data class DetailRequest(
+    val type: String,
+    val id: String,
+    val preview: MetaPreview?,
+    val episodeId: String? = null,
+    val credits: CreditsRef? = null,
+    val place: CreditsPlace? = null,
+    val returnTo: String? = null,
+)
 
 /** What to play: a film (video == null) or one episode, and where to start. */
 data class PlayRequest(
@@ -147,8 +159,10 @@ fun DetailScreen(
     onPlay: (PlayRequest) -> Unit,
     onClose: () -> Unit,
     onOpenTitle: (MetaPreview) -> Unit = {},
-    /** Search for someone in the cast (OK on their photo). */
+    /** Search for someone in the cast (OK on their photo), when there's no TMDB page for them. */
     onSearchPerson: (String) -> Unit = {},
+    /** Someone's page, or the network's or studio's ([String]: what to land on when you come back). */
+    onCredits: (CreditsRef, String) -> Unit = { _, _ -> },
 ) {
     val loaded by produceState<Pair<Boolean, MetaDetail?>>(false to null, request.id) {
         value = true to mvm.meta(request.type, request.id)
@@ -209,7 +223,18 @@ fun DetailScreen(
         detail?.trailerYoutube?.let { (appContext as com.zapp.tv.ZappApp).youtube.prefetch(it, trailerHeightCap()) }
     }
 
-    LaunchedEffect(done, focusTick) { if (done) playFocus.tryRequest() }
+    // Back from someone's page: to their photo in the cast (the cast row asks for it once it's
+    // drawn); if TMDB is slow or it isn't there any more, to Play after a moment.
+    var returnTo by remember(request.id) { mutableStateOf(request.returnTo) }
+    LaunchedEffect(done, focusTick) { if (done && returnTo == null) playFocus.tryRequest() }
+    LaunchedEffect(done) {
+        if (!done || returnTo == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(3_000)
+        if (returnTo != null) {
+            returnTo = null
+            playFocus.tryRequest()
+        }
+    }
 
     val isSeries = request.type == "series" && !detail?.videos.isNullOrEmpty()
     val videos = detail?.videos.orEmpty()
@@ -803,7 +828,10 @@ fun DetailScreen(
                     }
                     // ================================================= 3. cast, credits and reviews
                     CastSection(
-                        onPerson = onSearchPerson,
+                        onSearchPerson = onSearchPerson,
+                        onCredits = onCredits,
+                        returnTo = returnTo,
+                        onReturned = { returnTo = null },
                         meta = meta,
                         detail = detail,
                         tmdb = tmdb,
@@ -1206,61 +1234,61 @@ private fun EpisodeThread(count: Int, focusedIndex: Int, watched: List<Boolean>,
     }
 }
 
-/** Page three: the cast (with photos when there are any) beside the credits, then reviews. */
+/** One round photo in the crew or cast row: [personId] opens their page (null: search for them). */
+internal data class CastEntry(val key: String, val name: String, val role: String?, val photo: String?, val personId: Long?)
+
+/**
+ * Page three: behind the camera (the network or studio, then the directors or creators, writers
+ * and composer) above the cast, beside the credits; then reviews. OK on a photo opens that
+ * person's page, on the logo the network's or studio's.
+ */
 @Composable
-private fun CastSection(
+internal fun CastSection(
     meta: MetaPreview,
     detail: MetaDetail?,
     tmdb: com.zapp.tv.data.TmdbDetails?,
     ratings: List<com.zapp.tv.data.RatingBadge> = emptyList(),
     modifier: Modifier = Modifier,
     mvm: MediaViewModel? = null,
-    onPerson: (String) -> Unit = {},
+    onSearchPerson: (String) -> Unit = {},
+    onCredits: (CreditsRef, String) -> Unit = { _, _ -> },
+    /** Back from a page opened here: the photo or logo to land on, once it's drawn. */
+    returnTo: String? = null,
+    onReturned: () -> Unit = {},
 ) {
-    val people = tmdb?.cast?.takeIf { it.isNotEmpty() }?.map { com.zapp.tv.addons.Person(it.name, it.role, it.photo) } ?: detail?.people.orEmpty()
+    val cast = tmdb?.cast?.takeIf { it.isNotEmpty() }?.map { CastEntry("p:${it.id}", it.name, it.role, it.photo, it.id) }
+        ?: detail?.people.orEmpty().map { CastEntry("n:${it.name}", it.name, it.role, it.photo, null) }
+    // Its own keys, so someone who both directs and acts is found in the right row on the way back.
+    val crew = tmdb?.crew.orEmpty().map { CastEntry("crew:${it.id}", it.name, it.role, it.photo, it.id) }
+    val company = tmdb?.company
+    fun openPerson(e: CastEntry) {
+        if (e.personId != null) onCredits(CreditsRef(personId = e.personId, name = e.name, photo = e.photo), e.key)
+        else onSearchPerson(e.name)
+    }
     Column(
         modifier
             .fillMaxWidth()
-            .padding(top = 86.dp, bottom = 30.dp),
+            .padding(top = 78.dp, bottom = 30.dp),
     ) {
         Row(Modifier.padding(horizontal = 56.dp)) {
             Column(Modifier.weight(1.5f)) {
-                if (people.isNotEmpty()) {
+                if (crew.isNotEmpty() || company != null) {
+                    Text("Behind the camera", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
+                    PeopleRow(
+                        entries = crew,
+                        returnTo = returnTo,
+                        onReturned = onReturned,
+                        onOpen = ::openPerson,
+                        company = company,
+                        onCompany = { c -> onCredits(CreditsRef(company = c, name = c.name, series = meta.type == "series"), "c:${c.id}") },
+                    )
+                    Spacer(Modifier.height(16.dp))
+                }
+                if (cast.isNotEmpty()) {
                     Text("Cast", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(12.dp))
-                    val memory = rememberFocusMemory(startAtFirst = true)
-                    MinimalScrolling {
-                        LazyRow(modifier = Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(people, key = { it.name }) { person ->
-                                // Round photos, with who they play underneath.
-                                Column(Modifier.width(92.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    FocusSurface(
-                                        onClick = { onPerson(person.name) },
-                                        modifier = Modifier
-                                            .rememberFocus(memory, person.name)
-                                            .size(84.dp),
-                                        shape = androidx.compose.foundation.shape.CircleShape,
-                                        focusScale = 1.06f,
-                                        restColor = ZappColors.Glass,
-                                        focusColor = ZappColors.Glass,
-                                        ring = true,
-                                        ringCorner = 42.dp,
-                                    ) {
-                                        if (person.photo != null) {
-                                            AsyncImage(model = person.photo, contentDescription = person.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                        } else {
-                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                Text(person.name.split(' ').mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString(""), fontFamily = TitleFont, fontSize = TextSize.Page, color = ZappColors.Dim)
-                                            }
-                                        }
-                                    }
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(person.name, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                                    person.role?.let { Text(it, fontSize = TextSize.Label, color = ZappColors.Dim, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp) }
-                                }
-                            }
-                        }
-                    }
+                    Spacer(Modifier.height(10.dp))
+                    PeopleRow(cast, returnTo, onReturned, ::openPerson)
                 }
             }
             Spacer(Modifier.width(36.dp))
@@ -1276,12 +1304,15 @@ private fun CastSection(
                 }
                 Text("Credits", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(12.dp))
-                val creators = tmdb?.createdBy?.takeIf { it.isNotEmpty() } ?: if (meta.type == "series") detail?.writers else null
-                CreditLine("Created by", creators?.take(2)?.joinToString(", ")?.ifBlank { null })
-                CreditLine("Network", tmdb?.network?.takeIf { meta.type == "series" })
-                CreditLine("Directed by", detail?.directors?.take(2)?.joinToString(", ")?.ifBlank { null })
-                CreditLine("Written by", (tmdb?.writers?.takeIf { it.isNotEmpty() } ?: detail?.writers?.takeIf { meta.type != "series" })?.take(2)?.joinToString(", ")?.ifBlank { null })
-                CreditLine("Music by", tmdb?.music?.take(2)?.joinToString(", ")?.ifBlank { null })
+                // Who made it is in the row beside, with photos; without TMDB it's listed here.
+                if (crew.isEmpty() && company == null) {
+                    val creators = tmdb?.createdBy?.takeIf { it.isNotEmpty() } ?: if (meta.type == "series") detail?.writers else null
+                    CreditLine("Created by", creators?.take(2)?.joinToString(", ")?.ifBlank { null })
+                    CreditLine("Network", tmdb?.network?.takeIf { meta.type == "series" })
+                    CreditLine("Directed by", detail?.directors?.take(2)?.joinToString(", ")?.ifBlank { null })
+                    CreditLine("Written by", (tmdb?.writers?.takeIf { it.isNotEmpty() } ?: detail?.writers?.takeIf { meta.type != "series" })?.take(2)?.joinToString(", ")?.ifBlank { null })
+                    CreditLine("Music by", tmdb?.music?.take(2)?.joinToString(", ")?.ifBlank { null })
+                }
                 CreditLine("Released", detail?.released?.take(10) ?: meta.releaseInfo)
                 CreditLine("Runtime", prettyRuntime(detail?.runtime))
                 CreditLine("Rated", tmdb?.certification)
@@ -1310,6 +1341,97 @@ private fun CastSection(
                 }
             }
         }
+    }
+}
+
+/** A row of round photos with the name and role under each (the network's or studio's logo first). */
+@Composable
+private fun PeopleRow(
+    entries: List<CastEntry>,
+    returnTo: String?,
+    onReturned: () -> Unit,
+    onOpen: (CastEntry) -> Unit,
+    /** First in the row: the network's or studio's logo. */
+    company: com.zapp.tv.data.TmdbCompany? = null,
+    onCompany: (com.zapp.tv.data.TmdbCompany) -> Unit = {},
+) {
+    val memory = rememberFocusMemory(startAtFirst = true)
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    val back = remember { FocusRequester() }
+    // Back from someone's page: bring their photo into view and put focus on it.
+    val target = returnTo?.let { r -> entries.indexOfFirst { it.key == r } }?.takeIf { it >= 0 }
+    LaunchedEffect(target) {
+        if (target == null) return@LaunchedEffect
+        state.scrollToItem(target + if (company != null) 1 else 0)
+        kotlinx.coroutines.delay(80)
+        if (runCatching { back.requestFocus() }.isSuccess) onReturned()
+    }
+    MinimalScrolling {
+        LazyRow(state = state, modifier = Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (company != null) item(key = "company") {
+                CompanyTile(company, "c:${company.id}", Modifier.rememberFocus(memory, "company"), returnTo, onReturned) { onCompany(company) }
+            }
+            items(entries, key = { it.key }) { person ->
+                // Round photos, with who they play (or their job) underneath.
+                Column(Modifier.width(92.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    FocusSurface(
+                        onClick = { onOpen(person) },
+                        modifier = Modifier
+                            .rememberFocus(memory, person.key)
+                            .then(if (person.key == returnTo) Modifier.trackedFocusRequester(back) else Modifier)
+                            .size(84.dp),
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        focusScale = 1.06f,
+                        restColor = ZappColors.Glass,
+                        focusColor = ZappColors.Glass,
+                        ring = true,
+                        ringCorner = 42.dp,
+                    ) {
+                        if (person.photo != null) {
+                            AsyncImage(model = person.photo, contentDescription = person.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        } else {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(initials(person.name), fontFamily = TitleFont, fontSize = TextSize.Page, color = ZappColors.Dim)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(person.name, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    person.role?.let { Text(it, fontSize = TextSize.Label, color = ZappColors.Dim, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp) }
+                }
+            }
+        }
+    }
+}
+
+/** The network's or studio's logo, as a button at the start of the crew row. */
+@Composable
+private fun CompanyTile(c: com.zapp.tv.data.TmdbCompany, key: String, modifier: Modifier, returnTo: String?, onReturned: () -> Unit, onClick: () -> Unit) {
+    val back = remember { FocusRequester() }
+    LaunchedEffect(returnTo == key) {
+        if (returnTo != key) return@LaunchedEffect
+        kotlinx.coroutines.delay(80)
+        if (runCatching { back.requestFocus() }.isSuccess) onReturned()
+    }
+    Column(Modifier.width(128.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        FocusSurface(
+            onClick = onClick,
+            modifier = modifier
+                .trackedFocusRequester(back)
+                .width(128.dp)
+                .height(84.dp),
+            shape = RoundedCornerShape(16.dp),
+            focusScale = 1.06f,
+            restColor = ZappColors.Glass,
+            focusColor = ZappColors.Glass,
+            ring = true,
+            ringCorner = 16.dp,
+        ) {
+            CompanyLogo(c, Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(c.name, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(if (c.network) "Network" else "Studio", fontSize = TextSize.Label, color = ZappColors.Dim, maxLines = 1)
     }
 }
 

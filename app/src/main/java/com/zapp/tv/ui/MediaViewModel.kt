@@ -2575,6 +2575,9 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     val tmdb get() = zapp.tmdb
     suspend fun tmdbDetails(id: String, type: String): com.zapp.tv.data.TmdbDetails? = if (tmdb.enabled) tmdb.details(id, type) else null
     suspend fun tmdbPersonWork(personId: Long, except: Long) = tmdb.personWork(personId, except)
+    suspend fun tmdbPerson(personId: Long): com.zapp.tv.data.TmdbPersonPage? = if (tmdb.enabled) tmdb.person(personId) else null
+    suspend fun tmdbCompanyTitles(company: com.zapp.tv.data.TmdbCompany, series: Boolean, sort: String, page: Int): com.zapp.tv.data.TmdbCompanyPage? =
+        if (tmdb.enabled) tmdb.companyTitles(company, series, sort, page) else null
 
     /** Opens a TMDB title in Zapp (finding its IMDb id first). */
     suspend fun tmdbToPreview(item: com.zapp.tv.data.TmdbItem): MetaPreview? {
