@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.26
+
+**Fixed**
+- Scores: when there isn't room for every score card on one line (a film's story page with all
+  five scores), the last ones move down to a second line instead of being squashed. The Letterboxd
+  score was being squeezed into a thin strip, its logo gone and the number stacked one character per
+  line. The cards are also a touch slimmer, so more fit on one line, and a score never breaks across lines.
+
 ## 0.99.25
 
 **Changed**

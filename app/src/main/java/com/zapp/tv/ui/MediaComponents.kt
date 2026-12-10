@@ -658,12 +658,18 @@ private val LOCAL_SCORE_LOGOS = mapOf(
 
 /**
  * Every score as a small card: the site's logo (or a small lettered badge) and the number. IMDb comes from the add-on when MDBList isn't connected.
+ * Cards that don't fit across move down to a second line (never squeezed).
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ScoreCards(list: List<com.zapp.tv.data.RatingBadge>, imdb: String?, modifier: Modifier = Modifier) {
     val all = if (list.none { it.source == "IMDb" } && imdb != null) listOf(com.zapp.tv.data.RatingBadge("IMDb", imdb)) + list else list
     if (all.isEmpty()) return
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    androidx.compose.foundation.layout.FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         all.forEach { r ->
             val (mark, bg, fg) = when (r.source) {
                 "IMDb" -> Triple("IMDb", Color(0xFFF5C518), Color.Black)
@@ -674,7 +680,7 @@ fun ScoreCards(list: List<com.zapp.tv.data.RatingBadge>, imdb: String?, modifier
                 else -> Triple(r.source.take(3).uppercase(), ZappColors.GlassHigh, ZappColors.Text)
             }
             Row(
-                Modifier.clip(RoundedCornerShape(8.dp)).background(ZappColors.Glass).padding(start = 5.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+                Modifier.clip(RoundedCornerShape(8.dp)).background(ZappColors.Glass).padding(start = 5.dp, end = 9.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // The site's own logo (from the open selfh.st icon set, loaded when shown); a small
@@ -702,7 +708,7 @@ fun ScoreCards(list: List<com.zapp.tv.data.RatingBadge>, imdb: String?, modifier
                         Text(mark, color = fg, fontSize = TextSize.Tag, fontWeight = FontWeight.Black, letterSpacing = 0.3.sp)
                     }
                 }
-                Spacer(Modifier.width(7.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     r.value,
                     color = when (r.good) {
@@ -712,6 +718,8 @@ fun ScoreCards(list: List<com.zapp.tv.data.RatingBadge>, imdb: String?, modifier
                     },
                     fontSize = TextSize.Body,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -719,13 +727,14 @@ fun ScoreCards(list: List<com.zapp.tv.data.RatingBadge>, imdb: String?, modifier
 }
 
 /** Scores from MDBList, quietly: a tiny label and the number (green or red where it means something). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun RatingBadges(list: List<com.zapp.tv.data.RatingBadge>, modifier: Modifier = Modifier) {
     if (list.isEmpty()) return
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    androidx.compose.foundation.layout.FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         list.forEach { r ->
             Row(verticalAlignment = Alignment.Bottom) {
-                Text(r.source.uppercase(), color = ZappColors.Faint, fontSize = TextSize.Tag, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                Text(r.source.uppercase(), color = ZappColors.Faint, fontSize = TextSize.Tag, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, maxLines = 1, softWrap = false)
                 Spacer(Modifier.width(5.dp))
                 Text(
                     r.value,
@@ -736,6 +745,8 @@ fun RatingBadges(list: List<com.zapp.tv.data.RatingBadge>, modifier: Modifier = 
                     },
                     fontSize = TextSize.Small,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
