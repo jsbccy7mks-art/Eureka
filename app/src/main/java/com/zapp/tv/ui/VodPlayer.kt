@@ -388,38 +388,35 @@ fun VodPlayer(
         }
     }
 
-    // Next episode: count down after the episode ends (or when the credits start), if autoplay is on.
-    var countdown by remember(info.videoId) { mutableIntStateOf(-1) }
-    LaunchedEffect(credits) {
-        if (!credits) return@LaunchedEffect
-        nextCard = true
-        if (!mvm.settings.autoNextEpisode) return@LaunchedEffect
-        // Only playing time counts: pausing (or buffering) holds the number.
-        for (i in 10 downTo 1) {
-            countdown = i
-            var played = 0L
-            while (played < 1_000L) {
-                delay(250)
-                if (player.isPlaying) played += 250
-            }
-        }
-        countdown = -1
-        next?.let { playNext(it) }
-    }
-    LaunchedEffect(ended) {
-        if (!ended) return@LaunchedEffect
-        if (next == null) {
-            close()
+    // Next episode: a 10-second count when the credits start (only playing time counts, so pausing
+    // or buffering holds it) or when the episode ends (plain seconds). If it ends part-way through the
+    // count, the count carries on from where it was instead of starting again. Seeking back out of the
+    // credits takes the card away (it comes back when they start again).
+    val countLeft = remember(info.videoId) { androidx.compose.runtime.mutableLongStateOf(-1L) }
+    // Whole seconds, so the player is only rebuilt when the number changes.
+    val countdown by remember(info.videoId) { derivedStateOf { countLeft.longValue.let { if (it > 0) ((it + 999) / 1_000).toInt() else -1 } } }
+    val wantsNext = next != null && (credits || ended)
+    LaunchedEffect(wantsNext) {
+        if (!wantsNext) {
+            countLeft.longValue = -1L
+            nextCard = false
             return@LaunchedEffect
         }
         nextCard = true
         if (!mvm.settings.autoNextEpisode) return@LaunchedEffect
-        for (i in 10 downTo 1) {
-            countdown = i
-            delay(1_000)
+        countLeft.longValue = 10_000L
+        while (countLeft.longValue > 0) {
+            delay(100)
+            if (countLeft.longValue > 0 && (ended || player.isPlaying)) countLeft.longValue = (countLeft.longValue - 100).coerceAtLeast(0)
         }
-        countdown = -1
-        playNext(next)
+        // Stopped part-way ("Keep watching" sets it to -1): don't play on.
+        if (countLeft.longValue != 0L) return@LaunchedEffect
+        countLeft.longValue = -1L
+        next?.let { playNext(it) }
+    }
+    // The last episode (or a film) has ended: close.
+    LaunchedEffect(ended) {
+        if (ended && next == null) close()
     }
 
     // Holding Left or Right (see the key handling below).
@@ -859,16 +856,17 @@ fun VodPlayer(
             )
         }
 
-        // "Skip intro" / "Skip recap": already selected, so one press of OK skips. It goes after 10
-        // seconds, and comes back whenever the player is brought up again (a button that opens the
-        // controls, or seeks or pauses) while still inside the intro.
-        var skipTimedOut by remember(skipTarget?.startMs) { mutableStateOf(false) }
+        // "Skip intro" / "Skip recap": already selected, so one press of OK skips. It goes once 10
+        // seconds have played (or the intro ends first), and comes back whenever the player is brought
+        // up again (a button that opens the controls, or seeks or pauses) while still inside the intro.
+        // Its ring empties over exactly that time, so it's gone just as the ring runs out; pausing holds both.
+        val skipFrom = remember(skipTarget?.startMs) { androidx.compose.runtime.mutableLongStateOf(-1L) }
         LaunchedEffect(skipTarget?.startMs, panel, barTick) {
             if (skipTarget == null) return@LaunchedEffect
-            skipTimedOut = false
-            delay(10_000)
-            skipTimedOut = true
+            skipFrom.longValue = playback.positionMs()
         }
+        val skipUntil = skipTarget?.let { t -> if (skipFrom.longValue < 0) -1L else minOf(skipFrom.longValue + 10_000L, t.endMs) } ?: -1L
+        val skipTimedOut by remember(skipUntil) { derivedStateOf { skipUntil < 0 || position.value >= skipUntil } }
         val showSkip = skipAsked && !skipTimedOut && panel == VodPanel.None && countdown <= 0 && !endScreen
         AnimatedVisibility(
             visible = showSkip,
@@ -885,8 +883,8 @@ fun VodPlayer(
             val seg = skipTarget
             SkipPill(
                 if (seg == segments?.recap && !inIntro) "Skip recap" else "Skip intro",
-                // The ring empties as the intro runs out.
-                remaining = seg?.let { ((it.endMs - position.value).toFloat() / (it.endMs - it.startMs).coerceAtLeast(1)).coerceIn(0f, 1f) } ?: 0f,
+                // The ring empties as the button's time runs out.
+                remaining = if (seg == null || skipUntil < 0) 0f else ((skipUntil - position.value).toFloat() / (skipUntil - skipFrom.longValue).coerceAtLeast(1)).coerceIn(0f, 1f),
                 requester = skipFocus,
             ) {
                 skipTarget?.let { player.seekTo(it.endMs) }
@@ -902,6 +900,7 @@ fun VodPlayer(
                 fallback = shortLabel(next),
                 title = episodeLabel(next),
                 countdown = countdown,
+                progress = { countLeft.longValue / 10_000f },
                 ended = ended,
                 playNow = playNow,
                 onPlay = { playNext(next) },
@@ -911,7 +910,7 @@ fun VodPlayer(
                     } else {
                         creditsDismissed = true
                         nextCard = false
-                        countdown = -1
+                        countLeft.longValue = -1L
                         focus.tryRequest()
                     }
                 },
@@ -931,6 +930,8 @@ internal fun UpNextCard(
     fallback: String,
     title: String,
     countdown: Int,
+    /** How much of the count is left (1 to 0), read as it runs so the line moves smoothly. */
+    progress: () -> Float = { countdown / 10f },
     ended: Boolean,
     playNow: FocusRequester,
     onPlay: () -> Unit,
@@ -956,7 +957,7 @@ internal fun UpNextCard(
             Artwork(thumbnail, fallback)
             if (countdown > 0) {
                 ProgressLine(
-                    countdown / 10f,
+                    progress().coerceIn(0f, 1f),
                     Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth(),
                     track = Color(0x55FFFFFF),
                     thickness = 3.dp,

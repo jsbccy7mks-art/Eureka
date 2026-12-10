@@ -141,7 +141,7 @@ private fun IconAction(symbol: String, onClick: () -> Unit, highlight: Boolean =
         focusScale = 1.06f,
     ) { focused ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(symbol, fontSize = if (cinema) TextSize.Body else TextSize.Heading, fontWeight = FontWeight.SemiBold, color = if (focused) ZappColors.OnFocus else ZappColors.Text)
+            SymbolIcon(symbol, if (focused) ZappColors.OnFocus else ZappColors.Text, if (cinema) 17.dp else 20.dp, if (cinema) TextSize.Body else TextSize.Heading, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -611,11 +611,12 @@ fun DetailScreen(
                                 letterSpacing = 2.2.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.riseIn(0, meta.id),
                             )
                             Spacer(Modifier.height(10.dp))
                             // The title's own logo when there is one, otherwise its name in poster lettering.
                             val big = style == DetailStyle.Billboard
-                            TitleLogo(meta.id, meta.logo, meta.name, Modifier.heightIn(max = if (big) 150.dp else 120.dp).widthIn(max = if (big) 560.dp else 460.dp)) {
+                            TitleLogo(meta.id, meta.logo, meta.name, Modifier.riseIn(0, meta.id).heightIn(max = if (big) 150.dp else 120.dp).widthIn(max = if (big) 560.dp else 460.dp)) {
                                 MovieTitle(
                                     meta.name,
                                     if (big) (if (meta.name.length > 24) 46.sp else 60.sp) else if (meta.name.length > 24) 38.sp else 48.sp,
@@ -628,7 +629,7 @@ fun DetailScreen(
                             val tagline = tmdb?.tagline ?: meta.description?.let { d -> d.split(Regex("(?<=[.!?])\\s")).firstOrNull()?.trim() }?.takeIf { it.length in 8..140 }
                             if (tagline != null) {
                                 Spacer(Modifier.height(12.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.riseIn(1, meta.id), verticalAlignment = Alignment.CenterVertically) {
                                     Box(
                                         Modifier
                                             .width(26.dp)
@@ -641,7 +642,7 @@ fun DetailScreen(
                                 }
                             }
                             Spacer(Modifier.height(12.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.riseIn(2, meta.id), verticalAlignment = Alignment.CenterVertically) {
                             tmdb?.certification?.let { c ->
                                 Text(
                                     c,

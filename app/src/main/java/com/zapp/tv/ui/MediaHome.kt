@@ -354,9 +354,10 @@ private fun HeroInfo(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, ra
                     letterSpacing = 1.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.riseIn(0),
                 )
                 Spacer(Modifier.height(8.dp))
-                Box(Modifier.height(56.dp).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+                Box(Modifier.height(56.dp).fillMaxWidth().riseIn(0), contentAlignment = Alignment.BottomStart) {
                     TitleLogo(m.id, logo, m.name, Modifier.height(56.dp).widthIn(max = 300.dp)) {
                         // One line, smaller for long titles, so it always sits neatly in its slot.
                         MovieTitle(
@@ -373,7 +374,7 @@ private fun HeroInfo(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, ra
                 Spacer(Modifier.height(10.dp))
                 val p = h.progress
                 if (p != null) {
-                    Row(Modifier.height(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.height(16.dp).riseIn(1), verticalAlignment = Alignment.CenterVertically) {
                         ProgressLine(
                             if (p.duration > 1) (p.position.toFloat() / p.duration).coerceIn(0f, 1f)
                             else ((p.percent ?: 0.0) / 100).toFloat().coerceIn(0f, 1f),
@@ -385,7 +386,7 @@ private fun HeroInfo(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, ra
                         Text(listOfNotNull(p.episodeLabel, minutesLeft(p)).joinToString("  ·  "), color = ZappColors.Dim, fontSize = TextSize.Small, maxLines = 1)
                     }
                 } else {
-                    Row(Modifier.height(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.height(16.dp).riseIn(1), verticalAlignment = Alignment.CenterVertically) {
                         FactsLine(
                             m.releaseInfo ?: d?.preview?.releaseInfo,
                             m.imdbRating ?: d?.preview?.imdbRating ?: ratings?.takeIf { it.first == m.id }?.second?.firstOrNull { it.source == "IMDb" }?.value,
@@ -406,6 +407,7 @@ private fun HeroInfo(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, ra
                     minLines = 3,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.riseIn(2),
                 )
             }
         }
@@ -436,7 +438,7 @@ private fun HeroMeta(h: HeroItem, d: com.zapp.tv.addons.MetaDetail?, ratings: Pa
     val m = h.meta
     val p = h.progress
     Row(
-        Modifier.height(16.dp).fillMaxWidth(),
+        Modifier.height(16.dp).fillMaxWidth().riseIn(1),
         horizontalArrangement = if (center) Arrangement.Center else Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -494,7 +496,7 @@ private fun StyledHero(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, 
                 HeroStyle.Letterbox -> Column(Modifier.width(560.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     HeroLabel(h, true)
                     Spacer(Modifier.height(8.dp))
-                    Box(Modifier.height(54.dp).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.height(54.dp).fillMaxWidth().riseIn(0), contentAlignment = Alignment.BottomCenter) {
                         TitleLogo(m.id, logo, m.name, Modifier.height(54.dp).widthIn(max = 320.dp), alignment = Alignment.BottomCenter) {
                             MovieTitle(m.name, if (m.name.length > 30) 20.sp else if (m.name.length > 20) 24.sp else 30.sp, maxLines = 1, center = true)
                         }
@@ -507,7 +509,7 @@ private fun StyledHero(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, 
                 HeroStyle.Billboard -> Column(Modifier.width(460.dp)) {
                     HeroLabel(h, false)
                     Spacer(Modifier.height(8.dp))
-                    Box(Modifier.height(76.dp).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+                    Box(Modifier.height(76.dp).fillMaxWidth().riseIn(0), contentAlignment = Alignment.BottomStart) {
                         TitleLogo(m.id, logo, m.name, Modifier.height(76.dp).widthIn(max = 360.dp)) {
                             MovieTitle(m.name, if (m.name.length > 30) 26.sp else if (m.name.length > 20) 32.sp else 42.sp, maxLines = 1)
                         }
@@ -523,7 +525,7 @@ private fun StyledHero(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, 
                         minLines = 2,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(420.dp),
+                        modifier = Modifier.width(420.dp).riseIn(2),
                     )
                     Spacer(Modifier.height(10.dp))
                     Row(
@@ -550,7 +552,7 @@ private fun StyledHero(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, 
                     Column(Modifier.width(300.dp)) {
                         HeroLabel(h, false)
                         Spacer(Modifier.height(8.dp))
-                        Box(Modifier.height(46.dp).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+                        Box(Modifier.height(46.dp).fillMaxWidth().riseIn(0), contentAlignment = Alignment.BottomStart) {
                             TitleLogo(m.id, logo, m.name, Modifier.height(46.dp).widthIn(max = 260.dp)) {
                                 MovieTitle(m.name, if (m.name.length > 30) 18.sp else if (m.name.length > 20) 22.sp else 27.sp, maxLines = 1)
                             }
@@ -566,11 +568,12 @@ private fun StyledHero(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, 
                             minLines = 3,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.riseIn(2),
                         )
                     }
                 }
                 HeroStyle.Minimal -> Column(Modifier.width(520.dp)) {
-                    Box(Modifier.height(34.dp).fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+                    Box(Modifier.height(34.dp).fillMaxWidth().riseIn(0), contentAlignment = Alignment.BottomStart) {
                         TitleLogo(m.id, logo, m.name, Modifier.height(34.dp).widthIn(max = 220.dp)) {
                             MovieTitle(m.name, 22.sp, maxLines = 1)
                         }
@@ -745,9 +748,15 @@ fun MenuItem(symbol: String, label: String, requester: FocusRequester?, trailing
         focusScale = 1f,
     ) { focused ->
         Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(symbol, fontSize = TextSize.Body, color = if (focused) ZappColors.OnFocus else ZappColors.Dim, modifier = Modifier.width(28.dp))
+            Box(Modifier.width(30.dp), contentAlignment = Alignment.CenterStart) {
+                SymbolIcon(symbol, if (focused) ZappColors.OnFocus else ZappColors.Dim, 18.dp, TextSize.Body)
+            }
             Text(label, fontSize = TextSize.Body, fontWeight = FontWeight.Medium, color = if (focused) ZappColors.OnFocus else ZappColors.Text, modifier = Modifier.weight(1f))
-            trailing?.let { Text(it, fontSize = TextSize.Small, color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint) }
+            trailing?.let {
+                // A lone arrow on the right (open or closed) is drawn too; anything else stays as words.
+                if (it == "▾" || it == "▴") ActIcon(if (it == "▾") Act.ChevronDown else Act.ChevronUp, if (focused) ZappColors.OnFocusDim else ZappColors.Faint, 16.dp)
+                else Text(it, fontSize = TextSize.Small, color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint)
+            }
         }
     }
 }

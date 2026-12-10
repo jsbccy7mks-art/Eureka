@@ -739,7 +739,8 @@ private fun TrackRow(t: MusicTrack, number: Int?, current: Boolean, requester: F
         restColor = if (current) ZappColors.Glass else Color.Transparent,
     ) { focused ->
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (current) "▶" else number?.toString().orEmpty(), color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint, fontSize = TextSize.Small, modifier = Modifier.width(28.dp))
+            if (current) Box(Modifier.width(28.dp)) { ActIcon(Act.Play, if (focused) ZappColors.OnFocusDim else ZappColors.Faint, 12.dp) }
+            else Text(number?.toString().orEmpty(), color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint, fontSize = TextSize.Small, modifier = Modifier.width(28.dp))
             Box(Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)).background(ZappColors.Glass)) {
                 t.artwork?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
             }

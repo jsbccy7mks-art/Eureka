@@ -292,18 +292,23 @@ private fun PickChip(label: String, chosen: Boolean, requester: FocusRequester? 
         focusScale = 1.04f,
         restColor = if (chosen) ZappColors.GlassHigh else if (quiet) androidx.compose.ui.graphics.Color.Transparent else ZappColors.Glass,
     ) { focused ->
-        Text(
-            label,
-            color = when {
-                focused -> ZappColors.OnFocus
-                chosen -> ZappColors.Text
-                else -> ZappColors.Dim
-            },
-            fontSize = TextSize.Small,
-            fontWeight = if (chosen || focused) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+        val color = when {
+            focused -> ZappColors.OnFocus
+            chosen -> ZappColors.Text
+            else -> ZappColors.Dim
+        }
+        if (label == "✕") {
+            ActIcon(Act.Close, color, 16.dp, Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+        } else {
+            Text(
+                label,
+                color = color,
+                fontSize = TextSize.Small,
+                fontWeight = if (chosen || focused) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
     }
 }
 

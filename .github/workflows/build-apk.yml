@@ -45,8 +45,11 @@ jobs:
       - name: Bundle the changelog (shown in the app after an update)
         run: cp CHANGELOG.md app/src/main/assets/changelog.md
 
-      - name: Run tests
-        run: gradle testDebugUnitTest --no-daemon
+      # Tests and the release APK in one go, so Gradle starts once and builds both side by side.
+      - name: Test and build APK
+        env:
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+        run: gradle testDebugUnitTest assembleRelease --no-daemon --stacktrace
 
       # Pictures of screens for checking the look (never stops a build).
       - name: Screens
@@ -68,11 +71,6 @@ jobs:
           git -c user.name=ci -c user.email=ci@localhost add -A
           git -c user.name=ci -c user.email=ci@localhost commit -qm "Screens for ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" screens
-
-      - name: Build APK
-        env:
-          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
-        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk zapp-tv.apk

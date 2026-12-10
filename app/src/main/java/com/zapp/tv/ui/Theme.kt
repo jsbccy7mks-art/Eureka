@@ -124,7 +124,8 @@ fun ZappTheme(content: @Composable () -> Unit) {
             label = "pulse",
         )
         CompositionLocalProvider(
-            LocalTextStyle provides TextStyle(fontFamily = Inter, color = ZappColors.Text),
+            // Fixed-width digits ("tnum"), so clocks, timers and counts don't shuffle sideways as they change.
+            LocalTextStyle provides TextStyle(fontFamily = Inter, color = ZappColors.Text, fontFeatureSettings = "tnum"),
             LocalFocusPulse provides pulse,
             content = content,
         )

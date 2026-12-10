@@ -285,10 +285,11 @@ fun FocusSurface(
     )
     val ringAlpha by animateFloatAsState(if (ring && focused) 1f else 0f, tween(180), label = "ring")
     val ringTint = LocalRingTint.current
-    // A soft shadow beneath the focused card (no movement, so scrolling stays calm).
-    val lift by animateFloatAsState(if (ring && focused) 1f else 0f, tween(160), label = "lift")
+    // The focused card rises a touch, its soft shadow dropping further beneath it.
+    val lift by animateFloatAsState(if (ring && focused) 1f else 0f, tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "lift")
     // Card style (Appearance): square corners, or a thin border at rest.
     val isCard = ring && ringCorner <= 14.dp // cards, not round swatches
+    val rises = isCard && !FocusStyle.lite
     val corner = if (isCard && FocusStyle.cardStyle == 1) 3.dp else ringCorner
     // The Look's corners for buttons and rows (cards keep their own).
     val looked = remember(shape, LookState.look) { lookShape(shape) }
@@ -308,6 +309,7 @@ fun FocusSurface(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                if (rises) translationY = -4.dp.toPx() * lift
             }
             // Always one focusRequester node (ours if none given): adding or removing it would rebuild
             // the focus node below and drop focus.
@@ -452,7 +454,8 @@ private var liftBlur: android.graphics.BlurMaskFilter? = null
 /** A soft shadow under a lifted card. */
 fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLiftShadow(corner: Float, alpha: Float) {
     if (alpha <= 0.01f) return
-    val drop = 10.dp.toPx()
+    // Drops further as the card rises (the card itself moves up 4dp), so it reads as lifting off.
+    val drop = (6f + 8f * alpha).dp.toPx()
     if (android.os.Build.VERSION.SDK_INT >= 28) {
         if (liftBlur == null) liftBlur = android.graphics.BlurMaskFilter(16.dp.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
         liftPaint.maskFilter = liftBlur
@@ -606,20 +609,32 @@ fun ZButton(
             else -> Color.Transparent
         },
     ) { focused ->
-        Text(
-            text = if (look == Look.Cinema) text.uppercase() else text,
-            color = when {
-                focused && style == ButtonStyle.Danger -> Color(0xFFD6243F)
-                focused -> ZappColors.OnFocus
-                style == ButtonStyle.Quiet -> ZappColors.Dim
-                else -> ZappColors.Text
-            },
-            fontSize = if (look == Look.Cinema) TextSize.Label else TextSize.Small,
-            fontWeight = if (look == Look.Bold) FontWeight.Bold else FontWeight.Medium,
-            letterSpacing = if (look == Look.Cinema) 1.0.sp else 0.1.sp,
-            maxLines = 1,
-            modifier = if (look == Look.Cinema) Modifier.padding(horizontal = 13.dp, vertical = 6.dp) else Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+        val color = when {
+            focused && style == ButtonStyle.Danger -> Color(0xFFD6243F)
+            focused -> ZappColors.OnFocus
+            style == ButtonStyle.Quiet -> ZappColors.Dim
+            else -> ZappColors.Text
+        }
+        // A symbol at the start ("▶  Play") is drawn as an icon in front of the words.
+        val lead = text.substringBefore("  ", "").takeIf { it.isNotEmpty() }?.let { actFor(it) }
+        val words = if (lead != null) text.substringAfter("  ").trimStart() else text
+        Row(
+            if (look == Look.Cinema) Modifier.padding(horizontal = 13.dp, vertical = 6.dp) else Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (lead != null) {
+                ActIcon(lead, color, 13.dp)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text = if (look == Look.Cinema) words.uppercase() else words,
+                color = color,
+                fontSize = if (look == Look.Cinema) TextSize.Label else TextSize.Small,
+                fontWeight = if (look == Look.Bold) FontWeight.Bold else FontWeight.Medium,
+                letterSpacing = if (look == Look.Cinema) 1.0.sp else 0.1.sp,
+                maxLines = 1,
+            )
+        }
     }
 }
 

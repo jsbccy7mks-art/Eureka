@@ -538,7 +538,7 @@ private fun ChannelItem(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (moving) {
-                Text("↕", color = if (focused) ZappColors.OnFocus else ZappColors.Brand2, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(34.dp))
+                Box(Modifier.width(34.dp)) { ActIcon(Act.UpDown, if (focused) ZappColors.OnFocus else ZappColors.Brand2, 18.dp) }
             } else {
                 Text(
                     text = row.channel.number.toString(),

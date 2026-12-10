@@ -2180,7 +2180,7 @@ private fun LayoutRow(r: HomeRowSetting, moving: Boolean, pinned: Boolean, onCli
     ) { focused ->
         Row(Modifier.heightIn(min = 42.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (moving) {
-                Text("↕", color = if (focused) ZappColors.OnFocus else ZappColors.Brand2, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold)
+                ActIcon(Act.UpDown, if (focused) ZappColors.OnFocus else ZappColors.Brand2, 18.dp)
                 Spacer(Modifier.width(10.dp))
             }
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -2318,7 +2318,7 @@ fun MiniButton(label: String, requester: FocusRequester?, wide: Boolean = false,
         restColor = ZappColors.Glass,
     ) { focused ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(label, color = if (focused) ZappColors.OnFocus else ZappColors.Text, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold)
+            SymbolIcon(label, if (focused) ZappColors.OnFocus else ZappColors.Text, 18.dp, TextSize.Body, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -3033,7 +3033,7 @@ private fun ChoiceDropdown(options: List<String>, selected: Int, onSelect: (Int)
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(12.dp))
-                        Text(if (i == selected) "✓" else "", fontSize = TextSize.Body, color = if (focused) ZappColors.OnFocusDim else ZappColors.Brand1)
+                        Box(Modifier.size(18.dp)) { if (i == selected) ActIcon(Act.Check, if (focused) ZappColors.OnFocusDim else ZappColors.Brand1, 18.dp) }
                     }
                 }
             }

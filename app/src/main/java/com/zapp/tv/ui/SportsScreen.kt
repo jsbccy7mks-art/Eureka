@@ -167,7 +167,7 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                     Modifier.clip(RoundedCornerShape(10.dp)).background(ZappColors.Glass).padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("⚠", color = ZappColors.Star, fontSize = TextSize.Body)
+                    ActIcon(Act.Warning, ZappColors.Star, 18.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(problem, color = ZappColors.Dim, fontSize = TextSize.Small)
                 }

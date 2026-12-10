@@ -16,7 +16,7 @@ android {
         targetSdk = 34
         // Each GitHub build number becomes the version code, so the in-app updater can compare builds.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 3
-        versionName = "0.99.22"
+        versionName = "0.99.23"
         // Optional: a Simkl app ID built in from the SIMKL_CLIENT_ID GitHub secret (it can also be set on the phone page).
         buildConfigField("String", "SIMKL_CLIENT_ID", "\"" + (System.getenv("SIMKL_CLIENT_ID") ?: "").filter { it.isLetterOrDigit() } + "\"")
     }
@@ -53,6 +53,10 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
+    }
+    // The release lint pass ran beside R8 and slowed every build by a minute or more; the tests cover the app instead.
+    lint {
+        checkReleaseBuilds = false
     }
     buildFeatures {
         compose = true

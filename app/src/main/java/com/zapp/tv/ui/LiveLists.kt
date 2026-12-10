@@ -210,7 +210,7 @@ private fun CategoryItemRow(
                 Spacer(Modifier.width(9.dp))
             }
             if (moving) {
-                Text("↕", color = if (focused) ZappColors.OnFocus else ZappColors.Brand2, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold)
+                ActIcon(Act.UpDown, if (focused) ZappColors.OnFocus else ZappColors.Brand2, 18.dp)
                 Spacer(Modifier.width(8.dp))
             }
             if (item.id == FAVORITES) {

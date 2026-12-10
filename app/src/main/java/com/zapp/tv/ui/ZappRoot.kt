@@ -56,6 +56,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -1002,7 +1003,10 @@ fun ZappRoot(vm: AppViewModel) {
         growing?.let { shot -> androidx.compose.runtime.key(shot) { CardGrow(shot) { if (growing === shot) growing = null } } }
 
         // Fine grain over the pages (not over a film): smooths the steps in dark fades.
-        if (!FocusStyle.lite) FilmGrain()
+        if (!FocusStyle.lite) {
+            Vignette()
+            FilmGrain()
+        }
         }
 
         val pr = playRequest
@@ -1268,6 +1272,37 @@ private fun Sidebar(
         Look.Adaptive -> androidx.compose.ui.graphics.lerp(sideTint, Color.White, 0.35f)
         Look.Axon -> ZappColors.Text
     }
+    // One highlight that glides from item to item (instead of each item lighting up on its own).
+    // Each item says where it is; the one with focus is where the highlight heads.
+    val glideBounds = remember { androidx.compose.runtime.mutableStateMapOf<Any, androidx.compose.ui.geometry.Rect>() }
+    var glideOn by remember { mutableStateOf<Any?>(null) }
+    var colOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val glideY = remember { androidx.compose.animation.core.Animatable(0f) }
+    val glideH = remember { androidx.compose.animation.core.Animatable(0f) }
+    var glideShown by remember { mutableStateOf(false) }
+    val glideTarget = glideOn?.let { glideBounds[it] }
+    LaunchedEffect(glideTarget?.top, glideTarget?.height) {
+        val t = glideTarget ?: return@LaunchedEffect
+        if (!glideShown || FocusStyle.lite) {
+            // Arriving from the page: it appears where you land, no glide.
+            glideY.snapTo(t.top)
+            glideH.snapTo(t.height)
+            glideShown = true
+        } else {
+            launch { glideY.animateTo(t.top, tween(170, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+            launch { glideH.animateTo(t.height, tween(170, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+        }
+    }
+    val glideAlpha by androidx.compose.animation.core.animateFloatAsState(if (glideOn != null) 1f else 0f, tween(110), label = "glide")
+    LaunchedEffect(glideOn) { if (glideOn == null) { delay(120); if (glideOn == null) glideShown = false } }
+    val glideShape = remember(LookState.look) { lookShape(itemShape) }
+    fun Modifier.glides(key: Any): Modifier = this
+        .onGloballyPositioned { c ->
+            val p = c.positionInRoot()
+            val r = androidx.compose.ui.geometry.Rect(p.x, p.y, p.x + c.size.width, p.y + c.size.height)
+            if (glideBounds[key] != r) glideBounds[key] = r
+        }
+        .onFocusChanged { if (it.isFocused) glideOn = key else if (glideOn == key) glideOn = null }
 
     // Closed: a slim column of icons floating over the page. Open: labels slide out over a soft fade.
     Box(
@@ -1358,6 +1393,16 @@ private fun Sidebar(
                 }
                 .focusGroup()
                 .wrapFocus()
+                .onGloballyPositioned { colOrigin = it.positionInRoot() }
+                .drawBehind {
+                    val t = glideTarget ?: return@drawBehind
+                    if (glideAlpha <= 0.01f) return@drawBehind
+                    val outline = glideShape.createOutline(androidx.compose.ui.geometry.Size(t.width, glideH.value), layoutDirection, this)
+                    drawContext.canvas.save()
+                    drawContext.canvas.translate(t.left - colOrigin.x, glideY.value - colOrigin.y)
+                    drawOutline(outline, ZappColors.Focus.copy(alpha = ZappColors.Focus.alpha * glideAlpha))
+                    drawContext.canvas.restore()
+                }
                 .padding(start = 16.dp, end = 12.dp, top = 26.dp, bottom = 26.dp),
         ) {
             Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1373,9 +1418,11 @@ private fun Sidebar(
                     onClick = onProfiles,
                     modifier = Modifier
                         .focusProperties { canFocus = !locked }
-                        .width(if (open) RailOpenWidth - 28.dp else 44.dp),
+                        .width(if (open) RailOpenWidth - 28.dp else 44.dp)
+                        .glides("profile"),
                     shape = itemShape,
                     focusScale = 1f,
+                    focusColor = Color.Transparent,
                 ) { focused ->
                     Row(Modifier.height(44.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(profile, 28.dp)
@@ -1395,9 +1442,11 @@ private fun Sidebar(
                     onClick = onNowPlaying,
                     modifier = Modifier
                         .focusProperties { canFocus = !locked }
-                        .width(if (open) RailOpenWidth - 28.dp else 44.dp),
+                        .width(if (open) RailOpenWidth - 28.dp else 44.dp)
+                        .glides("now"),
                     shape = itemShape,
                     focusScale = 1f,
+                    focusColor = Color.Transparent,
                 ) { focused ->
                     Row(Modifier.height(44.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(32.dp).clip(RoundedCornerShape(7.dp)).background(Color(0x22FFFFFF))) {
@@ -1425,11 +1474,32 @@ private fun Sidebar(
                         modifier = Modifier
                             .focusProperties { canFocus = !locked }
                             .width(if (open) RailOpenWidth - 28.dp else 44.dp)
-                            .onGloballyPositioned { mids[d] = it.positionInRoot().y + it.size.height / 2f },
+                            .onGloballyPositioned { mids[d] = it.positionInRoot().y + it.size.height / 2f }
+                            .glides(d),
                         focusRequester = if (selected) railFocus else null,
                         shape = itemShape,
                         focusScale = 1f,
+                        focusColor = Color.Transparent,
                     ) { focused ->
+                        // Colours ease across with the highlight, so nothing flashes as it passes.
+                        val iconColor by androidx.compose.animation.animateColorAsState(
+                            when {
+                                focused -> ZappColors.OnFocus
+                                selected -> selectedIcon
+                                else -> ZappColors.Faint
+                            },
+                            tween(if (FocusStyle.lite) 0 else 150),
+                            label = "railIcon",
+                        )
+                        val labelColor by androidx.compose.animation.animateColorAsState(
+                            when {
+                                focused -> ZappColors.OnFocus
+                                selected -> if (look == Look.Axon) ZappColors.Text else selectedIcon
+                                else -> ZappColors.Dim
+                            },
+                            tween(if (FocusStyle.lite) 0 else 150),
+                            label = "railLabel",
+                        )
                         Row(
                             Modifier.height(if (look == Look.Cinema) 38.dp else 42.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1449,11 +1519,7 @@ private fun Sidebar(
                             Box(Modifier.padding(start = 8.dp)) {
                                 GlyphIcon(
                                     d.glyph,
-                                    when {
-                                        focused -> ZappColors.OnFocus
-                                        selected -> selectedIcon
-                                        else -> ZappColors.Faint
-                                    },
+                                    iconColor,
                                     if (look == Look.Cinema) 18.dp else 20.dp,
                                 )
                                 if (d == Dest.Settings && updateReady) {
@@ -1468,11 +1534,7 @@ private fun Sidebar(
                             AnimatedVisibility(visible = open, enter = fadeIn(tween(120)), exit = fadeOut(tween(70))) {
                                 Text(
                                     if (look == Look.Cinema) d.label.uppercase() else d.label,
-                                    color = when {
-                                        focused -> ZappColors.OnFocus
-                                        selected -> if (look == Look.Axon) ZappColors.Text else selectedIcon
-                                        else -> ZappColors.Dim
-                                    },
+                                    color = labelColor,
                                     fontSize = when (look) { Look.Cinema -> TextSize.Label; Look.Bold -> TextSize.Body * 1.12f; else -> TextSize.Body },
                                     letterSpacing = if (look == Look.Cinema) 1.2.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                                     fontWeight = if (look == Look.Bold) (if (selected || focused) FontWeight.ExtraBold else FontWeight.SemiBold)

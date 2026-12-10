@@ -951,7 +951,7 @@ fun SeeAllCard(width: Dp, landscape: Boolean, onClick: () -> Unit) {
         ring = true,
     ) {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("→", fontSize = 26.sp, color = ZappColors.Text)
+            ActIcon(Act.Forward, ZappColors.Text, 28.dp)
             Spacer(Modifier.height(6.dp))
             Text("See all", fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, color = ZappColors.Text)
         }

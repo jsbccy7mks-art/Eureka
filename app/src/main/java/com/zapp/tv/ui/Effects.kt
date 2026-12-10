@@ -47,6 +47,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -192,6 +193,52 @@ fun FilmGrain(modifier: Modifier = Modifier) {
             .graphicsLayer {}
             .drawBehind { drawRect(brush) },
     )
+}
+
+/**
+ * Gentle dark corners over the pages, like a cinema screen: nothing in the middle or along the top
+ * and bottom, a faint shade into each corner. Still, drawn once; off in Performance mode.
+ */
+@Composable
+fun Vignette(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val r = kotlin.math.hypot(size.width / 2f, size.height / 2f)
+                val shade = Brush.radialGradient(
+                    0f to Color.Transparent,
+                    0.62f to Color.Transparent,
+                    0.8f to Color.Black.copy(alpha = 0.06f),
+                    0.92f to Color.Black.copy(alpha = 0.13f),
+                    1f to Color.Black.copy(alpha = 0.18f),
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    radius = r,
+                )
+                onDrawBehind { drawRect(shade) }
+            },
+    )
+}
+
+// ---------------------------------------------------------------------------- arriving in turn
+
+/**
+ * Arrives in turn: fades in and rises a few dp, [order] short steps after the first, the first
+ * time it's shown for [key]. Shown at once while a direction is held (fast scrolling) and in
+ * Performance mode.
+ */
+fun Modifier.riseIn(order: Int, key: Any? = Unit): Modifier = composed {
+    val instant = FocusStyle.lite || Motion.held
+    val a = remember(key) { androidx.compose.animation.core.Animatable(if (instant) 1f else 0f) }
+    LaunchedEffect(key) {
+        if (a.value >= 1f) return@LaunchedEffect
+        delay(order * 70L)
+        a.animateTo(1f, tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    graphicsLayer {
+        alpha = a.value
+        translationY = (1f - a.value) * 10.dp.toPx()
+    }
 }
 
 // ---------------------------------------------------------------------------- frosted dialogs

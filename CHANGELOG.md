@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.99.23
+
+**Changed**
+- Proper icons: the buttons and menus that used typed symbols (+, ✓, ↺, ⋯, ✕, stars, arrows and
+  the rest) now have drawn line icons in the same thin style as the sidebar, so they're crisp and
+  the same size on every TV.
+- Home and the details page: the logo, then the facts, then the story arrive one after another
+  with a gentle rise, instead of all at once. Holding a direction to scroll quickly skips it.
+- The card you're on lifts a touch, with a deeper soft shadow beneath it.
+- The sidebar highlight glides from item to item as you move, instead of jumping.
+- Gentle dark corners over the pages, like a cinema screen.
+- Numbers keep a fixed width, so clocks, timers and counts no longer shuffle sideways as they change.
+- Performance mode turns off the rise, the lift, the glide and the dark corners.
+
+**Fixed**
+- Skip intro and Skip recap: the ring now counts down the time the button stays, and only playing
+  time counts, so pausing holds the button and its ring instead of the button vanishing early.
+- Up next: the countdown line moves smoothly, holds while you pause, carries on (rather than
+  starting again) if the episode ends part-way through it, and Keep watching always stops it.
+
+**Behind the scenes**
+- Updates build faster: the tests and the app now build side by side, with more memory.
+
 ## 0.99.22
 
 **New**
