@@ -199,6 +199,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         private set
     private var fixturesAt = 0L
 
+    /** Fight sports this profile follows (UFC, boxing), by id. */
+    var followedFights by mutableStateOf<List<String>>(emptyList())
+        private set
+    private var fightEvents by mutableStateOf<List<com.zapp.tv.data.SportEvent>>(emptyList())
+    private var fightsAt = 0L
+
+    /** Every upcoming fight and the latest results for the fight sports you follow. */
+    val fights: List<com.zapp.tv.data.SportEvent>
+        get() {
+            val names = com.zapp.tv.data.Sports.FIGHT_SPORTS.filter { it.id in followedFights }.map { it.name }
+            return fightEvents.filter { it.league in names }
+        }
+
     /** Music searches, newest first (for suggestions before you type). */
     fun musicRecentSearches(): List<String> = settings.musicSearches
 
@@ -234,11 +247,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     fun refreshSports(force: Boolean = false) {
         followedTeams = sports.followed()
         followedLeagues = football.followed()
+        followedFights = sports.followedFights()
         if (followedTeams.isEmpty()) teamFixtures = emptyList()
         if (followedLeagues.isEmpty() || !football.hasKey) leagueFixtures = emptyList()
+        if (followedFights.isEmpty()) fightEvents = emptyList()
         val teamsDue = followedTeams.isNotEmpty() && (force || System.currentTimeMillis() - fixturesAt > 10 * 60_000L || teamFixtures.isEmpty())
         val leaguesDue = followedLeagues.isNotEmpty() && football.hasKey
-        if (!teamsDue && !leaguesDue) return
+        val fightsDue = followedFights.isNotEmpty() && (force || System.currentTimeMillis() - fightsAt > 10 * 60_000L || fightEvents.isEmpty())
+        if (!teamsDue && !leaguesDue && !fightsDue) return
         fixturesLoading = true
         viewModelScope.launch {
             try {
@@ -249,6 +265,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 if (teamsDue) {
                     teamFixtures = sports.fixtures(followedTeams)
                     fixturesAt = System.currentTimeMillis()
+                }
+                if (fightsDue) {
+                    // A failed fetch comes back empty: keep what's shown rather than blanking it.
+                    val got = sports.fights(followedFights)
+                    if (got.isNotEmpty() || force || fightEvents.isEmpty()) fightEvents = got
+                    fightsAt = System.currentTimeMillis()
                 }
                 refreshTables()
                 refreshGoals()
@@ -281,6 +303,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             leagueProblem = football.problem
             refreshGoals()
         }
+    }
+
+    /** While a fight night is on, picks up results every five minutes. */
+    fun refreshLiveFights() {
+        if (followedFights.isEmpty() || System.currentTimeMillis() - fightsAt < 5 * 60_000L) return
+        fightsAt = System.currentTimeMillis()
+        viewModelScope.launch {
+            val got = sports.fights(followedFights)
+            if (got.isNotEmpty()) fightEvents = got
+        }
+    }
+
+    fun followFight(id: String, on: Boolean) {
+        val list = sports.followedFights().filter { it != id } + if (on) listOf(id) else emptyList()
+        sports.setFollowedFights(list)
+        refreshSports(force = true)
     }
 
     fun followLeague(code: String, on: Boolean) {
@@ -320,7 +358,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     suspend fun channelsFor(e: com.zapp.tv.data.SportEvent): List<com.zapp.tv.data.ProgrammeHit> {
         val now = System.currentTimeMillis()
         guideHits[e.id]?.let { (at, hits) -> if (now - at < 10 * 60_000L) return hits }
-        val hits = runCatching { repo.channelsFor(e.home, e.away, e.start) }.getOrDefault(emptyList())
+        val hits = runCatching {
+            if (e.fight) {
+                val pair = if (e.home != null && e.away != null) e.home to e.away else com.zapp.tv.data.Sports.fighters(e.title)
+                val surnames = listOfNotNull(pair?.first, pair?.second).mapNotNull { com.zapp.tv.data.Sports.surname(it) }
+                repo.channelsForFight(surnames, com.zapp.tv.data.Sports.fightEventName(e.title), e.start)
+            } else {
+                repo.channelsFor(e.home, e.away, e.start)
+            }
+        }.getOrDefault(emptyList())
         guideHits[e.id] = now to hits
         return hits
     }

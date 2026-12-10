@@ -591,6 +591,11 @@ class Settings(context: Context) {
         get() = prefs.getString(acct("sportsLeagues"), "") ?: ""
         set(value) { prefs.edit().putString(acct("sportsLeagues"), value).apply(); accountTick.intValue++ }
 
+    /** Fight sports this profile follows (ids from [Sports.FIGHT_SPORTS], comma separated). */
+    var sportsFights: String
+        get() = prefs.getString(acct("sportsFights"), "") ?: ""
+        set(value) { prefs.edit().putString(acct("sportsFights"), value).apply(); accountTick.intValue++ }
+
     var sportsTeamsJson: String
         get() = prefs.getString(acct("sportsTeams"), "") ?: ""
         set(value) { prefs.edit().putString(acct("sportsTeams"), value).apply(); accountTick.intValue++ }

@@ -32,14 +32,25 @@ data class SportEvent(
     val awayScore: String?,
     val status: String?,
     val thumb: String?,
+    /** How a fight ended, in words ("Benavidez stopped Cieślak in the third round"). Fights only. */
+    val result: String? = null,
 ) {
-    val finished: Boolean get() = status == "FINISHED" || status == "AWARDED" ||
+    /** A UFC or boxing event (TheSportsDB files both under Fighting). [home] and [away] are the two fighters. */
+    val fight: Boolean get() = sport == "Fighting"
+
+    val finished: Boolean get() = if (fight) fightOver(System.currentTimeMillis()) else status == "FINISHED" || status == "AWARDED" ||
         (homeScore != null && awayScore != null && status !in INPLAY && System.currentTimeMillis() > start + 2 * 3_600_000L)
 
+    /** A fight night is over once it has a result (or is marked FT), or eight hours after it was due to start. */
+    private fun fightOver(now: Long): Boolean =
+        status.equals("FT", true) || status.equals("FINISHED", true) || !result.isNullOrBlank() || now > start + FIGHT_NIGHT
+
     /** Off: postponed, cancelled or suspended. */
-    val off: Boolean get() = status == "POSTPONED" || status == "CANCELLED" || status == "SUSPENDED"
+    val off: Boolean get() = status?.uppercase().let { it == "POSTPONED" || it == "CANCELLED" || it == "SUSPENDED" }
 
     fun liveAt(now: Long): Boolean {
+        // Fight nights run for hours (prelims, then the main card), so one counts as on until it has a result.
+        if (fight) return !finished && !off && now >= start - 10 * 60_000L && now <= start + FIGHT_NIGHT
         if (status in INPLAY) return true
         if (finished || off) return false
         return now >= start - 10 * 60_000L && now <= start + 2 * 3_600_000L + 30 * 60_000L && !(status?.contains("FT", true) == true || status?.contains("Finished", true) == true)
@@ -47,15 +58,79 @@ data class SportEvent(
 
     private companion object {
         val INPLAY = setOf("IN_PLAY", "PAUSED", "LIVE")
+        /** How long a fight night can run, prelims to main event. */
+        const val FIGHT_NIGHT = 8 * 3_600_000L
     }
 }
+
+/** A fight sport you can follow, and its league on TheSportsDB. */
+data class FightSport(val id: String, val name: String, val leagueId: String)
 
 /**
  * Sports fixtures from TheSportsDB. Works with its free shared key; your own key (Patreon) can be
  * added on the phone page for fuller data. Teams you follow are kept per profile.
  */
 class Sports(private val http: OkHttpClient, private val settings: Settings) {
+    companion object {
+        val FIGHT_SPORTS = listOf(FightSport("ufc", "UFC", "4443"), FightSport("boxing", "Boxing", "4445"))
+
+        private val VERSUS = Regex("\\s+(?:vs\\.?|v\\.?)\\s+", RegexOption.IGNORE_CASE)
+        // "UFC 335 Oliveira", "Zuffa Boxing 7 Billam-Smith", "MVPW 03 Han": the fighter follows the event's number.
+        private val NUMBERED = Regex("^(.*\\b\\d+)\\s+(\\D.*)$")
+        private val PROMOTION = Regex("^(UFC(?:\\s+Fight\\s+Night|\\s+on\\s+\\w+)?|Zuffa\\s+Boxing)\\s+(.+)$", RegexOption.IGNORE_CASE)
+
+        /** The event's own name and the first fighter, from the part of a title before "vs". */
+        private fun splitLeft(left: String): Pair<String?, String> {
+            var t = left.trim()
+            var event: String? = null
+            val colon = t.lastIndexOf(':')
+            if (colon >= 0) {
+                event = t.substring(0, colon).trim().ifBlank { null }
+                t = t.substring(colon + 1).trim()
+            }
+            val m = NUMBERED.find(t) ?: PROMOTION.find(t)
+            if (m != null) {
+                event = listOfNotNull(event, m.groupValues[1].trim()).joinToString(" ")
+                t = m.groupValues[2].trim()
+            }
+            return event to t
+        }
+
+        /**
+         * The two fighters in a fight's title: "UFC 335 Oliveira vs Lopes" is Oliveira and Lopes,
+         * "Keyshawn Davis vs Nahir Albright II" is Keyshawn Davis and Nahir Albright. Null when the
+         * title doesn't name them ("UFC Fight Night 257").
+         */
+        fun fighters(title: String): Pair<String, String>? {
+            val parts = title.split(VERSUS, limit = 2)
+            if (parts.size < 2) return null
+            val left = splitLeft(parts[0]).second
+            val right = parts[1]
+                .replace(Regex("\\s*\\(.*?\\)\\s*$"), "")
+                .replace(Regex("\\s+(?:\\d+|II|III|IV)$"), "")
+                .trim()
+            return if (left.isBlank() || right.isBlank()) null else left to right
+        }
+
+        /** The event's name when the title has one ("UFC 335", "Zuffa Boxing 7"); null for a plain "Smith vs Puello". */
+        fun fightEventName(title: String): String? {
+            val parts = title.split(VERSUS, limit = 2)
+            return if (parts.size < 2) title.trim().ifBlank { null } else splitLeft(parts[0]).first
+        }
+
+        /** The part of a fighter's name a TV guide uses: "Dalton Smith" is Smith, "O'Malley" is Malley, "Mosley Jr." is Mosley. */
+        fun surname(name: String): String? {
+            val words = name.trim().split(Regex("\\s+")).filterNot { it.trimEnd('.').lowercase() in setOf("jr", "sr", "ii", "iii", "iv") }
+            val last = words.lastOrNull() ?: return null
+            val core = last.split('\'', '\u2019').maxByOrNull { it.length }.orEmpty().trim(',', '.')
+            return core.takeIf { it.length >= 3 }
+        }
+    }
+
     private fun key() = settings.secret("sportsDbKey").ifBlank { "123" }
+
+    /** True when your own TheSportsDB key is set. The free key only gives each league's next and last event. */
+    val hasOwnKey: Boolean get() = settings.secret("sportsDbKey").isNotBlank()
 
     private fun get(path: String, params: Map<String, String>): JSONObject? {
         val b = "https://www.thesportsdb.com/api/v1/json/${key()}/$path".toHttpUrl().newBuilder()
@@ -90,6 +165,43 @@ class Sports(private val http: OkHttpClient, private val settings: Settings) {
         val a = JSONArray()
         list.forEach { t -> a.put(JSONObject().put("id", t.id).put("name", t.name).put("sport", t.sport).put("league", t.league).put("badge", t.badge)) }
         settings.sportsTeamsJson = a.toString()
+    }
+
+    // ---- fight sports you follow (this profile)
+    fun followedFights(): List<String> = settings.sportsFights.split(',').map { it.trim() }.filter { id -> FIGHT_SPORTS.any { it.id == id } }
+
+    fun setFollowedFights(ids: List<String>) {
+        settings.sportsFights = FIGHT_SPORTS.map { it.id }.filter { it in ids }.joinToString(",")
+    }
+
+    /** Every upcoming fight (and the latest results) for the fight sports you follow, soonest first. */
+    suspend fun fights(ids: List<String>): List<SportEvent> = withContext(Dispatchers.IO) {
+        coroutineScope {
+            FIGHT_SPORTS.filter { it.id in ids }.map { s ->
+                async {
+                    fun list(path: String) = get(path, mapOf("id" to s.leagueId))?.let { it.optJSONArray("events") ?: it.optJSONArray("results") }.objects()
+                    (list("eventsnextleague.php") + list("eventspastleague.php")).mapNotNull { fight(it, s) }
+                }
+            }.awaitAll().flatten().distinctBy { it.id }.sortedBy { it.start }
+        }
+    }
+
+    private fun fight(o: JSONObject, s: FightSport): SportEvent? {
+        val e = event(o) ?: return null
+        if (e.id.isBlank()) return null
+        val f = fighters(e.title)
+        return e.copy(
+            id = "fight:${e.id}",
+            sport = "Fighting",
+            league = s.name,
+            home = f?.first,
+            away = f?.second,
+            homeBadge = null,
+            awayBadge = null,
+            homeScore = null,
+            awayScore = null,
+            result = o.s("strResult"),
+        )
     }
 
     private fun time(o: JSONObject): Long? {

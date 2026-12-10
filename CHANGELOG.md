@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.99.11
+
+**New**
+- UFC and boxing in Sports. Follow them under Leagues, Fight sports, and Sports gets a Fights
+  section: every upcoming UFC event and boxing fight, by day for the week ahead and then Later,
+  plus the last week's results with how each one ended ("Benavidez stopped Cieślak in the third
+  round").
+- Each fight card shows the two fighters, the start time and, when the fight is in your TV guide,
+  the channel it's on. OK plays that channel (or sets a reminder if it hasn't started). Fights are
+  found in the guide by the fighters' names or the event ("UFC 335"), allowing for main cards that
+  start in the early hours.
+- While a fight night is on one of your channels, it takes the big panel at the top of Sports
+  (unless one of your teams is playing).
+- Every fight needs your own TheSportsDB key (Phone setup, Accounts, TheSportsDB). With the free
+  key, Sports shows the next and last event only, and says so.
+
 ## 0.99.10
 
 **Fixed**

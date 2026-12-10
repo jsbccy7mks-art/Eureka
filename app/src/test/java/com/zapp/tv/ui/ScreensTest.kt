@@ -187,6 +187,68 @@ class ScreensTest {
         save("top10-3-countries")
     }
 
+    private fun fightEvent(id: String, title: String, league: String, start: Long, home: String?, away: String?, status: String? = null, result: String? = null) =
+        com.zapp.tv.data.SportEvent(id, title, "Fighting", league, home, away, null, null, start, null, null, status, null, result)
+
+    private fun fightHit(channel: String, start: Long) =
+        com.zapp.tv.data.ProgrammeHit(1, "Live", start, start + 4 * 3_600_000L, null, 1, channel, null)
+
+    /** Fight cards: one with a channel, one tomorrow not in the guide, one without fighters' names, and a result. */
+    @Test fun fightCards() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        rule.mainClock.autoAdvance = false
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        val tf = java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK)
+        rule.setContent {
+            ZappTheme {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.fillMaxSize().background(ZappColors.Bg).padding(40.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
+                ) {
+                    androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+                        FightCard(fightEvent("fight:1", "UFC 335 Oliveira vs Lopes", "UFC", now + 2 * day, "Oliveira", "Lopes"), now, tf, hit = fightHit("TNT Sports 1", now + 2 * day)) {}
+                        FightCard(fightEvent("fight:2", "Dalton Smith vs Alberto Puello", "Boxing", now + day, "Dalton Smith", "Alberto Puello"), now, tf) {}
+                    }
+                    androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+                        FightCard(fightEvent("fight:3", "UFC Fight Night 257", "UFC", now + 9 * day, null, null), now, tf) {}
+                        FightCard(
+                            fightEvent(
+                                "fight:4", "David Benavidez vs Michał Cieślak", "Boxing", now - 2 * day, "David Benavidez", "Michał Cieślak",
+                                status = "FT", result = "Benavidez stopped Cieślak in the third round to unify the WBA, WBC and WBO cruiserweight titles.",
+                            ),
+                            now, tf,
+                        ) {}
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(1200)
+        save("fight-cards")
+    }
+
+    /** The big panel for a fight night that's on, above a live fight card. */
+    @Test fun fightHero() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        rule.mainClock.autoAdvance = false
+        val now = System.currentTimeMillis()
+        val tf = java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK)
+        val e = fightEvent("fight:5", "UFC 335 Oliveira vs Lopes", "UFC", now - 3_600_000L, "Charles Oliveira", "Diego Lopes")
+        rule.setContent {
+            ZappTheme {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.fillMaxSize().background(ZappColors.Bg).padding(40.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
+                ) {
+                    FightHero(e, now, tf, remember { androidx.compose.ui.focus.FocusRequester() }, fightHit("TNT Sports 1", now - 3_600_000L)) {}
+                    FightCard(e, now, tf, hit = fightHit("TNT Sports 1", now - 3_600_000L)) {}
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(1200)
+        save("fight-hero")
+    }
+
     @Test fun topTenNumbers() {
         assumeTrue(System.getenv("SCREENS") == "1")
         rule.mainClock.autoAdvance = false

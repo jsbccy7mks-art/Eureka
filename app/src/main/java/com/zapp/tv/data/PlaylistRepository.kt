@@ -296,6 +296,26 @@ class PlaylistRepository(
         return (both.ifEmpty { hits }).sortedBy { kotlin.math.abs(it.start - start) }.take(6)
     }
 
+    /**
+     * Channels showing a fight, from the TV guide. A fight night runs for hours (prelims, then the
+     * main card, often in the early hours here), so this looks from two hours before the listed start
+     * to seven after, for programmes that name both fighters, or one of them with UFC, boxing or
+     * fight in the title, or the event itself ("UFC 335"). Closest to the listed start first.
+     */
+    suspend fun channelsForFight(surnames: List<String>, event: String?, start: Long): List<ProgrammeHit> {
+        val from = start - 2 * 3_600_000L
+        val to = start + 7 * 3_600_000L
+        suspend fun search(q: String) = db.programmeDao().search(q, from, 80).filter { it.stop > from && it.start < to }
+        val names = surnames.filter { it.length >= 3 }.distinct()
+        val words = listOf("ufc", "boxing", "fight", "mma")
+        val named = names.flatMap { search(it) }.distinctBy { it.programmeId }
+        val both = if (names.size >= 2) named.filter { h -> names.all { h.title.contains(it, ignoreCase = true) } } else emptyList()
+        val one = named.filter { h -> words.any { h.title.contains(it, ignoreCase = true) } }
+        val byEvent = event?.trim()?.takeIf { it.length >= 4 }?.let { search(it) }.orEmpty()
+        val picked = both.ifEmpty { (one + byEvent).distinctBy { it.programmeId } }
+        return picked.sortedBy { kotlin.math.abs(it.start - start) }.distinctBy { it.channelId }.take(6)
+    }
+
     /** Guide channels: everything in the list, or only channels with a programme on now. */
     fun guideChannels(scope: Scope, liveOnly: Boolean, sort: Int = ChannelSort.NUMBER): Flow<PagingData<ChannelRow>> {
         if (!liveOnly || scope.special) return channels(scope, sort)
