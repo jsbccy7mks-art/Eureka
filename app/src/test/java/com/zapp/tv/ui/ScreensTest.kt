@@ -708,6 +708,54 @@ class ScreensTest {
         }
     }
 
+    @Test fun playerPopups() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            ZappTheme {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            listOf(androidx.compose.ui.graphics.Color(0xFF2C2A4A), androidx.compose.ui.graphics.Color(0xFF6B4F78), androidx.compose.ui.graphics.Color(0xFFB0707A), androidx.compose.ui.graphics.Color(0xFF1A1826)),
+                        ),
+                    ),
+                ) {
+                    val skip = remember { androidx.compose.ui.focus.FocusRequester() }
+                    val play = remember { androidx.compose.ui.focus.FocusRequester() }
+                    // Skip intro at rest (top) and Up next with Play now focused (bottom right).
+                    Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(end = 56.dp, top = 60.dp)) {
+                        SkipPill("Skip intro", remaining = 0.6f, requester = skip) {}
+                    }
+                    UpNextCard(
+                        thumbnail = null,
+                        fallback = "S1 E2",
+                        title = "S1 E2  ·  The Long Way Round",
+                        countdown = 7,
+                        ended = false,
+                        playNow = play,
+                        onPlay = {},
+                        onKeep = {},
+                        modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(end = 56.dp, bottom = 40.dp),
+                    )
+                    androidx.compose.runtime.LaunchedEffect(Unit) { play.requestFocus() }
+                }
+            }
+        }
+        try {
+            settle(1200)
+            save("player-popups")
+            // Up to Skip intro: it fills with the theme's colours; Play now goes back to an outline.
+            key(android.view.KeyEvent.KEYCODE_DPAD_UP)
+            settle(600)
+            save("player-popups-skip")
+            ZappColors.palette = Palettes.Ocean
+            settle(600)
+            save("player-popups-ocean")
+        } finally {
+            ZappColors.palette = Palettes.Aurora
+        }
+    }
+
     private fun settle(ms: Long) {
         var left = ms
         while (left > 0) {

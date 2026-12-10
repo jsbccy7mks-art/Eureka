@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.99.16
+
+**New**
+- Skip intro and the Up next card at the credits match the player: see-through dark with an
+  outline in your theme's colours, and whichever button you're on fills with the theme's colours
+  and glows. The Skip intro ring empties in the theme's colours too.
+- Up next: hold OK on a card for Remove from Up next. The show stays out until you watch another
+  episode of it.
+- Up next only shows episodes that aren't out yet when they're close: Settings, Home, Coming soon
+  in Up next (Next 30 days, Next 6 months or Off; 30 days to start with). Dates further off show
+  the year.
+- Settings, Home, Hidden from Continue watching and Up next: everything taken off either row (by
+  you, or by a Nuvio sync), to bring back.
+
+**Fixed**
+- The picture while you move along a film now floats on top of everything: no longer under the
+  title, story, Skip intro or Up next, and the title and buttons no longer jump up to make room.
+  Paused, the story steps aside while you move along instead of doubling up.
+- A series opened from Continue watching or Up next now opens on that card's episode, and Play
+  resumes or plays it. Opened from anywhere else, it picks the episode you're part-way through,
+  else the one after the furthest you've finished, else Season 1 Episode 1, never the newest
+  release (some add-ons list episodes newest first). The next episode at the credits and Mark as
+  watched follow season order too.
+- Shows no longer vanish from both Continue watching and Up next: a barely started episode (under
+  30 seconds) no longer takes a show off both rows, and with Nuvio as the source for Continue
+  watching, a sync only hides what Nuvio has really removed, not something it can't match, hasn't
+  been sent yet, or that you watched in Axon since the last sync.
+- Up next no longer shows an episode that isn't out yet (or has no date yet) as ready to watch.
+
 ## 0.99.15
 
 **New**

@@ -646,6 +646,15 @@ class Settings(context: Context) {
             prefs.edit().putBoolean("matchResolution", value).apply()
         }
 
+    private val upNextSoonDaysState = mutableIntStateOf(prefs.getInt("upNextSoonDays", 30))
+    /** Up next: how far ahead episodes not out yet are shown (with their date). 0: none. */
+    var upNextSoonDays: Int
+        get() = upNextSoonDaysState.intValue
+        set(value) {
+            upNextSoonDaysState.intValue = value
+            prefs.edit().putInt("upNextSoonDays", value).apply()
+        }
+
     private val trueBlackBarsState = mutableStateOf(prefs.getBoolean("trueBlackBars", true))
     /** Films and episodes: leave the bars around the picture unpainted, so Dolby Vision and HDR keep them truly black. */
     var trueBlackBars: Boolean

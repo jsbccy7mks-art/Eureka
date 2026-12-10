@@ -40,6 +40,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.zIndex
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -630,12 +632,27 @@ internal fun SeekBar(
         if (inline) SeekTime(formatClock(position), Color.White, end = false)
         Column(Modifier.weight(1f)) {
         // While seeking: a picture from that moment, with the time and part, above the playhead.
-        BoxWithConstraints(Modifier.fillMaxWidth().height(if (thumbs != null && seeking) 128.dp else if (seeking) 24.dp else 6.dp)) {
+        // In the film player it floats over the title and everything else, without moving them.
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .height(if (inline) 6.dp else if (thumbs != null && seeking) 128.dp else if (seeking) 24.dp else 6.dp)
+                .zIndex(1f),
+        ) {
             if (seeking) {
                 val boxW = if (picture != null) 176.dp else 70.dp
-                val x = (maxWidth - boxW) * fraction
+                val x = if (inline) {
+                    // Centred on the playhead (the track starts 10dp in), kept on the bar's width.
+                    (10.dp + (maxWidth - 20.dp) * fraction - boxW / 2).coerceIn(0.dp, (maxWidth - boxW).coerceAtLeast(0.dp))
+                } else {
+                    (maxWidth - boxW) * fraction
+                }
                 Column(
-                    Modifier.align(Alignment.BottomStart).offset(x = x).width(boxW),
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .then(if (inline) Modifier.wrapContentHeight(Alignment.Bottom, unbounded = true) else Modifier)
+                        .offset(x = x)
+                        .width(boxW),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (picture != null) {

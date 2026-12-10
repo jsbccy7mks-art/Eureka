@@ -325,6 +325,8 @@ class MediaRepository(private val db: AppDatabase, http: OkHttpClient, private v
 
     suspend fun hideFromContinue(metaId: String) = dao.hideFromContinue(profile, metaId)
 
+    suspend fun unhideFromContinue(metaId: String) = dao.unhideFromContinue(profile, metaId)
+
     val lastWatched: Flow<Map<String, Long>> = perProfile { dao.observeLastWatched(it) }.map { l -> l.associate { it.metaId to it.at } }
 
     suspend fun updateLibraryItem(item: LibraryItem) = dao.addToLibrary(item)

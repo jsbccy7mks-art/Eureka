@@ -639,7 +639,8 @@ fun ZappRoot(vm: AppViewModel) {
                             mvm = mvm,
                             onOpenTitle = { openTitle(it) },
                             onResume = { p ->
-                                detail = DetailRequest(p.type, p.metaId, null)
+                                // Straight to the episode on the card, not whatever the page would guess.
+                                detail = DetailRequest(p.type, p.metaId, null, p.videoId.takeIf { p.type == "series" && it != p.metaId })
                             },
                             onOpenAddons = {
                                 settingsSection = "Addons"

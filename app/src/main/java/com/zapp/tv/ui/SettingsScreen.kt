@@ -1884,6 +1884,26 @@ private fun AppearancePane(vm: AppViewModel) {
     }
 }
 
+/** What's been taken off Continue watching (by you or a Nuvio sync) and Up next, to bring back. */
+@Composable
+private fun HiddenTitlesGroup(mvm: MediaViewModel) {
+    val continueAll by mvm.continueWatching.collectAsState()
+    val hidden by androidx.compose.runtime.produceState(emptyList<MediaViewModel.HiddenTitle>(), mvm.upNextVersion, continueAll) { value = mvm.hiddenTitles() }
+    SettingsGroup(
+        "Hidden from Continue watching and Up next",
+        if (hidden.isEmpty()) "Nothing hidden" else "${hidden.size} hidden",
+        collapsible = true,
+        help = "Titles taken off Continue watching (by you, or by a Nuvio sync) and shows removed from Up next. Choose one to bring it back.",
+    ) {
+        if (hidden.isEmpty()) {
+            Text("Nothing hidden.", color = ZappColors.Dim, fontSize = TextSize.Body, modifier = Modifier.padding(start = 6.dp))
+        }
+        hidden.forEach { t ->
+            SettingRow(title = t.name, body = t.where, value = SettingValue.Choice("Bring back"), onClick = { mvm.restoreHidden(t) })
+        }
+    }
+}
+
 @Composable
 private fun HomeLayoutPane(mvm: MediaViewModel) {
     if (mvm.isKids) {
@@ -1945,6 +1965,19 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
                 onClick = { if (mvm.tmdb.enabled) mvm.settings.libraryCollections = !mvm.settings.libraryCollections },
             )
         }
+        item(key = "upNextSoon") {
+            val s = mvm.settings
+            val labels = listOf("Next 30 days", "Next 6 months", "Off")
+            val days = listOf(30, 180, 0)
+            SettingRow(
+                title = "Coming soon in Up next",
+                body = "Episodes that aren't out yet show in Up next, with their date, once they're this close. Anything further away waits until then.",
+                value = SettingValue.Choice(labels[days.indexOf(s.upNextSoonDays).coerceAtLeast(0)]),
+                options = labels,
+                onSelect = { s.upNextSoonDays = days[it] },
+            )
+        }
+        item(key = "hiddenTitles") { HiddenTitlesGroup(mvm) }
         if (mvm.tmdb.enabled && mvm.settings.libraryCollections) {
             item(key = "colShelves") {
                 val shelves = mvm.collectionShelfLayout()

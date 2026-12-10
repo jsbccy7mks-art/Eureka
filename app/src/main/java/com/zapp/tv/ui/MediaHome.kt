@@ -604,6 +604,8 @@ fun RowOptionsDialog(
     onMarkedWatched: (WatchProgress?) -> Unit = {},
     /** Hold Move up or Move down: straight to the top (true) or the bottom. */
     onMoveEnd: ((Boolean) -> Unit)? = null,
+    /** An Up next card: Remove from Up next. */
+    onRemoveUpNext: (() -> Unit)? = null,
 ) {
     val first = remember { FocusRequester() }
     var rowOpen by remember { mutableStateOf(meta == null) }
@@ -666,6 +668,9 @@ fun RowOptionsDialog(
                 }
                 if (progress != null) {
                     MenuItem("✕", "Remove from Continue watching", firstOnce()) { onRemoveTitle(progress) }
+                }
+                if (onRemoveUpNext != null) {
+                    MenuItem("✕", "Remove from Up next", firstOnce()) { onRemoveUpNext() }
                 }
             }
             if (row != null) {

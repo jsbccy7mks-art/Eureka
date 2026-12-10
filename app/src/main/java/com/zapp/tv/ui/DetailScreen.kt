@@ -67,7 +67,8 @@ import com.zapp.tv.addons.MetaPreview
 import com.zapp.tv.addons.Video
 import com.zapp.tv.data.WatchProgress
 
-data class DetailRequest(val type: String, val id: String, val preview: MetaPreview?)
+/** [episodeId]: opened from a Continue watching or Up next card, the episode on that card. */
+data class DetailRequest(val type: String, val id: String, val preview: MetaPreview?, val episodeId: String? = null)
 
 /** What to play: a film (video == null) or one episode, and where to start. */
 data class PlayRequest(
@@ -212,7 +213,7 @@ fun DetailScreen(
 
     val isSeries = request.type == "series" && !detail?.videos.isNullOrEmpty()
     val videos = detail?.videos.orEmpty()
-    val nextUp = remember(videos, progress) { nextUp(videos, progress) }
+    val nextUp = remember(videos, progress, request.episodeId) { nextUp(videos, progress, request.episodeId) }
     val seasons = remember(videos) { seasonsOf(videos) }
     var season by remember(request.id, nextUp.first?.season) { mutableStateOf(nextUp.first?.season ?: seasons.firstOrNull()) }
     var focusedEpisode by remember(request.id) { mutableStateOf<Video?>(null) }
@@ -627,7 +628,7 @@ fun DetailScreen(
 
                     // ================================================= 2. episodes
                     if (isSeries) {
-                        val episodes = videos.filter { season == null || it.season == season }
+                        val episodes = videos.filter { season == null || it.season == season }.sortedBy { it.episode ?: 0 }
                         // Each episode's rating (TMDB), shown small on its card.
                         val epRatings by produceState(emptyMap<Int, Double>(), request.id, season) {
                             value = season?.takeIf { it > 0 }?.let { mvm.episodeRatings(request.id, it) } ?: emptyMap()
@@ -1544,20 +1545,41 @@ private fun PlayButton(label: String, progress: WatchProgress?, requester: Focus
     }
 }
 
-/** The episode to offer first: the one in progress, else the one after the last watched, else the first. */
-private fun nextUp(videos: List<Video>, progress: List<WatchProgress>): Pair<Video?, Long> {
+/**
+ * The episode to offer first, and where to start it. [wanted]: the episode on the card you came
+ * from (Continue watching or Up next), unless you've finished it since. Otherwise the episode you're
+ * part-way through, else the next one waiting in Up next, else the one after the furthest you've
+ * finished, else Season 1 Episode 1. Episodes are taken in season and episode order whatever order
+ * the add-on lists them in (some list the newest first), so this never jumps to the latest release.
+ */
+internal fun nextUp(videos: List<Video>, progress: List<WatchProgress>, wanted: String? = null): Pair<Video?, Long> {
     if (videos.isEmpty()) return null to 0L
-    val latest = progress.maxByOrNull { it.updatedAt }
-    if (latest != null) {
-        val i = videos.indexOfFirst { it.id == latest.videoId }
-        if (i >= 0) {
-            if (!latest.watched && (latest.position > 30_000 || (latest.percent ?: 0.0) > 1)) return videos[i] to latest.position
-            if (!latest.watched && (latest.percent ?: 0.0) < 0) return videos[i] to 0L // "Up next"
-            videos.getOrNull(i + 1)?.let { return it to 0L }
-        }
+    val eps = inEpisodeOrder(videos)
+    val byId = progress.associateBy { it.videoId }
+    fun finished(w: WatchProgress) = w.watched || (w.duration > 0 && w.position >= w.duration * 0.9) || (w.percent ?: 0.0) >= 90.0
+    fun partway(w: WatchProgress) = !finished(w) && (w.position > 30_000 || (w.percent ?: 0.0) > 1)
+    fun startAt(v: Video) = byId[v.id]?.takeIf { partway(it) }?.position ?: 0L
+    if (wanted != null) {
+        eps.firstOrNull { it.id == wanted }?.let { v -> if (byId[v.id]?.let { finished(it) } != true) return v to startAt(v) }
     }
-    return (videos.firstOrNull { (it.season ?: 0) > 0 } ?: videos.first()) to 0L
+    val lastFinished = progress.filter { finished(it) }.maxOfOrNull { it.updatedAt } ?: 0L
+    // Part-way through one since the last you finished.
+    progress.filter { partway(it) && it.updatedAt >= lastFinished }.sortedByDescending { it.updatedAt }
+        .firstNotNullOfOrNull { w -> eps.firstOrNull { it.id == w.videoId } }?.let { return it to startAt(it) }
+    // The next one, waiting in Up next.
+    progress.filter { !it.watched && (it.percent ?: 0.0) < 0 && it.updatedAt >= lastFinished }.sortedByDescending { it.updatedAt }
+        .firstNotNullOfOrNull { w -> eps.firstOrNull { it.id == w.videoId } }?.let { return it to 0L }
+    // The one after the furthest you've finished.
+    val furthest = eps.indexOfLast { v -> byId[v.id]?.let { finished(it) } == true && (v.season ?: 0) > 0 }
+    if (furthest >= 0) {
+        eps.drop(furthest + 1).firstOrNull { v -> (v.season ?: 0) > 0 && byId[v.id]?.let { finished(it) } != true }?.let { return it to startAt(it) }
+    }
+    return (eps.firstOrNull { (it.season ?: 0) > 0 } ?: eps.first()) to 0L
 }
+
+/** Episodes in season and episode order, specials last (add-ons don't all list them in order). */
+internal fun inEpisodeOrder(videos: List<Video>): List<Video> =
+    videos.sortedWith(compareBy({ (it.season ?: 0) == 0 }, { it.season ?: 0 }, { it.episode ?: 0 }))
 
 private fun seasonsOf(videos: List<Video>): List<Int> =
     videos.mapNotNull { it.season }.distinct().sortedWith(compareBy({ it == 0 }, { it }))

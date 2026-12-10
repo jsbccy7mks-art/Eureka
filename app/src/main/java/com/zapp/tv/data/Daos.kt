@@ -468,6 +468,13 @@ interface MediaDao {
     @Query("UPDATE watch_progress SET hidden = 1 WHERE profileId = :profileId AND metaId = :metaId")
     suspend fun hideFromContinue(profileId: Long, metaId: String)
 
+    @Query("UPDATE watch_progress SET hidden = 0 WHERE profileId = :profileId AND metaId = :metaId")
+    suspend fun unhideFromContinue(profileId: Long, metaId: String)
+
+    /** Unfinished films and episodes hidden from Continue watching, newest first. */
+    @Query("SELECT * FROM watch_progress WHERE profileId = :profileId AND hidden = 1 AND watched = 0 AND (position > 30000 OR percent > 1) ORDER BY updatedAt DESC")
+    suspend fun hiddenProgress(profileId: Long): List<WatchProgress>
+
     // ---- library
     @Query("SELECT * FROM library WHERE profileId = :profileId ORDER BY addedAt DESC")
     fun observeLibrary(profileId: Long): Flow<List<LibraryItem>>

@@ -1060,6 +1060,8 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun markUpNext(info: MediaInfo, next: Video) = viewModelScope.launch {
         if (repo.progress(next.id) != null) return@launch
+        // Not out yet: Up next shows it as coming (with its date) when it's close, not as ready.
+        if ((releasedAt(next.released) ?: 0L) > System.currentTimeMillis()) return@launch
         repo.saveProgress(
             WatchProgress(
                 videoId = next.id,
@@ -1132,7 +1134,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A card in the Up next row: the show, which episode, and its badge ("Up next", "New", "In 5 days"). */
-    data class UpNextItem(val meta: MetaPreview, val episode: String, val badge: String, val upcoming: Boolean, val thumbnail: String? = null) {
+    data class UpNextItem(val meta: MetaPreview, val episode: String, val badge: String, val upcoming: Boolean, val thumbnail: String? = null, val videoId: String? = null) {
         /** As a Continue watching card: the show, the episode and its badge in place of the time left. */
         fun asCard() = WatchProgress(
             videoId = "upnext:${meta.id}", metaId = meta.id, type = "series", name = meta.name,
@@ -1141,31 +1143,120 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    /** Bumped when a show is removed from Up next (or brought back), so the row is worked out again. */
+    var upNextVersion by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    /** Shows removed from Up next: id to (when, name). Each stays out until you watch another episode of it. */
+    private fun upNextRemoved(): Map<String, Pair<Long, String>> {
+        val o = runCatching { org.json.JSONObject(settings.acctStrFor(settings.profileId, "upNextHidden").ifBlank { "{}" }) }.getOrNull() ?: return emptyMap()
+        return o.keys().asSequence().associateWith { k -> o.optJSONObject(k).let { (it?.optLong("t") ?: 0L) to (it?.optString("n").orEmpty()) } }
+    }
+
+    private fun saveUpNextRemoved(map: Map<String, Pair<Long, String>>) {
+        val o = org.json.JSONObject()
+        map.forEach { (k, v) -> o.put(k, org.json.JSONObject().put("t", v.first).put("n", v.second)) }
+        settings.setAcctStrFor(settings.profileId, "upNextHidden", o.toString())
+    }
+
+    /** Hold OK on an Up next card, Remove from Up next: gone until you watch another episode of it. */
+    fun hideFromUpNext(meta: MetaPreview) {
+        saveUpNextRemoved(upNextRemoved() + (meta.id to (System.currentTimeMillis() to meta.name)))
+        upNextVersion++
+    }
+
+    /** A title hidden from Continue watching or Up next, for the list in Settings, Home. */
+    data class HiddenTitle(val metaId: String, val name: String, val where: String, val upNext: Boolean)
+
+    suspend fun hiddenTitles(): List<HiddenTitle> {
+        val pid = settings.profileId
+        val progress = runCatching { zapp.mediaDao.allProgress(pid) }.getOrDefault(emptyList())
+        val lastSeen = progress.groupBy { it.metaId }.mapValues { (_, rows) -> rows.maxOf { it.updatedAt } }
+        fun nameOf(id: String, fallback: String) = showArt[id]?.name?.takeIf { it.isNotBlank() } ?: fallback.takeIf { it.isNotBlank() && !it.startsWith("tt") } ?: runCatching { repo.meta("series", id)?.preview?.name }.getOrNull() ?: fallback
+        val fromContinue = runCatching { zapp.mediaDao.hiddenProgress(pid) }.getOrDefault(emptyList()).distinctBy { it.metaId }.map { w ->
+            HiddenTitle(w.metaId, nameOf(w.metaId, w.name), listOfNotNull("Continue watching", w.episodeLabel?.substringBefore(",")?.takeIf { it.isNotBlank() }).joinToString("  ·  "), false)
+        }
+        val fromUpNext = upNextRemoved().entries.filter { (id, v) -> v.first >= (lastSeen[id] ?: 0L) }.sortedByDescending { it.value.first }.map { (id, v) ->
+            HiddenTitle(id, nameOf(id, v.second), "Up next", true)
+        }
+        return fromContinue + fromUpNext
+    }
+
+    /** Brings a hidden title back to its row. */
+    fun restoreHidden(t: HiddenTitle) = viewModelScope.launch {
+        if (t.upNext) {
+            saveUpNextRemoved(upNextRemoved() - t.metaId)
+            upNextVersion++
+            return@launch
+        }
+        val pid = settings.profileId
+        val rows = runCatching { zapp.mediaDao.progressOfMeta(pid, t.metaId) }.getOrDefault(emptyList())
+        repo.unhideFromContinue(t.metaId)
+        // With Nuvio syncing: send it to Nuvio too, so a sync doesn't hide it again.
+        if (nuvioReady()) {
+            rows.filter { !it.watched && (it.percent ?: 0.0) >= 0 && it.duration > 0 }.maxByOrNull { it.updatedAt }?.let { w ->
+                nuvio.queueProgress(pid, w.metaId, w.type, w.videoId, w.position, w.duration, w.updatedAt)
+                flushNuvio(force = false)
+            }
+        }
+        upNextVersion++
+    }
+
     /**
      * Up next: one card per show. First the next episodes after ones you finished, then episodes
-     * out in the last 10 days that you haven't started, then episodes airing in the next two weeks
-     * (with when). Anything you've started is in Continue watching instead.
+     * out in the last 10 days that you haven't started, then episodes coming in the next 30 days
+     * (or 6 months, or none: Settings, Home), with when. Anything you're part-way through is in
+     * Continue watching instead; shows you removed stay out until you watch another episode.
      */
     suspend fun upNext(library: List<LibraryItem>, queued: List<WatchProgress>): List<UpNextItem> {
         val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        val soonFor = settings.upNextSoonDays * day
         val out = ArrayList<UpNextItem>()
         val shows = HashSet<String>()
-        for (p in queued.filter { (it.percent ?: 0.0) < 0 }) {
-            if (!shows.add(p.metaId)) continue
-            out.add(UpNextItem(p.asPreview(), p.episodeLabel?.substringBefore(",").orEmpty(), "Up next", false))
-        }
         // Series you've watched in the last 14 days (most recent first), and your library's series.
         val progress = runCatching { zapp.mediaDao.allProgress(settings.profileId) }.getOrDefault(emptyList())
         fun finished(w: WatchProgress) = w.watched || (w.duration > 0 && w.position >= w.duration * 0.9) || (w.percent ?: 0.0) >= 90.0
+        // Part-way, as Continue watching counts it (over 30 seconds): a barely started episode
+        // doesn't take the show off both rows.
+        fun partway(w: WatchProgress) = !finished(w) && !w.hidden && (w.position > 30_000 || (w.percent ?: 0.0) > 1)
         val bySeries = progress.filter { it.type == "series" && it.videoId != it.metaId }.groupBy { it.metaId }
         val lastSeen = bySeries.mapValues { (_, rows) -> rows.maxOf { it.updatedAt } }
-        val recent = now - 14 * 86_400_000L
+        // Removed by hand: out until you watch another episode (then the note is dropped).
+        val removedAll = upNextRemoved()
+        val removed = removedAll.filter { (id, v) -> v.first >= (lastSeen[id] ?: 0L) }.keys
+        if (removed.size != removedAll.size) saveUpNextRemoved(removedAll.filterKeys { it in removed })
+        // An episode is out when its date has passed. With no date: out only if the add-on gives no
+        // dates at all; otherwise it isn't announced yet.
+        fun outNow(v: Video?, eps: List<Video>): Boolean? {
+            v ?: return true
+            val at = releasedAt(v.released) ?: return if (eps.none { releasedAt(it.released) != null }) true else null
+            return at <= now
+        }
+        val recent = now - 14 * day
         val inLibrary = library.filter { it.type == "series" }.map { it.metaId }.toSet()
+        val queuedShows = queued.filter { (it.percent ?: 0.0) < 0 }.distinctBy { it.metaId }.filter { it.metaId !in removed }
+        queuedShows.forEach { shows.add(it.metaId) }
         val candidates = (lastSeen.entries.sortedByDescending { it.value }.map { it.key } + inLibrary)
-            .distinct().filter { it !in shows && (it in inLibrary || (lastSeen[it] ?: 0L) >= recent) }.take(40)
+            .distinct().filter { it !in shows && it !in removed && (it in inLibrary || (lastSeen[it] ?: 0L) >= recent) }.take(40)
         val ready = ArrayList<Pair<UpNextItem, Long>>()
         val soon = ArrayList<Pair<UpNextItem, Long>>()
         kotlinx.coroutines.coroutineScope {
+            // Next episodes queued after one you finished: first, unless they aren't out yet.
+            val fromQueue = queuedShows.map { p ->
+                async {
+                    val label = p.episodeLabel?.substringBefore(",").orEmpty()
+                    val d = runCatching { repo.meta("series", p.metaId) }.getOrNull()
+                    val v = d?.videos?.firstOrNull { it.id == p.videoId }
+                    val isOut = if (d == null) true else outNow(v, d.videos)
+                    val at = releasedAt(v?.released)
+                    when {
+                        isOut == true -> UpNextItem(p.asPreview(), label, "Up next", false, videoId = p.videoId) to 0L
+                        at != null && at - now <= soonFor -> UpNextItem(p.asPreview(), label, airsIn(at, now), true, videoId = p.videoId) to at
+                        else -> null
+                    }
+                }
+            }
             candidates.map { id ->
                 async {
                     val rows = bySeries[id].orEmpty()
@@ -1175,9 +1266,9 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                     // Part-way through an episode since the last one you finished: that's in Continue
                     // watching. Once you finish it, the show comes here with the one after.
                     val lastFinished = done.maxOf { it.updatedAt }
-                    if (rows.any { !finished(it) && !it.hidden && it.position > 0 && it.updatedAt > lastFinished }) return@async null
+                    if (rows.any { partway(it) && it.updatedAt > lastFinished }) return@async null
                     val d = runCatching { repo.meta("series", id) }.getOrNull() ?: return@async null
-                    val eps = d.videos.filter { (it.season ?: 0) > 0 }.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
+                    val eps = inEpisodeOrder(d.videos.filter { (it.season ?: 0) > 0 })
                     // The episode after the furthest one you've finished, that you haven't watched.
                     val last = eps.indexOfLast { it.id in watched }
                     if (last < 0) return@async null
@@ -1185,14 +1276,15 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                     val label = "S${next.season} E${next.episode}"
                     val at = releasedAt(next.released)
                     val seen = lastSeen[id] ?: 0L
-                    if (at == null || at <= now) {
+                    val isOut = outNow(next, d.videos)
+                    if (isOut == true) {
                         // Ready to watch: only shows you've watched in the last 14 days.
                         if (seen < recent) return@async null
-                        val badge = if (at != null && now - at <= 10 * 86_400_000L) "New" else "Up next"
-                        Triple(true, UpNextItem(d.preview, label, badge, false, next.thumbnail), seen)
-                    } else if (at - now <= 180 * 86_400_000L) {
-                        // Caught up, and more is coming in the next few months.
-                        Triple(false, UpNextItem(d.preview, label, airsIn(at, now), true, next.thumbnail), at)
+                        val badge = if (at != null && now - at <= 10 * day) "New" else "Up next"
+                        Triple(true, UpNextItem(d.preview, label, badge, false, next.thumbnail, next.id), seen)
+                    } else if (at != null && at - now <= soonFor) {
+                        // Caught up, and more is coming soon.
+                        Triple(false, UpNextItem(d.preview, label, airsIn(at, now), true, next.thumbnail, next.id), at)
                     } else {
                         null
                     }
@@ -1202,6 +1294,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 // The show's logo and artwork for its card, like Continue watching's.
                 if (!showArt.containsKey(item.meta.id)) showArt[item.meta.id] = ShowArt(item.meta.background, item.meta.logo, item.meta.name)
             }
+            fromQueue.awaitAll().filterNotNull().forEach { (item, at) -> if (item.upcoming) soon.add(item to at) else out.add(item) }
         }
         out += ready.sortedByDescending { it.second }.map { it.first }
         out += soon.sortedBy { it.second }.map { it.first }
@@ -1219,7 +1312,14 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             days == 0 -> "Today"
             days == 1 -> "Tomorrow"
             days < 14 -> "In $days days"
-            else -> java.text.SimpleDateFormat("d MMM", java.util.Locale.UK).format(java.util.Date(at))
+            else -> {
+                // The year too when it isn't this year's.
+                cal.timeInMillis = now
+                val year = cal.get(java.util.Calendar.YEAR)
+                cal.timeInMillis = at
+                val pattern = if (cal.get(java.util.Calendar.YEAR) == year) "d MMM" else "d MMM yyyy"
+                java.text.SimpleDateFormat(pattern, java.util.Locale.UK).format(java.util.Date(at))
+            }
         }
     }
 
@@ -2690,8 +2790,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         setEpisodesWatched(d!!.preview, listOf(v), true).join()
-        val i = videos.indexOf(v)
-        videos.drop(i + 1).firstOrNull { (it.season ?: 0) > 0 }?.let { next ->
+        nextEpisode(videos, v.id)?.takeIf { (it.season ?: 0) > 0 }?.let { next ->
             if ((releasedAt(next.released) ?: 0) <= System.currentTimeMillis()) {
                 markUpNext(MediaInfo(p.videoId, p.metaId, p.type, d.preview.name, null, d.preview.poster, d.preview.background, "", emptyMap()), next)
             }
@@ -2876,8 +2975,10 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The episode after [current] in [videos], if any. */
     fun nextEpisode(videos: List<Video>, currentId: String): Video? {
-        val i = videos.indexOfFirst { it.id == currentId }
+        // In season and episode order, whatever order the add-on lists them in.
+        val eps = inEpisodeOrder(videos)
+        val i = eps.indexOfFirst { it.id == currentId }
         if (i < 0) return null
-        return videos.drop(i + 1).firstOrNull { (it.season ?: 1) > 0 }
+        return eps.drop(i + 1).firstOrNull { (it.season ?: 1) > 0 }
     }
 }

@@ -44,6 +44,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.focus.onFocusChanged
@@ -654,10 +657,14 @@ fun VodPlayer(
             }
         }
 
-        // Quick progress strip when seeking with the controls hidden.
+        // The paused view (below) steps aside while you move along, so its title and story never
+        // sit over the seek picture and there's only ever one bar.
+        val pausedView = paused && started && panel == VodPanel.None && !nextCard && !endScreen && !barVisible
+        // Quick progress strip when seeking with the controls hidden. Above everything else in the
+        // player (Skip intro, Up next), so the seek picture is never under anything.
         AnimatedVisibility(
             visible = barVisible && panel == VodPanel.None && !endScreen,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).zIndex(2f),
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
@@ -681,7 +688,7 @@ fun VodPlayer(
 
         AnimatedVisibility(
             visible = panel != VodPanel.None && panel != VodPanel.Scene,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).zIndex(2f),
             enter = fadeIn() + slideInVertically { it / 3 },
             exit = fadeOut(),
         ) {
@@ -745,7 +752,7 @@ fun VodPlayer(
         // Paused for a while with nothing open: the picture dims and the title, its story and
         // what's playing appear above the seek bar. Any button brings the controls back.
         AnimatedVisibility(
-            visible = paused && started && panel == VodPanel.None && !nextCard && !endScreen,
+            visible = pausedView,
             enter = fadeIn(androidx.compose.animation.core.tween(600)),
             exit = fadeOut(androidx.compose.animation.core.tween(250)),
         ) {
@@ -865,7 +872,7 @@ fun VodPlayer(
         val showSkip = skipAsked && !skipTimedOut && panel == VodPanel.None && countdown <= 0 && !endScreen
         AnimatedVisibility(
             visible = showSkip,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 48.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 40.dp),
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut(),
         ) {
@@ -888,58 +895,93 @@ fun VodPlayer(
         }
 
         if ((countdown > 0 || nextCard) && next != null && panel == VodPanel.None) {
-            Row(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(40.dp)
-                    .clip(Shapes.Panel)
-                    .background(ZappColors.Panel.copy(alpha = 0.94f))
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .width(176.dp)
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(ZappColors.Glass),
-                ) {
-                    Artwork(next.thumbnail ?: request.meta.background, shortLabel(next))
-                    if (countdown > 0) {
-                        ProgressLine(
-                            countdown / 10f,
-                            Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth(),
-                            track = Color(0x55FFFFFF),
-                        )
+            val playNow = remember { FocusRequester() }
+            LaunchedEffect(Unit) { playNow.tryRequest() }
+            UpNextCard(
+                thumbnail = next.thumbnail ?: request.meta.background,
+                fallback = shortLabel(next),
+                title = episodeLabel(next),
+                countdown = countdown,
+                ended = ended,
+                playNow = playNow,
+                onPlay = { playNext(next) },
+                onKeep = {
+                    if (ended) {
+                        close()
+                    } else {
+                        creditsDismissed = true
+                        nextCard = false
+                        countdown = -1
+                        focus.tryRequest()
                     }
+                },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 40.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Up next at the credits, in the player's style: see-through dark with a fine outline in the theme's
+ * colours, the episode's picture with the countdown along it, and pill buttons.
+ */
+@Composable
+internal fun UpNextCard(
+    thumbnail: String?,
+    fallback: String,
+    title: String,
+    countdown: Int,
+    ended: Boolean,
+    playNow: FocusRequester,
+    onPlay: () -> Unit,
+    onKeep: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cardShape = lookShape(RoundedCornerShape(18.dp))
+    Row(
+        modifier
+            .clip(cardShape)
+            .background(Color.Black.copy(alpha = 0.68f))
+            .border(1.dp, Brush.horizontalGradient(barColors().map { it.copy(alpha = it.alpha * 0.8f) }), cardShape)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(168.dp)
+                .aspectRatio(16f / 9f)
+                .clip(lookShape(RoundedCornerShape(10.dp)))
+                .background(ZappColors.Glass),
+        ) {
+            Artwork(thumbnail, fallback)
+            if (countdown > 0) {
+                ProgressLine(
+                    countdown / 10f,
+                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth(),
+                    track = Color(0x55FFFFFF),
+                    thickness = 3.dp,
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.width(250.dp)) {
+            Text(
+                if (countdown > 0) "Next episode in $countdown" else "Up next",
+                color = ZappColors.Dim,
+                fontSize = TextSize.Small,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(title, color = Color.White, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PlayerPill(playNow, onPlay, contentPadding = PaddingValues(start = 12.dp, end = 16.dp, top = 7.dp, bottom = 7.dp)) { _, fg ->
+                    PlayerGlyph(PlayerIcon.Play, fg, 11.dp)
+                    Spacer(Modifier.width(7.dp))
+                    Text("Play now", color = fg, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.width(230.dp)) {
-                    Text(
-                        if (countdown > 0) "NEXT EPISODE IN $countdown" else "UP NEXT",
-                        color = ZappColors.Brand2,
-                        fontSize = TextSize.Label,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.8.sp,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(episodeLabel(next), fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(10.dp))
-                    val playNow = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { playNow.tryRequest() }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ZButton("Play now", { playNext(next) }, style = ButtonStyle.Primary, focusRequester = playNow)
-                        if (ended) {
-                            ZButton("Close", { close() })
-                        } else {
-                            ZButton("Keep watching", {
-                                creditsDismissed = true
-                                nextCard = false
-                                countdown = -1
-                                focus.tryRequest()
-                            })
-                        }
-                    }
+                PlayerPill(null, onKeep, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp)) { _, fg ->
+                    Text(if (ended) "Close" else "Keep watching", color = fg, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
         }
@@ -1624,36 +1666,84 @@ private fun ButtonCaption(focused: () -> String?, names: Map<String, Pair<String
 
 /** "Skip intro": a slim pill that slides up, with a ring that empties as the intro runs out. */
 @Composable
-private fun SkipPill(label: String, remaining: Float, requester: FocusRequester, onClick: () -> Unit) {
+internal fun SkipPill(label: String, remaining: Float, requester: FocusRequester, onClick: () -> Unit) {
     val ring by androidx.compose.animation.core.animateFloatAsState(remaining, androidx.compose.animation.core.tween(450), label = "skipRing")
-    FocusSurface(
-        onClick = onClick,
-        focusRequester = requester,
-        shape = RoundedCornerShape(50),
-        focusScale = 1.04f,
-        restColor = Color.Black.copy(alpha = 0.55f),
-        focusColor = Color.White,
-    ) { focused ->
-        Row(Modifier.padding(start = 8.dp, end = 18.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val fg = if (focused) Color.Black else Color.White
-            Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
-                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                    val stroke = 2.5.dp.toPx()
-                    drawCircle(fg.copy(alpha = 0.2f), radius = size.minDimension / 2 - stroke / 2, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
-                    drawArc(
-                        fg,
-                        startAngle = -90f,
-                        sweepAngle = 360f * ring,
-                        useCenter = false,
-                        topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
-                        size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
-                    )
-                }
-                PlayerGlyph(PlayerIcon.Next, fg, 12.dp)
+    val colors = barColors()
+    PlayerPill(requester, onClick, contentPadding = PaddingValues(start = 8.dp, end = 18.dp, top = 7.dp, bottom = 7.dp)) { focused, fg ->
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val stroke = 2.5.dp.toPx()
+                drawCircle(fg.copy(alpha = 0.22f), radius = size.minDimension / 2 - stroke / 2, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                // The ring empties as the intro runs out: in the theme's colours, white on the filled pill.
+                drawArc(
+                    if (focused) androidx.compose.ui.graphics.SolidColor(fg) else Brush.linearGradient(colors, start = Offset.Zero, end = Offset(size.width, size.height)),
+                    startAngle = -90f,
+                    sweepAngle = 360f * ring,
+                    useCenter = false,
+                    topLeft = Offset(stroke / 2, stroke / 2),
+                    size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                )
             }
-            Spacer(Modifier.width(10.dp))
-            Text(label, color = fg, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold)
+            PlayerGlyph(PlayerIcon.Next, fg, 11.dp)
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = fg, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/**
+ * The film player's pill button (Skip intro, Play now, Keep watching): see-through dark with an
+ * outline in the theme's colours at rest; filled with the theme's gradient, a touch bigger and with a
+ * soft glow when it has focus, like the 4K badge and the buttons' rings.
+ */
+@Composable
+internal fun PlayerPill(
+    requester: FocusRequester?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    content: @Composable RowScope.(focused: Boolean, fg: Color) -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val colors = barColors()
+    val mono = ZappColors.palette.id == "mono"
+    val shape = lookShape(RoundedCornerShape(50))
+    Box(
+        modifier.drawBehind {
+            if (!focused) return@drawBehind
+            // A soft glow around the pill, in the theme's colour (two plain layers: cheap during a film).
+            val r = size.height / 2f
+            for ((grow, alpha) in listOf(9.dp.toPx() to 0.12f, 4.5.dp.toPx() to 0.22f)) {
+                drawRoundRect(
+                    colors.last().copy(alpha = alpha),
+                    topLeft = Offset(-grow, -grow),
+                    size = androidx.compose.ui.geometry.Size(size.width + grow * 2, size.height + grow * 2),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(r + grow),
+                )
+            }
+        },
+    ) {
+        FocusSurface(
+            onClick = onClick,
+            focusRequester = requester,
+            onFocusChange = { focused = it },
+            shape = RoundedCornerShape(50),
+            focusScale = 1.05f,
+            scaleMs = 90,
+            restColor = Color.Black.copy(alpha = 0.5f),
+            focusColor = Color.Transparent,
+        ) { f ->
+            val fg = if (f && mono) Color(0xFF101218) else Color.White
+            Row(
+                Modifier
+                    .then(
+                        if (f) Modifier.background(Brush.horizontalGradient(colors))
+                        else Modifier.border(1.5.dp, Brush.horizontalGradient(colors), shape),
+                    )
+                    .padding(contentPadding),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { content(f, fg) }
         }
     }
 }

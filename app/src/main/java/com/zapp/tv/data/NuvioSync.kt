@@ -437,6 +437,8 @@ class NuvioSync(db: AppDatabase, private val http: OkHttpClient, private val set
             val profile = linkedProfile(pid)
             if (profile == 0) throw NuvioException("Choose which Nuvio profile to sync with.")
             val counter = Counter()
+            // When the last sync finished: anything watched in Axon since may not be in Nuvio yet.
+            val lastSync = settings.acctLongFor(pid, "nuvioLastSync")
             val sent = if (settings.acctLongFor(pid, "nuvioSeeded") == 0L) {
                 firstMerge(pid, profile, counter)
             } else {
@@ -444,7 +446,7 @@ class NuvioSync(db: AppDatabase, private val http: OkHttpClient, private val set
                 pullDeltas(pid, profile, counter)
                 s
             }
-            if (mirror(pid)) mirrorContinue(pid, profile, counter)
+            if (mirror(pid)) mirrorContinue(pid, profile, counter, lastSync)
             settings.setAcctLongFor(pid, "nuvioLastSync", System.currentTimeMillis())
             Summary(counter.progress, counter.watched, counter.library, counter.removed, sent)
         }
@@ -537,9 +539,11 @@ class NuvioSync(db: AppDatabase, private val http: OkHttpClient, private val set
     /**
      * Nuvio as the source: everything in Nuvio's progress shows in Continue watching, in Nuvio's
      * order (by when it was last watched); anything else unfinished is hidden from the row.
-     * Up next entries Zapp adds after an episode stay.
+     * Up next entries Zapp adds after an episode stay. Only what Nuvio has really dropped is hidden:
+     * not something Nuvio can't be told about (a title without an IMDb id), not something still
+     * waiting to be sent, and not anything watched in Axon since the last sync.
      */
-    private suspend fun mirrorContinue(pid: Long, profile: Int, c: Counter) {
+    private suspend fun mirrorContinue(pid: Long, profile: Int, c: Counter, lastSync: Long) {
         val remote = rpcArray(pid, "sync_pull_watch_progress", JSONObject().put("p_profile_id", profile))
         val shown = HashMap<String, Long>()
         for (i in 0 until remote.length()) {
@@ -548,10 +552,13 @@ class NuvioSync(db: AppDatabase, private val http: OkHttpClient, private val set
             val ids = idsFrom(o.optString("content_id"), o.optString("content_type"), o.intOrNull("season"), o.intOrNull("episode")) ?: continue
             shown[ids.videoId] = o.optLong("last_watched")
         }
+        val waiting = synchronized(queueLock) { readQueue(pid).keys().asSequence().toSet() }
         for (w in dao.allProgress(pid)) {
             if (w.watched || (w.percent ?: 0.0) < 0) continue
             val inNuvio = w.videoId in shown
-            if (!inNuvio && !w.hidden) {
+            val ids = idsOf(w.metaId, w.type, w.videoId)
+            val unknownToNuvio = ids == null || "p:${ids.progressKey}" in waiting || w.updatedAt > lastSync
+            if (!inNuvio && !w.hidden && !unknownToNuvio) {
                 dao.saveProgress(w.copy(hidden = true))
                 c.removed++
             } else if (inNuvio && w.hidden) {

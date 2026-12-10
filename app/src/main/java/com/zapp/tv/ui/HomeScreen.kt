@@ -174,7 +174,7 @@ fun HomeScreen(
     // No taste yet (nothing rated or watched through): the nudge to rate a few instead.
     val noRatings = hasTaste == false && ratedCount < 5
     val queued = continueAll.filter { (it.percent ?: 0.0) < 0 }
-    val upNext by retrying(emptyList<MediaViewModel.UpNextItem>(), libraryItems.map { it.metaId }, queued.map { it.videoId }, enough = { true }) { mvm.upNext(libraryItems, queued) }
+    val upNext by retrying(emptyList<MediaViewModel.UpNextItem>(), libraryItems.map { it.metaId }, queued.map { it.videoId }, mvm.upNextVersion, mvm.settings.upNextSoonDays, enough = { true }) { mvm.upNext(libraryItems, queued) }
     val libraryPreviews = libraryItems.map { MetaPreview(it.metaId, it.type, it.name, it.poster, "poster", null, null, null, null, null, emptyList()) }
 
     // Your teams: what's on now or in the next 24 hours.
@@ -528,7 +528,13 @@ fun HomeScreen(
                         lastFocus = HomeFocus(row.id, p.videoId)
                         moves++
                     },
-                    onClick = { p -> byCard[p.videoId]?.let { onOpenTitle(it.meta) } },
+                    // Opens the show on the card's episode.
+                    onClick = { p ->
+                        byCard[p.videoId]?.let { u ->
+                            val ep = u.videoId
+                            if (ep != null) onResume(p.copy(videoId = ep)) else onOpenTitle(u.meta)
+                        }
+                    },
                     onLongPress = { p -> byCard[p.videoId]?.let { options = RowOptions(row.id, meta = it.meta) } },
                     notes = byCard.mapValues { it.value.badge },
                 )
@@ -663,6 +669,24 @@ fun HomeScreen(
                     options = null
                 },
                 onMarkedWatched = { p -> if (p != null) focusNeighbourCard(p.videoId) },
+                onRemoveUpNext = o.meta?.takeIf { row.id == NEW_EPISODES_ROW && o.progress == null }?.let { m ->
+                    val remove: () -> Unit = {
+                        // Focus to the card beside it (or the row below), then it goes.
+                        val i = upNext.indexOfFirst { it.meta.id == m.id }
+                        val near = upNext.getOrNull(i + 1) ?: upNext.getOrNull(i - 1)
+                        mvm.hideFromUpNext(m)
+                        vm.showToast("Removed ${m.name} from Up next")
+                        options = null
+                        focusScope.launch {
+                            delay(300)
+                            pending = if (near != null) HomeFocus(NEW_EPISODES_ROW, "upnext:${near.meta.id}") else {
+                                val r = rows.indexOfFirst { it.id == NEW_EPISODES_ROW }
+                                rows.getOrNull(r + 1)?.let { HomeFocus(it.id, "") }
+                            }
+                        }
+                    }
+                    remove
+                },
                 onClose = { options = null },
             )
         }
