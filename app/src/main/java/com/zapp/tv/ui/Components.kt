@@ -309,7 +309,6 @@ fun FocusSurface(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                if (rises) translationY = -4.dp.toPx() * lift
             }
             // Always one focusRequester node (ours if none given): adding or removing it would rebuild
             // the focus node below and drop focus.
@@ -352,6 +351,13 @@ fun FocusSurface(
             }
             .focusable()
             .drawWithContent {
+                // The lift is drawn, not laid out: the card looks raised, but where it is (which the
+                // remote's Up and Down go by) stays put.
+                val raise = if (rises) 4.dp.toPx() * lift else 0f
+                if (raise > 0f) {
+                    drawContext.canvas.save()
+                    drawContext.canvas.translate(0f, -raise)
+                }
                 // The glow sits behind the card; the ring on top of it.
                 if (ring) drawLiftShadow(corner.toPx(), lift)
                 if (ring && ringAlpha > 0.01f) drawFocusGlow(corner.toPx(), pulse.value, ringAlpha)
@@ -365,6 +371,7 @@ fun FocusSurface(
                         style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
                     )
                 }
+                if (raise > 0f) drawContext.canvas.restore()
             }
             .pointerInput(Unit) {
                 detectTapGestures(
