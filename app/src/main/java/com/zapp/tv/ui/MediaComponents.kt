@@ -343,7 +343,9 @@ fun Artwork(url: String?, title: String, contentScale: ContentScale = ContentSca
 @Composable
 fun LoadingShimmer(modifier: Modifier = Modifier) {
     val phase = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    val hidden = LocalOutOfSight.current
+    LaunchedEffect(hidden) {
+        if (hidden) return@LaunchedEffect
         // (Marked as never-ending, so tests and battery savers know to pause it.)
         while (true) androidx.compose.animation.core.withInfiniteAnimationFrameMillis { t -> phase.floatValue = (t % 1700L) / 1700f }
     }

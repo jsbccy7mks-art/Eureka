@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.99.28
+
+**Fixed**
+- The player bar no longer shows over the loading screen. The quick seek strip now comes up for
+  4 seconds once the picture appears, not while the film is still loading.
+- While a film is loading, only Back works (to leave). Other buttons can't open the controls or
+  skip ahead before anything is playing.
+
+**Faster while a film plays**
+- Everything behind the player rests while a film or channel fills the screen:
+  - the slow pan on the artwork, the December snow, the loading shimmer and the live-score dot
+    stop, and pick up again when you come back
+  - the focus glow holds steady instead of pulsing
+- Background jobs wait until the film is over:
+  - the TV guide refresh (the heaviest one)
+  - the Simkl, Stremio and Nuvio syncs
+  - the update check and the "On now" rows
+  Any that came due run shortly after you finish. Simkl is still told when you start, pause and
+  stop, so Nuvio stays in step.
+- The pages behind stay ready, so Back to the details page is still instant.
+
 ## 0.99.27
 
 **New**

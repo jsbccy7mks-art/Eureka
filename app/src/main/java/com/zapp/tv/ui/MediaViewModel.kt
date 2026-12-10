@@ -395,6 +395,8 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             delay(6_000)
             while (true) {
+                // Not during a film (what you're watching is still told to Simkl as it happens).
+                Backstage.awaitNoFilm()
                 if (simkl.client.signedIn) syncSimkl()
                 if (stremio.signedIn) syncStremio(quiet = true)
                 syncNuvio(quiet = true)

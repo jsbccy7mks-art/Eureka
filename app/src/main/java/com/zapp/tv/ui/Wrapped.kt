@@ -387,8 +387,12 @@ private fun LeaveOutDialog(t: WrappedTitle, period: WrappedPeriod, onLeaveOut: (
 /** Slowly moving colour behind the story, shifting a little with each card. */
 @Composable
 private fun WrappedBackdrop(page: Int) {
-    val t = rememberInfiniteTransition(label = "wbg")
-    val drift by t.animateFloat(0f, 1f, infiniteRepeatable(tween(16_000, easing = LinearEasing)), label = "drift")
+    val driftState: androidx.compose.runtime.State<Float> = if (LocalOutOfSight.current) {
+        remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    } else {
+        rememberInfiniteTransition(label = "wbg").animateFloat(0f, 1f, infiniteRepeatable(tween(16_000, easing = LinearEasing)), label = "drift")
+    }
+    val drift by driftState
     val hue = remember { Animatable(0f) }
     LaunchedEffect(page) { hue.animateTo(page.toFloat(), tween(900)) }
     val b1 = ZappColors.Brand1

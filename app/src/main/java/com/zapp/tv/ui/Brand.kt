@@ -249,9 +249,17 @@ private fun Size.middle() = Offset(width / 2f, height / 2f)
 fun ZappMarkAnimated(size: Dp, modifier: Modifier = Modifier, glow: Color? = null) {
     val pop = remember { Animatable(0f) }
     LaunchedEffect(Unit) { pop.animateTo(1f, tween(700, easing = SettleOut)) }
-    val t = rememberInfiniteTransition(label = "mark")
-    val sweep = t.animateFloat(-0.7f, 1.7f, infiniteRepeatable(tween(2800, delayMillis = 900, easing = LinearEasing)), label = "sweep")
-    val breathe = t.animateFloat(0.35f, 0.7f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe")
+    // (Still under a film or channel: it isn't seen there.)
+    val sweep: androidx.compose.runtime.State<Float>
+    val breathe: androidx.compose.runtime.State<Float>
+    if (LocalOutOfSight.current) {
+        sweep = remember { androidx.compose.runtime.mutableFloatStateOf(-0.7f) }
+        breathe = remember { androidx.compose.runtime.mutableFloatStateOf(0.5f) }
+    } else {
+        val t = rememberInfiniteTransition(label = "mark")
+        sweep = t.animateFloat(-0.7f, 1.7f, infiniteRepeatable(tween(2800, delayMillis = 900, easing = LinearEasing)), label = "sweep")
+        breathe = t.animateFloat(0.35f, 0.7f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe")
+    }
     val glowColor = glow ?: ZappColors.Brand1
     val b1 = ZappColors.Brand1
     val b2 = ZappColors.Brand2

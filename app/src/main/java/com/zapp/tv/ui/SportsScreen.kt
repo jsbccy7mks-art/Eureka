@@ -79,10 +79,13 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
     var leagues by remember { mutableStateOf(false) }
     var fullTable by remember { mutableStateOf<com.zapp.tv.data.LeagueTable?>(null) }
 
-    // Live scores: while this page is open and something is on, refresh once a minute.
+    // Live scores: while this page is open and something is on, refresh once a minute (not while
+    // a channel or film covers it).
+    val hiddenNow by androidx.compose.runtime.rememberUpdatedState(LocalOutOfSight.current)
     LaunchedEffect(Unit) {
         while (true) {
             kotlinx.coroutines.delay(60_000)
+            if (hiddenNow) continue
             val n = System.currentTimeMillis()
             if (vm.fixtures.any { it.liveAt(n) || (it.start in n..(n + 5 * 60_000L)) }) vm.refreshLiveScores()
             if (vm.fights.any { it.liveAt(n) }) vm.refreshLiveFights()
@@ -435,12 +438,17 @@ fun rememberGuideHit(vm: AppViewModel, e: SportEvent): ProgrammeHit? {
 /** A softly pulsing red dot for matches in play. */
 @Composable
 private fun PulseDot(size: androidx.compose.ui.unit.Dp = 8.dp) {
-    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "live")
-    val a by t.animateFloat(
-        1f, 0.25f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
-        label = "a",
-    )
+    // (Read only when drawing, so nothing is rebuilt as it pulses; still under a film or channel.)
+    val alphaState: androidx.compose.runtime.State<Float> = if (LocalOutOfSight.current) {
+        remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    } else {
+        androidx.compose.animation.core.rememberInfiniteTransition(label = "live").animateFloat(
+            1f, 0.25f,
+            androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "a",
+        )
+    }
+    val a by alphaState
     Box(Modifier.size(size).graphicsLayer { alpha = a }.clip(CircleShape).background(ZappColors.Live))
 }
 

@@ -426,6 +426,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     /** Ticks once a minute so "on now" rows move on. */
     private val minute = kotlinx.coroutines.flow.flow {
         while (true) {
+            // (Not while a film plays: the rows are out of sight, so they catch up after.)
+            Backstage.awaitNoFilm(settleMs = 0)
             emit(System.currentTimeMillis())
             delay(60_000)
         }
@@ -458,6 +460,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         viewModelScope.launch {
             delay(20_000)
             while (true) {
+                // Never in the middle of a film: it waits till that's over.
+                Backstage.awaitNoFilm()
                 checkForUpdates(manual = false)
                 delay(4 * 3_600_000L)
             }
@@ -479,6 +483,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         viewModelScope.launch {
             delay(5_000)
             while (true) {
+                // The heaviest job (downloading and reading guide files): never during a film.
+                Backstage.awaitNoFilm()
                 val hours = settings.guideHours
                 if (hours > 0) {
                     val stale = repo.playlistsOnce().filter { System.currentTimeMillis() - it.epgUpdated > hours * 3_600_000L }
@@ -491,6 +497,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         viewModelScope.launch {
             while (true) {
                 delay(60_000)
+                Backstage.awaitNoFilm(settleMs = 0)
                 repo.refreshNowPlaying()
             }
         }

@@ -117,7 +117,7 @@ fun VodPlayer(
     val focus = remember { FocusRequester() }
     var panel by remember { mutableStateOf(VodPanel.None) }
     var barTick by remember { mutableIntStateOf(0) }
-    var barVisible by remember { mutableStateOf(true) }
+    var barVisible by remember { mutableStateOf(false) }
     // When a key was last pressed (not state: a press shouldn't rebuild the whole player).
     val lastKey = remember { longArrayOf(System.currentTimeMillis()) }
     // The controls' first button, and whether the player itself (not a control) holds focus.
@@ -281,7 +281,10 @@ fun VodPlayer(
             panel = VodPanel.Controls
         }
     }
-    LaunchedEffect(barTick) {
+    // The quick strip: for 4 seconds once the picture appears (where you are), then after each skip
+    // or pause. Never while it's loading.
+    LaunchedEffect(barTick, started) {
+        if (!started) return@LaunchedEffect
         barVisible = true
         delay(4_000)
         barVisible = false
@@ -520,6 +523,8 @@ fun VodPlayer(
             .onFocusChanged { holdsFocus = it.hasFocus }
             .onPreviewKeyEvent {
                 if (it.type == KeyEventType.KeyDown) lastKey[0] = System.currentTimeMillis()
+                // Still loading: only Back (to leave). Nothing to pause, skip or open controls on yet.
+                if (!started && playback.error == null && it.key != Key.Back && it.key != Key.Escape) return@onPreviewKeyEvent true
                 // Back with the end-of-season card up: just the card goes.
                 if (it.key == Key.Back && seasonCardOn && panel == VodPanel.None && !endScreen) {
                     if (it.type == KeyEventType.KeyUp) seasonCardDone()
@@ -905,8 +910,11 @@ fun VodPlayer(
             }
         }
 
+        // Over everything in the player until the first picture (the controls and seek strip sit above
+        // the rest, so this has to sit above them).
         AnimatedVisibility(
             visible = !started && playback.error == null,
+            modifier = Modifier.zIndex(3f),
             enter = fadeIn(),
             exit = fadeOut(androidx.compose.animation.core.tween(450)),
         ) {

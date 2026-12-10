@@ -117,18 +117,21 @@ fun rememberArtColor(url: String?): Color? {
 /** A slow, gentle zoom and pan, so still artwork feels alive (off with "Moving artwork"). */
 fun Modifier.drift(): Modifier = composed {
     if (!FocusStyle.drift || FocusStyle.lite) return@composed this
-    // Back and forth over 26 s; it holds still while you're moving around (smoother scrolling).
+    // Back and forth over 26 s; it holds still while you're moving around (smoother scrolling), and
+    // stops altogether under a film or channel.
+    val hidden = LocalOutOfSight.current
     var p by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        var dir = 1f
+    val dir = remember { floatArrayOf(1f) }
+    LaunchedEffect(hidden) {
+        if (hidden) return@LaunchedEffect
         var last = 0L
         while (true) {
             androidx.compose.runtime.withFrameNanos { t ->
                 if (last != 0L && !Motion.moving) {
                     val step = (t - last) / 26_000_000_000f
-                    var next = p + dir * step
-                    if (next >= 1f) { next = 1f; dir = -1f }
-                    if (next <= 0f) { next = 0f; dir = 1f }
+                    var next = p + dir[0] * step
+                    if (next >= 1f) { next = 1f; dir[0] = -1f }
+                    if (next <= 0f) { next = 0f; dir[0] = 1f }
                     p = next
                 }
                 last = t
@@ -149,8 +152,13 @@ fun Modifier.drift(): Modifier = composed {
 /** Soft moving highlight for things that are still loading. */
 @Composable
 fun shimmerBrush(): Brush {
-    val t = rememberInfiniteTransition(label = "shimmer")
-    val x by t.animateFloat(-1f, 2f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "x")
+    val x = if (LocalOutOfSight.current) {
+        -1f
+    } else {
+        val t = rememberInfiniteTransition(label = "shimmer")
+        val v by t.animateFloat(-1f, 2f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "x")
+        v
+    }
     val base = ZappColors.Glass
     return Brush.linearGradient(
         listOf(base, Color(0x26FFFFFF), base),

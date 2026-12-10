@@ -164,8 +164,12 @@ fun SearchScreen(
             Text("Search", color = ZappColors.Faint, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
             Spacer(Modifier.height(6.dp))
             // What you've typed, with a blinking caret.
-            val blink = androidx.compose.animation.core.rememberInfiniteTransition(label = "caret")
-                .animateFloat(1f, 0f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(600), androidx.compose.animation.core.RepeatMode.Reverse), label = "a")
+            val blink: androidx.compose.runtime.State<Float> = if (LocalOutOfSight.current) {
+                remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+            } else {
+                androidx.compose.animation.core.rememberInfiniteTransition(label = "caret")
+                    .animateFloat(1f, 0f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(600), androidx.compose.animation.core.RepeatMode.Reverse), label = "a")
+            }
             Row(
                 Modifier
                     .fillMaxWidth()

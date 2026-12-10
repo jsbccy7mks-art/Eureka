@@ -179,6 +179,9 @@ fun ZappRoot(vm: AppViewModel) {
     // Trailers stop whenever something covers them.
     TrailerGate.playing = playRequest != null || vodOpen || playerOpen || music.playing || music.preparing != null
     TrailerGate.filmOpen = playRequest != null || vodOpen || playerOpen
+    // A film or episode starting or on: the background jobs wait till it's over (Backstage).
+    val filmOn = playRequest != null || vodOpen
+    androidx.compose.runtime.SideEffect { Backstage.film = filmOn }
     // Belt and braces: the moment a film or channel opens, every trailer and tune behind it is silenced.
     LaunchedEffect(TrailerGate.filmOpen) { if (TrailerGate.filmOpen) TrailerPlayers.hush() }
     LaunchedEffect(vodOpen, playerOpen, playback.channel) { if (vodOpen || playerOpen || playback.channel != null) music.pause() }
@@ -630,7 +633,12 @@ fun ZappRoot(vm: AppViewModel) {
         // what made the player's buttons slow on a busy box).
         val covered = (vodOpen && playRequest != null && playback.media != null) || (playerOpen && playback.channel != null) ||
             (playRequest != null && !vodOpen) || saverCover
+        // (The sources screen covers the pages too, but its buttons keep their glow.)
+        val pictureUp = covered && !(playRequest != null && !vodOpen)
+        androidx.compose.runtime.SideEffect { Backstage.covered = pictureUp }
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (covered) 0f else 1f }) {
+        // Covered, the pages' moving effects rest too (not drawn, but they'd still be worked out every frame).
+        androidx.compose.runtime.CompositionLocalProvider(LocalOutOfSight provides covered) {
         AmbientBackground()
 
         when {
@@ -994,6 +1002,7 @@ fun ZappRoot(vm: AppViewModel) {
 
         // Gentle dark corners over the pages (not over a film).
         if (!FocusStyle.lite) Vignette()
+        }
         }
 
         val pr = playRequest
