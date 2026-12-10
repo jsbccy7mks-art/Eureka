@@ -338,6 +338,7 @@ fun HomeScreen(
                     val now = System.currentTimeMillis()
                     val tf = rememberTimeFormat()
                     androidx.compose.foundation.lazy.LazyRow(
+                        modifier = Modifier.fillMaxWidth().softRightEdge(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(start = RowInset, end = RowInset),
                     ) {
@@ -364,6 +365,7 @@ fun HomeScreen(
                     val now = System.currentTimeMillis()
                     val tf = rememberTimeFormat()
                     androidx.compose.foundation.lazy.LazyRow(
+                        modifier = Modifier.fillMaxWidth().softRightEdge(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(start = RowInset, end = RowInset),
                     ) {

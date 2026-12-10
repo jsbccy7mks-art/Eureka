@@ -123,13 +123,49 @@ fun Modifier.fadeAbove(line: Dp): Modifier = drawWithContent {
     clipRect(left = -big, top = line.toPx(), right = size.width + big, bottom = size.height + big) { this@drawWithContent.drawContent() }
 }
 
-/** Hide everything left of [line]. */
-fun Modifier.fadeLeftOf(line: Dp): Modifier = drawWithContent {
+/** Hide everything left of [line]; the right edge fades softly (see [softRightEdge]). */
+fun Modifier.fadeLeftOf(line: Dp): Modifier = this.softRightEdge().drawWithContent {
     // Only the left edge is cut; above and below stay open so a focused card's glow isn't sliced off.
     val big = 200.dp.toPx()
     // A little room left of the line so the first card's focus glow isn't cut off (less than the gap
     // between cards, so the card before it stays hidden).
     clipRect(left = line.toPx() - 9.dp.toPx(), top = -big, right = size.width + big, bottom = size.height + big) { this@drawWithContent.drawContent() }
+}
+
+/**
+ * Cards running off the right of the screen fade out over the last [width] instead of being cut
+ * off. Only that strip is blended (a small layer, not the whole row); above and below stay open so
+ * focus glows aren't clipped. Off in Performance mode.
+ */
+fun Modifier.softRightEdge(width: Dp = 110.dp): Modifier = drawWithContent {
+    if (FocusStyle.lite) {
+        drawContent()
+        return@drawWithContent
+    }
+    val big = 200.dp.toPx()
+    val w = width.toPx().coerceAtMost(size.width)
+    val start = size.width - w
+    // Everything left of the strip as normal.
+    clipRect(left = -big, top = -big, right = start, bottom = size.height + big) { this@drawWithContent.drawContent() }
+    // The strip on its own layer, faded towards the edge on a smooth curve.
+    val bounds = androidx.compose.ui.geometry.Rect(start, -big, size.width + big, size.height + big)
+    val canvas = drawContext.canvas
+    canvas.saveLayer(bounds, androidx.compose.ui.graphics.Paint())
+    clipRect(left = start, top = -big, right = size.width + big, bottom = size.height + big) { this@drawWithContent.drawContent() }
+    drawRect(
+        Brush.horizontalGradient(
+            *Array(9) { i ->
+                val t = i / 8f
+                t to Color.Black.copy(alpha = 1f - t * t * (3f - 2f * t))
+            },
+            startX = start,
+            endX = size.width,
+        ),
+        topLeft = androidx.compose.ui.geometry.Offset(start, -big),
+        size = androidx.compose.ui.geometry.Size(size.width + big - start, size.height + 2 * big),
+        blendMode = BlendMode.DstIn,
+    )
+    canvas.restore()
 }
 
 /**

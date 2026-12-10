@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.99.22
+
+**New**
+- Screensaver: after 5 minutes with nothing pressed, the artwork from your library and Continue
+  watching shows full screen, one picture after another with a slow crossfade (no zooming), with
+  the title's logo and the time. Any button closes it, and that press doesn't do anything on the
+  page underneath. It never comes on over a film, a channel, Now Playing or a menu. Change the wait
+  (or turn it off) in Settings, Motion and sound, Screensaver.
+- Opening a title from a card: the card's picture grows to fill the screen, its corners
+  straightening and the wide artwork fading in, then the details page appears.
+
+**Changed**
+- Pictures fade in softly instead of popping in, and while they load a faint light sweeps across
+  the card (all the cards in a row in step) instead of showing the title. The details page's
+  "Loading details…" is a faint sweep too.
+- Rows fade out gently at the right edge of the screen instead of being cut off.
+- A very fine, still grain over the pages smooths out the visible steps TVs show in dark fades.
+- Performance mode turns off the fades, the sweep, the soft edges, the grain and the growing card.
+
 ## 0.99.21
 
 **Changed**

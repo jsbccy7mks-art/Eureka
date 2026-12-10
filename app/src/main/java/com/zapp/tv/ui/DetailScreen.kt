@@ -752,8 +752,15 @@ fun DetailScreen(
                                 }
                             }
                             if (!done) {
-                                Spacer(Modifier.height(8.dp))
-                                Text("Loading details…", color = ZappColors.Faint, fontSize = TextSize.Small)
+                                // Still loading: a faint sweep of light where the details will go.
+                                Spacer(Modifier.height(10.dp))
+                                if (FocusStyle.lite) {
+                                    Text("Loading details…", color = ZappColors.Faint, fontSize = TextSize.Small)
+                                } else {
+                                    Box(Modifier.width(220.dp).height(8.dp).clip(RoundedCornerShape(4.dp)).background(ZappColors.Glass)) {
+                                        LoadingShimmer(Modifier.fillMaxSize())
+                                    }
+                                }
                             }
                         }
                     }
@@ -1473,7 +1480,7 @@ internal fun CastSection(
             val memory = rememberFocusMemory(startAtFirst = true)
             PivotScrolling(56.dp) {
                 LazyRow(
-                    modifier = Modifier.restoreFocus(memory),
+                    modifier = Modifier.fillMaxWidth().softRightEdge().restoreFocus(memory),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(horizontal = 56.dp),
                 ) {
@@ -1521,7 +1528,7 @@ private fun PeopleRow(
     RowScrolling(56.dp) {
         LazyRow(
             state = state,
-            modifier = Modifier.fillMaxWidth().restoreFocus(memory),
+            modifier = Modifier.fillMaxWidth().softRightEdge().restoreFocus(memory),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 56.dp),
         ) {
@@ -1740,7 +1747,7 @@ private fun TmdbRow(title: String, items: List<com.zapp.tv.data.TmdbItem>, onOpe
         val memory = rememberFocusMemory(startAtFirst = true)
         PivotScrolling(56.dp) {
             LazyRow(
-                modifier = Modifier.restoreFocus(memory),
+                modifier = Modifier.fillMaxWidth().softRightEdge().restoreFocus(memory),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(horizontal = 56.dp),
                 verticalAlignment = Alignment.Bottom,
@@ -1749,13 +1756,19 @@ private fun TmdbRow(title: String, items: List<com.zapp.tv.data.TmdbItem>, onOpe
                     var focused by remember { mutableStateOf(false) }
                     val wide = focused && item.backdrop != null
                     val w by androidx.compose.animation.core.animateDpAsState(if (wide) 300.dp else 114.dp, androidx.compose.animation.core.tween(220), label = "tw")
+                    val place = remember { CardPlace() }
                     FocusSurface(
-                        onClick = { onOpen(item) },
+                        onClick = {
+                            // The next details page grows out of this card (its id is worked out after the press).
+                            CardLaunch.record(null, place, if (wide) item.backdrop else item.poster ?: item.backdrop, item.backdrop)
+                            onOpen(item)
+                        },
                         onFocusChange = { focused = it },
                         modifier = Modifier
                             .rememberFocus(memory, item.type + item.id)
                             .width(w)
-                            .height(171.dp),
+                            .height(171.dp)
+                            .cardPlace(place),
                         shape = RoundedCornerShape(10.dp),
                         focusScale = 1f,
                         restColor = ZappColors.Glass,

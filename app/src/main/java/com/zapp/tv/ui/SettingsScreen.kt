@@ -1797,7 +1797,7 @@ private fun AppearancePane(vm: AppViewModel) {
             onClick = { s.focusGlow = !s.focusGlow },
         )
         }
-        SettingsGroup("Motion and sound", listOfNotNull(if (s.performanceMode) "Performance mode" else null, if (s.trailers) "trailers on" else "trailers off", if (s.drift) "moving artwork" else null).joinToString(", ").replaceFirstChar { it.uppercase() }) {
+        SettingsGroup("Motion and sound", listOfNotNull(if (s.performanceMode) "Performance mode" else null, if (s.trailers) "trailers on" else "trailers off", if (s.drift) "moving artwork" else null, if (s.screensaverMinutes > 0) "screensaver" else null).joinToString(", ").replaceFirstChar { it.uppercase() }) {
         SettingRow(
             title = "Performance mode",
             body = "For slower TV boxes: turns off everything that keeps moving or glowing (glows, blurs, moving artwork, snow, colour washes and picture fades), so scrolling stays smooth.",
@@ -1815,6 +1815,13 @@ private fun AppearancePane(vm: AppViewModel) {
             body = "A slow zoom and pan on the pictures behind Home and details. Turn off if your TV feels slow.",
             value = SettingValue.Toggle(s.drift),
             onClick = { s.drift = !s.drift },
+        )
+        SettingRow(
+            title = "Screensaver",
+            body = "After a while with nothing pressed, the artwork from your library and Continue watching, one after another, with the time. Any button closes it.",
+            value = SettingValue.Choice(if (s.screensaverMinutes == 0) "Off" else "After ${s.screensaverMinutes} minutes"),
+            options = listOf(0, 2, 5, 10, 15, 30).map { if (it == 0) "Off" else "After $it minutes" },
+            onSelect = { s.screensaverMinutes = listOf(0, 2, 5, 10, 15, 30)[it] },
         )
         SettingRow(
             title = "Colour from artwork",

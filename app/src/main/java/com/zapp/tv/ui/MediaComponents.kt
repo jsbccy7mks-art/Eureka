@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -221,13 +222,20 @@ fun PosterCard(
 ) {
     val wide = landscape || meta.posterShape == "landscape"
     val w = width ?: if (wide) 208.dp else PosterWidth
+    // Where it is, so the details page can grow out of it when pressed.
+    val place = remember { CardPlace() }
     Column(Modifier.width(w)) {
         FocusSurface(
-            onClick = onClick,
+            onClick = {
+                val shown = if (landscape && meta.posterShape != "landscape") meta.background ?: meta.poster else meta.poster ?: fallbackPoster(meta.id)
+                CardLaunch.record(meta.id, place, shown, meta.background)
+                onClick()
+            },
             onLongClick = onLongClick,
             modifier = modifier
                 .fillMaxWidth()
-                .aspectRatio(if (wide) WideAspect else 2f / 3f),
+                .aspectRatio(if (wide) WideAspect else 2f / 3f)
+                .cardPlace(place),
             onFocusChange = { if (it) onFocus() },
             shape = RoundedCornerShape(10.dp),
             focusScale = 1f,
@@ -290,35 +298,79 @@ fun PosterCard(
 /** A poster that always exists for IMDb titles (Cinemeta's image server), used when one is missing or broken. */
 fun fallbackPoster(id: String): String? = id.substringBefore(':').takeIf { it.startsWith("tt") }?.let { "https://images.metahub.space/poster/medium/$it/img" }
 
-/** Image that fills its box, with the title as a fallback while it loads (or if there is none). */
+/**
+ * Image that fills its box. While it loads, a faint light sweeps across the space (all cards in
+ * step); then it fades in. The title shows if there's no picture (or it won't load).
+ * Performance mode: no sweep and no fade, just the title until the picture arrives.
+ */
 @Composable
 fun Artwork(url: String?, title: String, contentScale: ContentScale = ContentScale.Crop, fallback: String? = null) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(
-            title,
-            color = ZappColors.Faint,
-            fontSize = TextSize.Small,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(10.dp),
-        )
         val src = url?.takeIf { it.isNotBlank() } ?: fallback
+        // 0 loading, 1 showing, 2 no picture.
+        var state by remember(src) { mutableStateOf(if (src.isNullOrBlank()) 2 else 0) }
+        val lite = FocusStyle.lite
+        if (state == 2 || (state == 0 && lite)) {
+            Text(
+                title,
+                color = ZappColors.Faint,
+                fontSize = TextSize.Small,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(10.dp),
+            )
+        }
+        if (state == 0 && !lite) LoadingShimmer(Modifier.fillMaxSize())
         if (!src.isNullOrBlank()) {
             // If the picture won't load, try the fallback (a poster that always exists for IMDb titles).
             var failed by remember(src) { mutableStateOf(false) }
-            // No fade-in on cards (they appear as you scroll; a fade on each costs frames).
             val ctx = androidx.compose.ui.platform.LocalContext.current
             val pic = if (failed && fallback != null && fallback != src) fallback else src
             AsyncImage(
-                model = remember(pic) { coil3.request.ImageRequest.Builder(ctx).data(pic).crossfade(false).build() },
+                // A short fade in (pictures already in memory just appear, so scrolling back is instant).
+                model = remember(pic, lite) { coil3.request.ImageRequest.Builder(ctx).data(pic).crossfade(if (lite) 0 else 220).build() },
                 contentDescription = null,
                 contentScale = contentScale,
-                onError = { failed = true },
+                onSuccess = { state = 1 },
+                onError = {
+                    if (!failed && fallback != null && fallback != src) failed = true else state = 2
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         }
     }
+}
+
+/**
+ * A faint band of light sweeping across a picture's space while it loads. Every card's sweep runs
+ * on the same clock, so a row of them moves together; only the drawing updates (nothing is rebuilt),
+ * and it stops as soon as the picture arrives.
+ */
+@Composable
+fun LoadingShimmer(modifier: Modifier = Modifier) {
+    val phase = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        // (Marked as never-ending, so tests and battery savers know to pause it.)
+        while (true) androidx.compose.animation.core.withInfiniteAnimationFrameMillis { t -> phase.floatValue = (t % 1700L) / 1700f }
+    }
+    Box(
+        modifier.drawBehind {
+            // Sweep for the first 75% of each cycle, then a short rest.
+            val p = phase.floatValue / 0.75f
+            if (p > 1f) return@drawBehind
+            val w = size.width
+            val band = w * 0.9f
+            val x = -band + (w + band) * p
+            drawRect(
+                Brush.linearGradient(
+                    listOf(Color.Transparent, Color.White.copy(alpha = 0.07f), Color.Transparent),
+                    start = androidx.compose.ui.geometry.Offset(x, 0f),
+                    end = androidx.compose.ui.geometry.Offset(x + band, size.height * 0.35f),
+                ),
+            )
+        },
+    )
 }
 
 /**

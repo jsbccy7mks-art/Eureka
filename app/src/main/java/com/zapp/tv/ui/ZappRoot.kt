@@ -543,11 +543,64 @@ fun ZappRoot(vm: AppViewModel) {
         }
     }
 
+    // The screensaver: after a while with nothing pressed, over the pages (never over a film, a
+    // channel, Now Playing, a question on screen, or a menu that has the remote).
+    var saverOn by remember { mutableStateOf(false) }
+    // Once it has faded in, the pages underneath stop being drawn.
+    var saverCover by remember { mutableStateOf(false) }
+    val saverSwallow = remember { booleanArrayOf(false) }
+    val appStart = remember { System.currentTimeMillis() }
+    val saverMinutes = mvm.settings.screensaverMinutes
+    val canSave = saverMinutes > 0 && quiet && vm.loaded && playRequest == null && playback.channel == null &&
+        !(music.fullScreen && music.current != null) && !OverlayFocus.open && form == null
+    LaunchedEffect(canSave) { if (!canSave) saverOn = false }
+    LaunchedEffect(saverOn) {
+        if (saverOn) {
+            delay(1_400)
+            saverCover = true
+        } else {
+            saverCover = false
+        }
+    }
+    LaunchedEffect(canSave, saverMinutes, saverOn) {
+        if (!canSave || saverOn) return@LaunchedEffect
+        var from = appStart
+        while (true) {
+            val now = System.currentTimeMillis()
+            // A menu or dialog has the remote: the wait starts again once it's gone.
+            if ((context as? Activity)?.hasWindowFocus() == false) {
+                from = now
+                delay(5_000)
+                continue
+            }
+            val left = saverMinutes * 60_000L - (now - maxOf(MiniPlayerState.lastKey, from))
+            if (left <= 0) {
+                saverOn = true
+                return@LaunchedEffect
+            }
+            delay(left.coerceIn(1_000L, 30_000L))
+        }
+    }
+
     Box(
         Modifier
             .fillMaxSize()
             .onFocusChanged { rootHasFocus = it.hasFocus }
             .onPreviewKeyEvent { e ->
+                // The screensaver: any button closes it, and that press goes no further (its release
+                // too, so it doesn't "click" whatever is underneath).
+                if (saverOn || saverSwallow[0]) {
+                    if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
+                        if (saverOn) {
+                            saverOn = false
+                            MiniPlayerState.lastKey = System.currentTimeMillis()
+                        }
+                        saverSwallow[0] = true
+                    } else if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) {
+                        saverSwallow[0] = false
+                    }
+                    return@onPreviewKeyEvent true
+                }
                 // Switching profile: the remote waits until the new Home is ready.
                 if (switchingTo != null) return@onPreviewKeyEvent true
                 if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionLeft) {
@@ -575,7 +628,7 @@ fun ZappRoot(vm: AppViewModel) {
         // their artwork and glows were being redrawn under the picture on every change, which is
         // what made the player's buttons slow on a busy box).
         val covered = (vodOpen && playRequest != null && playback.media != null) || (playerOpen && playback.channel != null) ||
-            (playRequest != null && !vodOpen)
+            (playRequest != null && !vodOpen) || saverCover
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (covered) 0f else 1f }) {
         AmbientBackground()
 
@@ -881,9 +934,17 @@ fun ZappRoot(vm: AppViewModel) {
             )
         }
 
-        // Details glide in over the page and fade away again.
+        // Details glide in over the page and fade away again; opened from a card, the card's picture
+        // grows to fill the screen first.
         var shownDetail by remember { mutableStateOf<DetailRequest?>(null) }
         if (detail != null) shownDetail = detail
+        var growing by remember { mutableStateOf<CardLaunch.Shot?>(null) }
+        val seenDetail = remember { arrayOfNulls<String>(1) }
+        val openId = detail?.takeIf { it.credits == null }?.id
+        if (openId != seenDetail[0]) {
+            seenDetail[0] = openId
+            growing = if (openId != null && !FocusStyle.lite) CardLaunch.take(openId) else null
+        }
         AnimatedVisibility(
             visible = detail != null,
             enter = fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(320), initialScale = 0.97f),
@@ -938,6 +999,10 @@ fun ZappRoot(vm: AppViewModel) {
             } }
         }
 
+        growing?.let { shot -> androidx.compose.runtime.key(shot) { CardGrow(shot) { if (growing === shot) growing = null } } }
+
+        // Fine grain over the pages (not over a film): smooths the steps in dark fades.
+        if (!FocusStyle.lite) FilmGrain()
         }
 
         val pr = playRequest
@@ -1107,6 +1172,13 @@ fun ZappRoot(vm: AppViewModel) {
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 28.dp),
         )
+        // The screensaver, over everything.
+        AnimatedVisibility(visible = saverOn, enter = fadeIn(tween(1_200)), exit = fadeOut(tween(300))) {
+            val progress by mvm.continueWatching.collectAsState()
+            val library by mvm.library.collectAsState()
+            val slides = remember { saverSlides(progress, library) }
+            Screensaver(slides)
+        }
         // The speed meter (Settings, Appearance), over everything.
         if (mvm.settings.speedMeter) SpeedMeter(Modifier.align(Alignment.TopEnd))
     }

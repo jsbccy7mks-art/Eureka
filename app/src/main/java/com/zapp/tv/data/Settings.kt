@@ -393,6 +393,15 @@ class Settings(context: Context) {
             com.zapp.tv.ui.FocusStyle.drift = value
         }
 
+    private val screensaverState = mutableIntStateOf(prefs.getInt("screensaverMinutes", 5))
+    /** Minutes with nothing pressed before the screensaver shows (0: never). */
+    var screensaverMinutes: Int
+        get() = screensaverState.intValue
+        set(value) {
+            screensaverState.intValue = value
+            prefs.edit().putInt("screensaverMinutes", value).apply()
+        }
+
     private val trailerDelayState = mutableIntStateOf(prefs.getInt("trailerDelay", 4))
     /** Seconds before a trailer starts: 2, 4, 8 or 15. */
     var trailerDelay: Int

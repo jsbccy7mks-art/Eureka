@@ -463,6 +463,7 @@ private fun MusicRow(content: androidx.compose.foundation.lazy.LazyListScope.() 
         LazyRow(
             Modifier
                 .extendLeft(40.dp)
+                .softRightEdge()
                 // Cards are measured on screen; the first one in view starts a margin in from the row's edge.
                 .onPlaced { rowFocus.start = it.positionInRoot().x + margin }
                 .focusProperties { enter = { rowFocus.target() } },
