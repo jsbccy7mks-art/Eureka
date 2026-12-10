@@ -1362,12 +1362,20 @@ private fun PeopleRow(
     val requesters = remember { HashMap<String, FocusRequester>() }
     // Back from someone's page: bring their photo into view and put focus on it.
     val target = returnTo?.let { r -> entries.indexOfFirst { it.key == r } }?.takeIf { it >= 0 }
+    // A request made before the screen can take focus is quietly dropped, so ask until it has it.
+    var focusedKey by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(target) {
         if (target == null) return@LaunchedEffect
+        val key = entries[target].key
         state.scrollToItem(target + if (company != null) 1 else 0)
-        kotlinx.coroutines.delay(80)
-        val r = requesters[entries[target].key] ?: return@LaunchedEffect
-        if (runCatching { r.requestFocus() }.isSuccess) onReturned()
+        repeat(15) {
+            kotlinx.coroutines.delay(100)
+            if (focusedKey == key) {
+                onReturned()
+                return@LaunchedEffect
+            }
+            requesters[key]?.tryRequest()
+        }
     }
     MinimalScrolling {
         LazyRow(state = state, modifier = Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1382,6 +1390,7 @@ private fun PeopleRow(
                         modifier = Modifier
                             .rememberFocus(memory, person.key)
                             .trackedFocusRequester(requesters.getOrPut(person.key) { FocusRequester() })
+                            .onFocusChanged { if (it.hasFocus) focusedKey = person.key else if (focusedKey == person.key) focusedKey = null }
                             .size(84.dp),
                         shape = androidx.compose.foundation.shape.CircleShape,
                         focusScale = 1.06f,
@@ -1411,16 +1420,24 @@ private fun PeopleRow(
 @Composable
 private fun CompanyTile(c: com.zapp.tv.data.TmdbCompany, key: String, modifier: Modifier, returnTo: String?, onReturned: () -> Unit, onClick: () -> Unit) {
     val back = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
     LaunchedEffect(returnTo == key) {
         if (returnTo != key) return@LaunchedEffect
-        kotlinx.coroutines.delay(80)
-        if (runCatching { back.requestFocus() }.isSuccess) onReturned()
+        repeat(15) {
+            kotlinx.coroutines.delay(100)
+            if (focused) {
+                onReturned()
+                return@LaunchedEffect
+            }
+            back.tryRequest()
+        }
     }
     Column(Modifier.width(128.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         FocusSurface(
             onClick = onClick,
             modifier = modifier
                 .trackedFocusRequester(back)
+                .onFocusChanged { focused = it.hasFocus }
                 .width(128.dp)
                 .height(84.dp),
             shape = RoundedCornerShape(16.dp),

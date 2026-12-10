@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.19
+
+**Fixed**
+- Back from someone's page (or the network's) really does land on their photo (or the logo) now:
+  it keeps asking until the page is ready to take it.
+
 ## 0.99.18
 
 **Fixed**
