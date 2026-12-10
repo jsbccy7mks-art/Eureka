@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.24
+
+**Changed**
+- The fine grain over the pages is gone.
+
 ## 0.99.23
 
 **Changed**

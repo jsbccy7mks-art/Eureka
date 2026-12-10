@@ -159,42 +159,6 @@ fun shimmerBrush(): Brush {
     )
 }
 
-// ---------------------------------------------------------------------------- fine grain
-
-/**
- * Fine grain over the pages: a still, barely-there noise (a few shades lighter or darker here and
- * there) that breaks up the visible steps TVs show in dark fades. One small tile, repeated, on its
- * own layer; nothing moves. Off in Performance mode.
- */
-@Composable
-fun FilmGrain(modifier: Modifier = Modifier) {
-    val brush = remember {
-        val n = 128
-        val rnd = java.util.Random(7)
-        // Two dice, so most pixels change by nothing or a shade and only a few by more.
-        val strength = intArrayOf(0, 2, 3, 5)
-        val px = IntArray(n * n) {
-            val v = rnd.nextInt(4) + rnd.nextInt(4) - 3
-            val a = strength[kotlin.math.abs(v)]
-            if (v >= 0) (a shl 24) or 0xFFFFFF else (a shl 24)
-        }
-        val bmp = android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888)
-        androidx.compose.ui.graphics.ShaderBrush(
-            androidx.compose.ui.graphics.ImageShader(
-                bmp.asImageBitmap(),
-                androidx.compose.ui.graphics.TileMode.Repeated,
-                androidx.compose.ui.graphics.TileMode.Repeated,
-            ),
-        )
-    }
-    Box(
-        modifier
-            .fillMaxSize()
-            .graphicsLayer {}
-            .drawBehind { drawRect(brush) },
-    )
-}
-
 /**
  * Gentle dark corners over the pages, like a cinema screen: nothing in the middle or along the top
  * and bottom, a faint shade into each corner. Still, drawn once; off in Performance mode.

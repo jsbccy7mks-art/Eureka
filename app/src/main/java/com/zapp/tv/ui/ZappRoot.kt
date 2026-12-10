@@ -1002,11 +1002,8 @@ fun ZappRoot(vm: AppViewModel) {
 
         growing?.let { shot -> androidx.compose.runtime.key(shot) { CardGrow(shot) { if (growing === shot) growing = null } } }
 
-        // Fine grain over the pages (not over a film): smooths the steps in dark fades.
-        if (!FocusStyle.lite) {
-            Vignette()
-            FilmGrain()
-        }
+        // Gentle dark corners over the pages (not over a film).
+        if (!FocusStyle.lite) Vignette()
         }
 
         val pr = playRequest
