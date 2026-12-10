@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.13
+
+**Changed**
+- The film player's title, badges and buttons are smaller, and the whole thing sits lower on the
+  screen, closer to the bottom edge.
+
 ## 0.99.12
 
 **Changed**

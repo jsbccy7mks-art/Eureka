@@ -449,13 +449,13 @@ fun PlayerOverlay(
 }
 
 @Composable
-internal fun BottomScrim(content: @Composable () -> Unit) {
+internal fun BottomScrim(bottom: androidx.compose.ui.unit.Dp = 26.dp, content: @Composable () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
             // A soft fade from the bottom, no panel: the picture stays visible behind the controls.
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.82f))))
-            .padding(start = 56.dp, end = 56.dp, top = 90.dp, bottom = 26.dp),
+            .padding(start = 56.dp, end = 56.dp, top = 90.dp, bottom = bottom),
     ) {
         content()
     }

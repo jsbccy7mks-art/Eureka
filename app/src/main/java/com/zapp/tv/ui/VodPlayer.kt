@@ -648,10 +648,10 @@ fun VodPlayer(
             enter = fadeIn(),
             exit = fadeOut(),
         ) {
-            BottomScrim {
+            BottomScrim(bottom = 10.dp) {
                 Column {
                     PlayerInfoBlock(playback, request, info, synopsis = false, compact = true)
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
                     SeekBar(playback, active = false, markers = listOfNotNull(segments?.intro, segments?.recap, segments?.outro), chapterAt = chapterAt, thumbs = thumbs, inline = true)
                 }
             }
@@ -672,10 +672,10 @@ fun VodPlayer(
             enter = fadeIn() + slideInVertically { it / 3 },
             exit = fadeOut(),
         ) {
-            BottomScrim {
+            BottomScrim(bottom = 10.dp) {
                 Column {
                 PlayerInfoBlock(playback, request, info, synopsis = false)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
                 VodControls(
                     playback = playback,
                     info = info,
@@ -710,10 +710,10 @@ fun VodPlayer(
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
                 Box(Modifier.align(Alignment.TopCenter)) { VodTopBar(playback) }
                 Box(Modifier.align(Alignment.BottomCenter)) {
-                    BottomScrim {
+                    BottomScrim(bottom = 10.dp) {
                         Column {
                             PlayerInfoBlock(playback, request, info, synopsis = true)
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(8.dp))
                             SeekBar(playback, active = false, markers = listOfNotNull(segments?.intro, segments?.recap, segments?.outro), inline = true)
                         }
                     }
@@ -998,17 +998,17 @@ internal fun PlayerTitleRow(title: String, badges: List<String>, meta: String?, 
     val extras = badges.isNotEmpty() || meta != null
     Layout(
         content = {
-            MovieTitle(title, if (compact) 22.sp else 28.sp, maxLines = 1)
+            MovieTitle(title, if (compact) 18.sp else 22.sp, maxLines = 1)
             if (extras) {
-                Box(Modifier.padding(horizontal = 16.dp).width(1.dp).height(if (compact) 18.dp else 22.dp).background(Color.White.copy(alpha = 0.28f)))
+                Box(Modifier.padding(horizontal = 12.dp).width(1.dp).height(if (compact) 14.dp else 16.dp).background(Color.White.copy(alpha = 0.28f)))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     badges.forEachIndexed { i, b ->
-                        if (i > 0) Spacer(Modifier.width(6.dp))
+                        if (i > 0) Spacer(Modifier.width(5.dp))
                         QualityBadge(b, primary = i == 0 && b.isResolution())
                     }
                     if (meta != null) {
-                        if (badges.isNotEmpty()) Spacer(Modifier.width(12.dp))
-                        Text(meta, fontSize = TextSize.Body, fontWeight = FontWeight.Medium, color = ZappColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (badges.isNotEmpty()) Spacer(Modifier.width(10.dp))
+                        Text(meta, fontSize = TextSize.Small, fontWeight = FontWeight.Medium, color = ZappColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -1027,7 +1027,7 @@ internal fun PlayerTitleRow(title: String, badges: List<String>, meta: String?, 
                 rest.place(t.width + line.width, (h - rest.height) / 2)
             }
         } else {
-            val gap = 10.dp.roundToPx()
+            val gap = 6.dp.roundToPx()
             layout(maxOf(t.width, rest.width), t.height + gap + rest.height) {
                 t.place(0, 0)
                 rest.place(0, t.height + gap)
@@ -1039,25 +1039,25 @@ internal fun PlayerTitleRow(title: String, badges: List<String>, meta: String?, 
 /** A small badge: the resolution filled with the theme's colours, the rest outlined. */
 @Composable
 internal fun QualityBadge(text: String, primary: Boolean) {
-    val shape = RoundedCornerShape(5.dp)
+    val shape = RoundedCornerShape(4.dp)
     val mono = ZappColors.palette.id == "mono"
     Box(
         Modifier
-            .height(20.dp)
+            .height(16.dp)
             .clip(shape)
             .then(
                 if (primary) Modifier.background(Brush.horizontalGradient(barColors()))
                 else Modifier.background(Color.White.copy(alpha = 0.05f)).border(1.dp, Color.White.copy(alpha = 0.5f), shape),
             )
-            .padding(horizontal = 7.dp),
+            .padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             if (primary) text else text.uppercase(java.util.Locale.UK),
             color = if (primary && mono) Color(0xFF101218) else Color.White,
-            fontSize = 10.sp,
+            fontSize = 8.5.sp,
             fontWeight = FontWeight.SemiBold,
-            letterSpacing = 0.7.sp,
+            letterSpacing = 0.5.sp,
             maxLines = 1,
         )
     }
@@ -1465,7 +1465,7 @@ internal fun VodControls(
     fun opt(icon: PlayerIcon, label: String, value: String?, accent: Boolean = false, onClick: () -> Unit) =
         named(label, label, value, option = true) {
             PlayerIconButton(
-                icon, 44.dp, 22.dp, optionFocus.getOrPut(label) { FocusRequester() },
+                icon, 36.dp, 18.dp, optionFocus.getOrPut(label) { FocusRequester() },
                 tint = if (accent) ZappColors.Brand2 else Color.White.copy(alpha = 0.82f),
                 ring = true,
                 onClick = onClick,
@@ -1480,7 +1480,7 @@ internal fun VodControls(
         Box(Modifier.upCloses(onUpFromTop).focusProperties { down = first.orDefault() }) {
             SeekBar(playback, active = focusable, markers = markers, chapterAt = chapterAt, thumbs = thumbs, requester = seekFocus, inline = true)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
         // One centred row: back 10, play/pause and forward 10, then the options.
         // The buttons are the top row when there's no seek bar (or the source failed).
         Box(
@@ -1500,19 +1500,19 @@ internal fun VodControls(
                     }
                 } else {
                     named("back", "Back 10 seconds", null, option = false) {
-                        PlayerIconButton(PlayerIcon.Back10, 46.dp, 25.dp, null, ring = true) { seekBy(-10_000) }
+                        PlayerIconButton(PlayerIcon.Back10, 36.dp, 20.dp, null, ring = true) { seekBy(-10_000) }
                     }
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(12.dp))
                     named("play", if (playing) "Pause" else "Play", null, option = false) {
-                        PlayerIconButton(if (playing) PlayerIcon.Pause else PlayerIcon.Play, 58.dp, 26.dp, first, ring = true, restRing = true) { playback.togglePause() }
+                        PlayerIconButton(if (playing) PlayerIcon.Pause else PlayerIcon.Play, 46.dp, 21.dp, first, ring = true, restRing = true) { playback.togglePause() }
                     }
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(12.dp))
                     named("forward", "Forward 10 seconds", null, option = false) {
-                        PlayerIconButton(PlayerIcon.Forward10, 46.dp, 25.dp, null, ring = true) { seekBy(10_000) }
+                        PlayerIconButton(PlayerIcon.Forward10, 36.dp, 20.dp, null, ring = true) { seekBy(10_000) }
                     }
                 }
-                Box(Modifier.padding(horizontal = 20.dp).width(1.dp).height(26.dp).background(Color.White.copy(alpha = 0.2f)))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(20.dp).background(Color.White.copy(alpha = 0.2f)))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     opt(PlayerIcon.Audio, "Audio", audioNow ?: "Default", onClick = onAudio)
                     opt(PlayerIcon.Subtitles, "Subtitles", subsNow, onClick = onSubtitles)
                     opt(PlayerIcon.Sources, "Sources", null, onClick = onSources)
@@ -1559,7 +1559,7 @@ private fun ButtonCaption(focused: () -> String?, names: Map<String, Pair<String
         },
         modifier = Modifier
             .fillMaxWidth()
-            .height(24.dp)
+            .height(18.dp)
             .onGloballyPositioned { c ->
                 val x = c.positionInRoot().x
                 if (left.floatValue != x) left.floatValue = x
