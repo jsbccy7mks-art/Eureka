@@ -1357,14 +1357,17 @@ private fun PeopleRow(
 ) {
     val memory = rememberFocusMemory(startAtFirst = true)
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
-    val back = remember { FocusRequester() }
+    // One requester per photo, always attached: adding or removing one on the photo you're on
+    // rebuilds its focus and drops focus to the start of the row.
+    val requesters = remember { HashMap<String, FocusRequester>() }
     // Back from someone's page: bring their photo into view and put focus on it.
     val target = returnTo?.let { r -> entries.indexOfFirst { it.key == r } }?.takeIf { it >= 0 }
     LaunchedEffect(target) {
         if (target == null) return@LaunchedEffect
         state.scrollToItem(target + if (company != null) 1 else 0)
         kotlinx.coroutines.delay(80)
-        if (runCatching { back.requestFocus() }.isSuccess) onReturned()
+        val r = requesters[entries[target].key] ?: return@LaunchedEffect
+        if (runCatching { r.requestFocus() }.isSuccess) onReturned()
     }
     MinimalScrolling {
         LazyRow(state = state, modifier = Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1378,7 +1381,7 @@ private fun PeopleRow(
                         onClick = { onOpen(person) },
                         modifier = Modifier
                             .rememberFocus(memory, person.key)
-                            .then(if (person.key == returnTo) Modifier.trackedFocusRequester(back) else Modifier)
+                            .trackedFocusRequester(requesters.getOrPut(person.key) { FocusRequester() })
                             .size(84.dp),
                         shape = androidx.compose.foundation.shape.CircleShape,
                         focusScale = 1.06f,

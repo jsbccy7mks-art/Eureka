@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.18
+
+**Fixed**
+- Back from someone's page now lands on their photo in the cast or crew row, not on the first
+  thing in the row.
+
 ## 0.99.17
 
 **New**
