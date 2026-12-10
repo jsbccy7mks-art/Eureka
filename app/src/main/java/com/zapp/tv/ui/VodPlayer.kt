@@ -439,10 +439,19 @@ fun VodPlayer(
         delay(60)
         if (!holdsFocus) focus.tryRequest()
     }
+    // True black bars: while the film fills the screen, nothing is painted around the picture (not
+    // even the window), so under Dolby Vision and HDR the bars stay truly black instead of the
+    // lifted dark grey that painted black turns into.
+    val trueBlack = mvm.settings.trueBlackBars && !endScreen
+    DisposableEffect(trueBlack, activity) {
+        val window = activity?.window
+        if (trueBlack) window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        onDispose { if (trueBlack) window?.setBackgroundDrawableResource(com.zapp.tv.R.color.zapp_bg) }
+    }
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .then(if (trueBlack) Modifier else Modifier.background(Color.Black))
             .onFocusChanged { holdsFocus = it.hasFocus }
             .onPreviewKeyEvent {
                 if (it.type == KeyEventType.KeyDown) lastKey[0] = System.currentTimeMillis()
@@ -1038,7 +1047,7 @@ internal fun PlayerTitleRow(title: String, badges: List<String>, meta: String?, 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     badges.forEachIndexed { i, b ->
                         if (i > 0) Spacer(Modifier.width(5.dp))
-                        QualityBadge(b, primary = i == 0 && b.isResolution())
+                        QualityBadge(b, primary = i == 0 && b.isResolution(), video = b == "Dolby Vision" || b == "HDR10" || b == "HLG")
                     }
                     if (meta != null) {
                         if (badges.isNotEmpty()) Spacer(Modifier.width(10.dp))
@@ -1072,7 +1081,7 @@ internal fun PlayerTitleRow(title: String, badges: List<String>, meta: String?, 
 
 /** A small badge: the resolution filled with the theme's colours, the rest outlined. */
 @Composable
-internal fun QualityBadge(text: String, primary: Boolean) {
+internal fun QualityBadge(text: String, primary: Boolean, video: Boolean = false) {
     val shape = RoundedCornerShape(4.dp)
     val mono = ZappColors.palette.id == "mono"
     Box(
@@ -1081,6 +1090,8 @@ internal fun QualityBadge(text: String, primary: Boolean) {
             .clip(shape)
             .then(
                 if (primary) Modifier.background(Brush.horizontalGradient(barColors()))
+                // The picture's format (Dolby Vision, HDR) outlined in the theme's colours; sound in white.
+                else if (video) Modifier.background(Color.White.copy(alpha = 0.05f)).border(1.dp, Brush.horizontalGradient(barColors()), shape)
                 else Modifier.background(Color.White.copy(alpha = 0.05f)).border(1.dp, Color.White.copy(alpha = 0.5f), shape),
             )
             .padding(horizontal = 5.dp),

@@ -644,6 +644,12 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 value = SettingValue.Toggle(s.matchResolution),
                 onClick = { s.matchResolution = !s.matchResolution },
             )
+            SettingRow(
+                title = "True black bars",
+                body = "Films and episodes: the bars around the picture are left unpainted, so Dolby Vision and HDR keep them truly black. Turn off if a thin bright line shows at the picture's edge.",
+                value = SettingValue.Toggle(s.trueBlackBars),
+                onClick = { s.trueBlackBars = !s.trueBlackBars },
+            )
         }
         FormatCheckSettings(vm)
         SettingsGroup("Sound", languageLabel(s.audioLanguage) + if (s.largeBuffer) ", bigger buffer" else "") {

@@ -646,6 +646,15 @@ class Settings(context: Context) {
             prefs.edit().putBoolean("matchResolution", value).apply()
         }
 
+    private val trueBlackBarsState = mutableStateOf(prefs.getBoolean("trueBlackBars", true))
+    /** Films and episodes: leave the bars around the picture unpainted, so Dolby Vision and HDR keep them truly black. */
+    var trueBlackBars: Boolean
+        get() = trueBlackBarsState.value
+        set(value) {
+            trueBlackBarsState.value = value
+            prefs.edit().putBoolean("trueBlackBars", value).apply()
+        }
+
     private val startupSoundState = mutableStateOf(prefs.getBoolean("startupSound", true))
     /** A short chime when Zapp opens. */
     var startupSound: Boolean

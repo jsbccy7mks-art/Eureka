@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.99.15
+
+**New**
+- True black bars, on by default: while a film or episode fills the screen, nothing is painted
+  around the picture, so with Dolby Vision and HDR the bars above and below are truly black instead
+  of dark grey. Settings, Playback, Picture, True black bars turns it off if a thin bright line
+  shows at the picture's edge.
+- The time at the right end of the seek bar now counts down what's left (like −1:40:44).
+- Dolby Vision, HDR10 and HLG badges have an outline in your theme's colours. Sound badges keep
+  their white outline, and the 4K or 1080p badge stays filled.
+
+**Fixed**
+- The circle on the seek bar is no longer cut off at the very start or end of a film.
+
 ## 0.99.14
 
 **Fixed**

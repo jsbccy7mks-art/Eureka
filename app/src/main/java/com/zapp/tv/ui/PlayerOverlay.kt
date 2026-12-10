@@ -698,25 +698,27 @@ internal fun SeekBar(
                 androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(thick + 10.dp)) {
                     val h = thick.toPx()
                     val y = size.height / 2f
-                    val w = size.width
+                    // Inline, the track sits a halo's width in from each end, so the playhead never gets cut off.
+                    val x0 = if (inline) 10.dp.toPx() else 0f
+                    val w = size.width - 2f * x0
                     val r = androidx.compose.ui.geometry.CornerRadius(h / 2f)
-                    drawRoundRect(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(0f, y - h / 2f), androidx.compose.ui.geometry.Size(w, h), r)
+                    drawRoundRect(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(x0, y - h / 2f), androidx.compose.ui.geometry.Size(w, h), r)
                     // How much is ready ahead of the playhead: a lighter shade between the track and the progress.
                     val bufferedW = (buffered.toFloat() / duration).coerceIn(0f, 1f) * w
-                    if (bufferedW > 0f) drawRoundRect(Color.White.copy(alpha = 0.4f), androidx.compose.ui.geometry.Offset(0f, y - h / 2f), androidx.compose.ui.geometry.Size(bufferedW, h), r)
+                    if (bufferedW > 0f) drawRoundRect(Color.White.copy(alpha = 0.4f), androidx.compose.ui.geometry.Offset(x0, y - h / 2f), androidx.compose.ui.geometry.Size(bufferedW, h), r)
                     // Intro, recap and credits marked on the bar.
                     for (m in markers) {
                         val a = (m.startMs.toFloat() / duration).coerceIn(0f, 1f) * w
                         val b = (m.endMs.toFloat() / duration).coerceIn(0f, 1f) * w
-                        drawRect(Color.White.copy(alpha = 0.45f), androidx.compose.ui.geometry.Offset(a, y - h / 2f), androidx.compose.ui.geometry.Size((b - a).coerceAtLeast(2f), h))
+                        drawRect(Color.White.copy(alpha = 0.45f), androidx.compose.ui.geometry.Offset(x0 + a, y - h / 2f), androidx.compose.ui.geometry.Size((b - a).coerceAtLeast(2f), h))
                     }
                     drawRoundRect(
-                        Brush.horizontalGradient(barColors(), startX = 0f, endX = w),
-                        androidx.compose.ui.geometry.Offset(0f, y - h / 2f),
+                        Brush.horizontalGradient(barColors(), startX = x0, endX = x0 + w),
+                        androidx.compose.ui.geometry.Offset(x0, y - h / 2f),
                         androidx.compose.ui.geometry.Size(w * fraction, h),
                         r,
                     )
-                    val head = androidx.compose.ui.geometry.Offset(w * fraction, y)
+                    val head = androidx.compose.ui.geometry.Offset(x0 + w * fraction, y)
                     if (inline) {
                         // Always a playhead, with a soft halo in the theme's colour.
                         // Kept inside the bar's 20dp, whatever the Look's thickness.
@@ -730,7 +732,7 @@ internal fun SeekBar(
             }
         }
         }
-        if (inline) SeekTime(formatClock(duration), Color.White.copy(alpha = 0.6f), end = true)
+        if (inline) SeekTime("−" + formatClock((duration - position).coerceAtLeast(0)), Color.White.copy(alpha = 0.6f), end = true)
       }
         if (!inline) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
@@ -746,7 +748,7 @@ internal fun SeekBar(
 @Composable
 private fun SeekTime(text: String, color: Color, end: Boolean) {
     Box(
-        Modifier.height(20.dp).widthIn(min = 64.dp).padding(start = if (end) 14.dp else 0.dp, end = if (end) 0.dp else 14.dp),
+        Modifier.height(20.dp).widthIn(min = 64.dp).padding(start = if (end) 4.dp else 0.dp, end = if (end) 0.dp else 4.dp),
         contentAlignment = if (end) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         Text(text, color = color, fontSize = TextSize.Small, fontWeight = FontWeight.Medium, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
