@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.99.21
+
+**Changed**
+- Details page: your rating for a film or series is now one button on the first page, next to the
+  sources button (⋯). It shows the rating you gave (or a faint thumbs up if you haven't). Press OK
+  and it opens out into thumbs down, thumbs up and the heart; pick one and it closes again.
+  Picking the one you'd already given clears it, and Back (or moving off it) closes it unchanged.
+- The rating buttons are gone from the film's story page and the cast page, so there's just the
+  one place to rate.
+- Cast and crew page: smaller photos and logo tiles, tighter spacing, and the release date,
+  runtime, age rating, country and awards in a line beside the first heading (a series' scores
+  beside "Cast"), so the crew, the cast and the reviews all fit on one screen.
+- Review cards are shorter (three lines of the review), with the quote mark tucked in the corner.
+
 ## 0.99.20
 
 **Changed**

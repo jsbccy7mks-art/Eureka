@@ -7,6 +7,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -140,6 +142,106 @@ private fun IconAction(symbol: String, onClick: () -> Unit, highlight: Boolean =
     ) { focused ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(symbol, fontSize = if (cinema) TextSize.Body else TextSize.Heading, fontWeight = FontWeight.SemiBold, color = if (focused) ZappColors.OnFocus else ZappColors.Text)
+        }
+    }
+}
+
+/**
+ * Your rating, as one button beside the others: it shows what you gave it (or a faint thumbs up
+ * if you haven't). OK opens it out into thumbs down, thumbs up and the heart, on the one you gave;
+ * OK on one rates it (on the one you gave, clears it) and closes it. Back, or moving off it,
+ * closes it as it was.
+ */
+@Composable
+internal fun RateAction(current: com.zapp.tv.data.Rating?, onRate: (com.zapp.tv.data.Rating?) -> Unit) {
+    val all = remember { listOf(com.zapp.tv.data.Rating.Dislike, com.zapp.tv.data.Rating.Like, com.zapp.tv.data.Rating.Love) }
+    var open by remember { mutableStateOf(false) }
+    // The one showing while it's closed. It stays put as it opens (the others slide out beside it),
+    // so focus never has to jump.
+    val shown = current ?: com.zapp.tv.data.Rating.Like
+    // One requester each, always attached (adding one to a focused button would drop its focus).
+    val requesters = remember { all.associateWith { FocusRequester() } }
+    var inside by remember { mutableStateOf(false) }
+    var focusedOn by remember { mutableStateOf<com.zapp.tv.data.Rating?>(null) }
+    var refocus by remember { mutableStateOf<com.zapp.tv.data.Rating?>(null) }
+    LaunchedEffect(inside) { if (!inside) open = false }
+    LaunchedEffect(refocus) {
+        val r = refocus ?: return@LaunchedEffect
+        repeat(6) {
+            if (focusedOn == r) return@repeat
+            requesters[r]?.tryRequest()
+            kotlinx.coroutines.delay(50)
+        }
+        refocus = null
+    }
+    BackHandler(enabled = open) {
+        // Onto the one that stays, then close (so focus isn't left on one that's going).
+        requesters[shown]?.tryRequest()
+        open = false
+    }
+    val cinema = LookState.look == Look.Cinema
+    val size = if (cinema) 34.dp else 40.dp
+    val outline = remember(LookState.look) { lookShape(RoundedCornerShape(12.dp)) }
+    Row(
+        Modifier
+            .onFocusChanged { inside = it.hasFocus }
+            // Open: the three sit together on a glass strip (a background, not a clip, so the one
+            // you're on can still grow past it).
+            .then(if (open) Modifier.background(ZappColors.GlassHigh, outline) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        all.forEach { r ->
+            androidx.compose.animation.AnimatedVisibility(
+                visible = open || r == shown,
+                // Not clipped, so the one you're on is never cut off as it grows.
+                enter = androidx.compose.animation.expandHorizontally(tween(160), clip = false) + androidx.compose.animation.fadeIn(tween(160)),
+                exit = androidx.compose.animation.shrinkHorizontally(tween(140), clip = false) + androidx.compose.animation.fadeOut(tween(100)),
+            ) {
+                val on = current == r
+                var f by remember { mutableStateOf(false) }
+                FocusSurface(
+                    onClick = {
+                        if (!open) {
+                            open = true
+                        } else {
+                            val next = if (on) null else r
+                            onRate(next)
+                            open = false
+                            // Cleared the one you were on: focus to the thumbs up that takes its place.
+                            val stays = next ?: com.zapp.tv.data.Rating.Like
+                            if (stays != r) refocus = stays
+                        }
+                    },
+                    modifier = Modifier
+                        .semantics { contentDescription = r.name }
+                        .size(size)
+                        .border(1.dp, if (f || open) Color.Transparent else if (cinema) LookState.Gold.copy(alpha = 0.4f) else Color(0x2EFFFFFF), outline),
+                    focusRequester = requesters[r],
+                    onFocusChange = {
+                        f = it
+                        if (it) focusedOn = r else if (focusedOn == r) focusedOn = null
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    focusScale = 1.06f,
+                ) { focused ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        // Closed and not rated yet: a faint outline thumbs up.
+                        val blank = current == null && !open
+                        RatingGlyph(
+                            r,
+                            filled = on || (focused && !blank),
+                            color = when {
+                                on && r == com.zapp.tv.data.Rating.Love -> Color(0xFFFF5F8F)
+                                focused -> ZappColors.OnFocus
+                                on -> ZappColors.Text
+                                blank -> ZappColors.Text.copy(alpha = 0.55f)
+                                else -> ZappColors.Text.copy(alpha = 0.8f)
+                            },
+                            size = size * 0.5f,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -630,6 +732,11 @@ fun DetailScreen(
                                         onPlay(PlayRequest(meta, null, emptyList(), movieProgress?.position ?: 0L, autoPlay = false))
                                     }
                                 })
+                                // Your rating, in one button that opens into the three.
+                                if (meta.type == "movie" || isSeries) {
+                                    Spacer(Modifier.width(8.dp))
+                                    RateAction(mvm.ratingOf(meta.id)) { r -> mvm.rate(meta, r) }
+                                }
                                 if (endsAt != null && !isSeries && style != DetailStyle.Poster) {
                                     Spacer(Modifier.width(16.dp))
                                     Text("Ends at ${timeFormat.format(endsAt)}", color = ZappColors.Dim, fontSize = TextSize.Small, fontWeight = FontWeight.Medium)
@@ -1179,8 +1286,6 @@ private fun StorySection(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     ZButton(playLabel, onPlay, style = ButtonStyle.Primary)
                     ZButton(if (watched) "Mark as unwatched" else "Mark as watched", { mvm.setWatched(meta, !watched) })
-                    Spacer(Modifier.width(10.dp))
-                    RatingButtons(mvm.ratingOf(meta.id), size = 40.dp) { r -> mvm.rate(meta, r) }
                 }
             }
             Spacer(Modifier.width(48.dp))
@@ -1239,7 +1344,8 @@ internal data class CastEntry(val key: String, val name: String, val role: Strin
 
 /**
  * Page three: behind the camera (the network or studio, then the directors or creators, writers
- * and composer) above the cast, beside the credits; then reviews. OK on a photo opens that
+ * and composer) above the cast, with the facts in a line beside the first heading (and a series'
+ * scores beside the cast's); then reviews, all on the one screen. OK on a photo opens that
  * person's page, on the logo the network's or studio's.
  */
 @Composable
@@ -1266,29 +1372,77 @@ internal fun CastSection(
         else onSearchPerson(e.name)
     }
     val hasCrew = crew.isNotEmpty() || company != null
-    // Series: rate it here, small, at the end of the first heading (films have the buttons with the story).
-    val rateHere = meta.type == "series" && mvm != null
+
+    // Who made it (only without TMDB's crew), when, how long, the age rating, where from and awards,
+    // in one quiet line beside the first heading; the series' scores beside the cast's.
+    val names = if (hasCrew) emptyList() else {
+        val creators = tmdb?.createdBy?.takeIf { it.isNotEmpty() } ?: if (meta.type == "series") detail?.writers else null
+        listOfNotNull(
+            creators?.take(2)?.joinToString(", ")?.ifBlank { null }?.let { "Created by $it" },
+            tmdb?.network?.takeIf { meta.type == "series" }?.let { "Network $it" },
+            detail?.directors?.take(2)?.joinToString(", ")?.ifBlank { null }?.let { "Directed by $it" },
+            (tmdb?.writers?.takeIf { it.isNotEmpty() } ?: detail?.writers?.takeIf { meta.type != "series" })?.take(2)?.joinToString(", ")?.ifBlank { null }?.let { "Written by $it" },
+            tmdb?.music?.take(2)?.joinToString(", ")?.ifBlank { null }?.let { "Music by $it" },
+        )
+    }
+    val released = (detail?.released?.take(10) ?: meta.releaseInfo)?.let { r ->
+        runCatching { java.time.LocalDate.parse(r).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.UK)) }.getOrDefault(r)
+    }
+    val facts = listOfNotNull(
+        released?.ifBlank { null },
+        prettyRuntime(detail?.runtime),
+        tmdb?.certification?.let { "Rated $it" },
+        detail?.country?.ifBlank { null },
+    )
+    val awards = detail?.awards?.takeIf { it.isNotBlank() }
+    val scores = meta.type == "series" && (ratings.isNotEmpty() || meta.imdbRating != null)
+
     @Composable
-    fun Heading(title: String, withRating: Boolean) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.weight(1f))
-            if (withRating && mvm != null) {
-                Text("Your rating", fontSize = TextSize.Small, color = ZappColors.Dim)
-                Spacer(Modifier.width(10.dp))
-                RatingButtons(mvm.ratingOf(meta.id), size = 30.dp) { r -> mvm.rate(meta, r) }
+    fun FactsLine(modifier: Modifier) {
+        Text(
+            androidx.compose.ui.text.buildAnnotatedString {
+                append(facts.joinToString("  ·  "))
+                if (awards != null) {
+                    if (facts.isNotEmpty()) append("  ·  ")
+                    pushStyle(androidx.compose.ui.text.SpanStyle(color = ZappColors.Faint))
+                    append(awards)
+                    pop()
+                }
+            },
+            color = ZappColors.Dim,
+            fontSize = TextSize.Small,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            modifier = modifier,
+        )
+    }
+
+    @Composable
+    fun Heading(title: String, withFacts: Boolean, withScores: Boolean) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 56.dp).heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (title.isNotEmpty()) {
+                Text(title, fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Spacer(Modifier.width(24.dp))
+            }
+            if (withFacts && (facts.isNotEmpty() || awards != null)) FactsLine(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+            if (withScores && scores) {
+                Spacer(Modifier.width(14.dp))
+                ScoreCards(ratings, meta.imdbRating)
             }
         }
     }
+
+    // Sized so the people, the facts and the reviews all fit on the one screen.
     Column(
         modifier
             .fillMaxWidth()
-            .padding(top = 78.dp, bottom = 30.dp),
+            .padding(top = 72.dp, bottom = 20.dp),
     ) {
         // Full width: behind the camera (the network or studio first), then the cast.
         if (hasCrew) {
-            Heading("Behind the camera", withRating = rateHere)
-            Spacer(Modifier.height(10.dp))
+            Heading("Behind the camera", withFacts = true, withScores = false)
+            Spacer(Modifier.height(8.dp))
             PeopleRow(
                 entries = crew,
                 returnTo = returnTo,
@@ -1297,62 +1451,30 @@ internal fun CastSection(
                 company = company,
                 onCompany = { c -> onCredits(CreditsRef(company = c, name = c.name, series = meta.type == "series"), "c:${c.id}") },
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
         }
         if (cast.isNotEmpty()) {
-            Heading("Cast", withRating = rateHere && !hasCrew)
-            Spacer(Modifier.height(10.dp))
+            Heading("Cast", withFacts = !hasCrew, withScores = true)
+            Spacer(Modifier.height(8.dp))
             PeopleRow(cast, returnTo, onReturned, ::openPerson)
-        } else if (!hasCrew && rateHere) {
-            Heading("", withRating = true)
+        } else if (!hasCrew && (facts.isNotEmpty() || awards != null || scores)) {
+            Heading("", withFacts = true, withScores = true)
         }
-
-        // The rest in a line or two underneath: who made it (without TMDB), when, how long, the age
-        // rating, where from, awards, and the scores.
-        val names = if (hasCrew) emptyList() else {
-            val creators = tmdb?.createdBy?.takeIf { it.isNotEmpty() } ?: if (meta.type == "series") detail?.writers else null
-            listOfNotNull(
-                creators?.take(2)?.joinToString(", ")?.ifBlank { null }?.let { "Created by $it" },
-                tmdb?.network?.takeIf { meta.type == "series" }?.let { "Network $it" },
-                detail?.directors?.take(2)?.joinToString(", ")?.ifBlank { null }?.let { "Directed by $it" },
-                (tmdb?.writers?.takeIf { it.isNotEmpty() } ?: detail?.writers?.takeIf { meta.type != "series" })?.take(2)?.joinToString(", ")?.ifBlank { null }?.let { "Written by $it" },
-                tmdb?.music?.take(2)?.joinToString(", ")?.ifBlank { null }?.let { "Music by $it" },
-            )
-        }
-        val released = (detail?.released?.take(10) ?: meta.releaseInfo)?.let { r ->
-            runCatching { java.time.LocalDate.parse(r).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.UK)) }.getOrDefault(r)
-        }
-        val facts = listOfNotNull(
-            released?.ifBlank { null },
-            prettyRuntime(detail?.runtime),
-            tmdb?.certification?.let { "Rated $it" },
-            detail?.country?.ifBlank { null },
-        )
-        val scores = meta.type == "series" && (ratings.isNotEmpty() || meta.imdbRating != null)
-        if (names.isNotEmpty() || facts.isNotEmpty() || !detail?.awards.isNullOrBlank() || scores) {
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    if (names.isNotEmpty()) Text(names.joinToString("  ·  "), color = ZappColors.Text, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = ZappColors.Dim, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    detail?.awards?.takeIf { it.isNotBlank() }?.let { Text(it, color = ZappColors.Faint, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                }
-                if (scores) {
-                    Spacer(Modifier.width(16.dp))
-                    ScoreCards(ratings, meta.imdbRating)
-                }
-            }
+        // Without TMDB: who made it, underneath.
+        if (names.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(names.joinToString("  ·  "), color = ZappColors.Text, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 56.dp))
         }
 
         val reviews = tmdb?.reviews.orEmpty()
         if (reviews.isNotEmpty()) {
-            Spacer(Modifier.height(30.dp))
-            Text("Reviews", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, bottom = 12.dp))
+            Spacer(Modifier.height(16.dp))
+            Text("Reviews", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, bottom = 8.dp))
             val memory = rememberFocusMemory(startAtFirst = true)
             PivotScrolling(56.dp) {
                 LazyRow(
                     modifier = Modifier.restoreFocus(memory),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(horizontal = 56.dp),
                 ) {
                     items(reviews.size) { i -> ReviewCard(reviews[i], Modifier.rememberFocus(memory, i)) }
@@ -1400,7 +1522,7 @@ private fun PeopleRow(
         LazyRow(
             state = state,
             modifier = Modifier.fillMaxWidth().restoreFocus(memory),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 56.dp),
         ) {
             if (company != null) item(key = "company") {
@@ -1408,32 +1530,32 @@ private fun PeopleRow(
             }
             items(entries, key = { it.key }) { person ->
                 // Round photos, with who they play (or their job) underneath.
-                Column(Modifier.width(92.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.width(84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     FocusSurface(
                         onClick = { onOpen(person) },
                         modifier = Modifier
                             .rememberFocus(memory, person.key)
                             .trackedFocusRequester(requesters.getOrPut(person.key) { FocusRequester() })
                             .onFocusChanged { if (it.hasFocus) focusedKey = person.key else if (focusedKey == person.key) focusedKey = null }
-                            .size(84.dp),
+                            .size(68.dp),
                         shape = androidx.compose.foundation.shape.CircleShape,
                         focusScale = 1.06f,
                         restColor = ZappColors.Glass,
                         focusColor = ZappColors.Glass,
                         ring = true,
-                        ringCorner = 42.dp,
+                        ringCorner = 34.dp,
                     ) {
                         if (person.photo != null) {
                             AsyncImage(model = person.photo, contentDescription = person.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         } else {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(initials(person.name), fontFamily = TitleFont, fontSize = TextSize.Page, color = ZappColors.Dim)
+                                Text(initials(person.name), fontFamily = TitleFont, fontSize = TextSize.Title, color = ZappColors.Dim)
                             }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(person.name, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    person.role?.let { Text(it, fontSize = TextSize.Label, color = ZappColors.Dim, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 13.sp) }
+                    person.role?.let { Text(it, fontSize = TextSize.Label, color = ZappColors.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
                 }
             }
         }
@@ -1456,14 +1578,14 @@ private fun CompanyTile(c: com.zapp.tv.data.TmdbCompany, key: String, modifier: 
             back.tryRequest()
         }
     }
-    Column(Modifier.width(128.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         FocusSurface(
             onClick = onClick,
             modifier = modifier
                 .trackedFocusRequester(back)
                 .onFocusChanged { focused = it.hasFocus }
-                .width(128.dp)
-                .height(84.dp),
+                .width(104.dp)
+                .height(68.dp),
             // A card's corners (12dp, or square with that card style) are used for both the tile and
             // its ring, so the ring follows the tile exactly.
             shape = RoundedCornerShape(12.dp),
@@ -1475,7 +1597,7 @@ private fun CompanyTile(c: com.zapp.tv.data.TmdbCompany, key: String, modifier: 
         ) {
             CompanyLogo(c, Modifier.fillMaxSize())
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(c.name, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Text(if (c.network) "Network" else "Studio", fontSize = TextSize.Label, color = ZappColors.Dim, maxLines = 1)
     }
@@ -1487,29 +1609,35 @@ private fun ReviewCard(r: com.zapp.tv.data.TmdbReview, modifier: Modifier) {
         onClick = {},
         modifier = modifier
             .width(330.dp)
-            .height(160.dp)
-            .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(16.dp)),
-        shape = RoundedCornerShape(16.dp),
+            .height(118.dp)
+            .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(14.dp)),
+        shape = RoundedCornerShape(14.dp),
         focusScale = 1f,
         restColor = ZappColors.Glass,
         focusColor = ZappColors.GlassHigh,
         ring = true,
-        ringCorner = 16.dp,
+        ringCorner = 14.dp,
     ) {
-        Column(Modifier.fillMaxSize().padding(18.dp)) {
+        // The quote mark sits in the corner, out of the way of the words.
+        Text(
+            "“",
+            fontFamily = TitleFont,
+            fontSize = TextSize.Title,
+            color = ZappColors.Brand2.copy(alpha = 0.7f),
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 14.dp),
+        )
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 r.rating?.let { rating ->
                     val stars = (rating / 2).coerceIn(0.0, 5.0)
-                    Text("★".repeat(stars.toInt()) + "☆".repeat(5 - stars.toInt()), color = ZappColors.Star, fontSize = TextSize.Small, letterSpacing = 1.sp)
+                    Text("★".repeat(stars.toInt()) + "☆".repeat(5 - stars.toInt()), color = ZappColors.Star, fontSize = TextSize.Label, letterSpacing = 1.sp)
                     Spacer(Modifier.width(10.dp))
                 }
                 Text("TMDB", color = ZappColors.Faint, fontSize = TextSize.Tag, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
-                Spacer(Modifier.weight(1f))
-                Text("“", fontFamily = TitleFont, fontSize = TextSize.Page, color = ZappColors.Brand2.copy(alpha = 0.7f))
             }
-            Spacer(Modifier.height(6.dp))
-            Text(r.text, color = ZappColors.Text, fontSize = TextSize.Small, lineHeight = 18.sp, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(r.author, color = ZappColors.Dim, fontSize = TextSize.Small, fontWeight = FontWeight.Medium, maxLines = 1)
+            Spacer(Modifier.height(4.dp))
+            Text(r.text, color = ZappColors.Text, fontSize = TextSize.Small, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(r.author, color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
