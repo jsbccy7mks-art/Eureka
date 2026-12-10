@@ -1041,14 +1041,21 @@ fun RatingGlyph(r: com.zapp.tv.data.Rating, filled: Boolean, color: Color, size:
 
 /** Dislike / Like / Love as three small buttons; pressing the current one clears it. */
 @Composable
-fun RatingButtons(current: com.zapp.tv.data.Rating?, size: Dp = 40.dp, first: androidx.compose.ui.focus.FocusRequester? = null, onRate: (com.zapp.tv.data.Rating?) -> Unit) {
+fun RatingButtons(
+    current: com.zapp.tv.data.Rating?,
+    size: Dp = 40.dp,
+    first: androidx.compose.ui.focus.FocusRequester? = null,
+    /** Which of the three [first] goes on (0 thumbs down, 1 thumbs up, 2 the heart). */
+    firstIndex: Int = 0,
+    onRate: (com.zapp.tv.data.Rating?) -> Unit,
+) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         listOf(com.zapp.tv.data.Rating.Dislike, com.zapp.tv.data.Rating.Like, com.zapp.tv.data.Rating.Love).forEachIndexed { i, r ->
             val on = current == r
             FocusSurface(
                 onClick = { onRate(if (on) null else r) },
                 modifier = Modifier.size(size),
-                focusRequester = if (i == 0) first else null,
+                focusRequester = if (i == firstIndex) first else null,
                 shape = RoundedCornerShape(50),
                 focusScale = 1.2f,
                 // Just the icon, white, with a soft shadow; no circle behind it.

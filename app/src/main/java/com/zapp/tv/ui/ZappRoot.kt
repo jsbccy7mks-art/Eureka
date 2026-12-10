@@ -1170,6 +1170,11 @@ fun ZappRoot(vm: AppViewModel) {
             val slides = remember { saverSlides(progress, library) }
             Screensaver(slides)
         }
+        // A film finished without being asked how it was: asked now, over the details page, once the player has gone.
+        val askAfter = RatePrompt.pending
+        if (askAfter != null && !vodOpen && playRequest == null) {
+            RateAskDialog(mvm, askAfter) { RatePrompt.pending = null }
+        }
         // The speed meter (Settings, Appearance), over everything.
         if (mvm.settings.speedMeter) SpeedMeter(Modifier.align(Alignment.TopEnd))
     }

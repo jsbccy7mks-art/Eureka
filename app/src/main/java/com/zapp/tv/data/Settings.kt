@@ -579,6 +579,11 @@ class Settings(context: Context) {
         get() = (prefs.getString(acct("rateHidden"), "") ?: "").split('\n').filter { it.isNotBlank() }.toSet()
         set(value) { prefs.edit().putString(acct("rateHidden"), value.joinToString("\n")).apply() }
 
+    /** Films and series seasons already asked "How was it?" at the end, this profile (a film's id, or "id:sN"). */
+    var rateAskedKeys: Set<String>
+        get() = (prefs.getString(acct("rateAsked"), "") ?: "").split('\n').filter { it.isNotBlank() }.toSet()
+        set(value) { prefs.edit().putString(acct("rateAsked"), value.joinToString("\n")).apply() }
+
     /** Teams this profile follows (JSON). */
     /** Public lists (MDBList, Trakt) added to Home, this profile. */
     var homeListsJson: String

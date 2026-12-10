@@ -388,6 +388,64 @@ fun VodPlayer(
         }
     }
 
+    // ---- "How was it?" at the end: once per film, once per season (RateAsk.kt).
+    val ratedFilm = request.video == null && request.meta.type == "movie"
+    val askSeason: Int? = remember(request.videoId) {
+        val v = request.video
+        val season = v?.season
+        val episode = v?.episode
+        // A season's last episode: nothing later in the same season (episodes still to come count, so
+        // a season that's airing waits for its real finale). Specials (season 0) aren't asked about.
+        if (season == null || season <= 0 || episode == null) null
+        else season.takeIf { request.videos.none { it.season == season && (it.episode ?: 0) > episode } }
+    }
+    val askKey: String? = when {
+        ratedFilm -> RatePrompt.key(request.meta, null)
+        askSeason != null -> RatePrompt.key(request.meta, askSeason)
+        else -> null
+    }
+    var askDone by remember(info.videoId) {
+        mutableStateOf(askKey == null || RatePrompt.asked(mvm, askKey) || (ratedFilm && mvm.ratingOf(request.meta.id) != null))
+    }
+    var rateOnEndScreen by remember(info.videoId) { mutableStateOf(false) }
+    var seasonCardOn by remember(info.videoId) { mutableStateOf(false) }
+    // Where it counts as finished: the credits (or the last 3%), or the very end.
+    val reachedEnd by remember(segments) {
+        derivedStateOf {
+            val d = player.duration
+            ended || (d > 0 && position.value >= (segments?.outro?.startMs?.takeIf { it > d / 2 } ?: (d * 0.97).toLong()))
+        }
+    }
+    // The "what to watch next" screen asks it, with the remote starting there.
+    LaunchedEffect(endScreen) {
+        if (endScreen && !askDone && askKey != null) {
+            rateOnEndScreen = true
+            askDone = true
+            RatePrompt.markAsked(mvm, askKey)
+        }
+    }
+    // A season's last episode without that screen: the card, as the credits start (with Up next).
+    val endScreenComing = suggestHere && !suggestions.isNullOrEmpty() && !endDismissed
+    val seasonEndNow = askSeason != null && (inOutro || pastFallback || reachedEnd)
+    LaunchedEffect(seasonEndNow, endScreenComing) {
+        if (seasonEndNow && !endScreenComing && !askDone && askKey != null) {
+            seasonCardOn = true
+            askDone = true
+            RatePrompt.markAsked(mvm, askKey)
+        }
+    }
+    // A film finished without that screen: asked over the details page once the player has closed.
+    val filmFinished by rememberUpdatedState(ratedFilm && reachedEnd)
+    val askDoneNow by rememberUpdatedState(askDone)
+    DisposableEffect(Unit) {
+        onDispose {
+            if (filmFinished && !askDoneNow && askKey != null && mvm.ratingOf(request.meta.id) == null) {
+                RatePrompt.markAsked(mvm, askKey)
+                RatePrompt.pending = request.meta
+            }
+        }
+    }
+
     // Next episode: a 10-second count when the credits start (only playing time counts, so pausing
     // or buffering holds it) or when the episode ends (plain seconds). If it ends part-way through the
     // count, the count carries on from where it was instead of starting again. Seeking back out of the
@@ -418,6 +476,13 @@ fun VodPlayer(
     LaunchedEffect(ended) {
         if (ended && next == null) close()
     }
+    // The end-of-season card done with (rated, or Back): the remote on to Up next, or the player.
+    val upNextFocus = remember { FocusRequester() }
+    fun seasonCardDone() {
+        seasonCardOn = false
+        if ((countdown > 0 || nextCard) && next != null) upNextFocus.tryRequest() else focus.tryRequest()
+    }
+    val cardFocusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
     // Holding Left or Right (see the key handling below).
     var scrubbing by remember { mutableStateOf(false) }
@@ -455,6 +520,11 @@ fun VodPlayer(
             .onFocusChanged { holdsFocus = it.hasFocus }
             .onPreviewKeyEvent {
                 if (it.type == KeyEventType.KeyDown) lastKey[0] = System.currentTimeMillis()
+                // Back with the end-of-season card up: just the card goes.
+                if (it.key == Key.Back && seasonCardOn && panel == VodPanel.None && !endScreen) {
+                    if (it.type == KeyEventType.KeyUp) seasonCardDone()
+                    return@onPreviewKeyEvent true
+                }
                 // Back with nothing open leaves the player, straight away, whatever else is on screen.
                 if (it.key == Key.Back && panel == VodPanel.None && !endScreen) {
                     if (it.type == KeyEventType.KeyUp) close()
@@ -476,6 +546,18 @@ fun VodPlayer(
                     return@onKeyEvent true
                 }
                 if (endScreen || panel != VodPanel.None || e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                // On the Up next or end-of-season card: arrows move between their buttons first (and
+                // only seek or open the controls when there's nowhere to move to).
+                if (!rootFocused && (seasonCardOn || nextCard || countdown > 0)) {
+                    val dir = when (e.key) {
+                        Key.DirectionLeft -> androidx.compose.ui.focus.FocusDirection.Left
+                        Key.DirectionRight -> androidx.compose.ui.focus.FocusDirection.Right
+                        Key.DirectionUp -> androidx.compose.ui.focus.FocusDirection.Up
+                        Key.DirectionDown -> androidx.compose.ui.focus.FocusDirection.Down
+                        else -> null
+                    }
+                    if (dir != null && cardFocusManager.moveFocus(dir)) return@onKeyEvent true
+                }
                 val fast = e.nativeKeyEvent.repeatCount > 4
                 // Holding Left or Right: the player's scrubbing mode, which shows each new spot
                 // straight away instead of loading properly at every step.
@@ -526,6 +608,7 @@ fun VodPlayer(
                 mvm = mvm,
                 suggestions = suggestions.orEmpty(),
                 finished = request.meta,
+                rateFirst = rateOnEndScreen,
                 onPlay = { m ->
                     save()
                     onPlaySuggestion(m)
@@ -892,8 +975,10 @@ fun VodPlayer(
             }
         }
 
-        if ((countdown > 0 || nextCard) && next != null && panel == VodPanel.None) {
-            val playNow = remember { FocusRequester() }
+        val upNextShowing = (countdown > 0 || nextCard) && next != null && panel == VodPanel.None
+        var upNextHeight by remember { mutableIntStateOf(0) }
+        if (upNextShowing && next != null) {
+            val playNow = upNextFocus
             LaunchedEffect(Unit) { playNow.tryRequest() }
             UpNextCard(
                 thumbnail = next.thumbnail ?: request.meta.background,
@@ -914,7 +999,20 @@ fun VodPlayer(
                         focus.tryRequest()
                     }
                 },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 40.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 40.dp).onGloballyPositioned { upNextHeight = it.size.height },
+            )
+        }
+        // End of a season: how's the series so far? Above Up next when that's showing.
+        if (seasonCardOn && askSeason != null && panel == VodPanel.None && !endScreen) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val above = if (upNextShowing && upNextHeight > 0) with(density) { upNextHeight.toDp() } + 12.dp else 0.dp
+            SeasonRateCard(
+                title = request.meta.name,
+                season = askSeason,
+                current = mvm.ratingOf(request.meta.id),
+                onRate = { r -> mvm.rate(request.meta, r) },
+                onDone = { seasonCardDone() },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 40.dp + above),
             )
         }
     }

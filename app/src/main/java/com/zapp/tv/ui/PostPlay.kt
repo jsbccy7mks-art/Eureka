@@ -64,14 +64,24 @@ fun PostPlayPage(
     mvm: MediaViewModel,
     suggestions: List<MediaViewModel.Suggestion>,
     finished: MetaPreview? = null,
+    /** Not rated yet: the remote starts on "How was it?" (thumbs up), then moves on to Play. */
+    rateFirst: Boolean = false,
     onPlay: (MetaPreview) -> Unit,
     onDetails: (MetaPreview) -> Unit,
 ) {
     var index by remember(suggestions) { mutableStateOf(0) }
     val s = suggestions.getOrNull(index) ?: return
     val playFocus = remember { FocusRequester() }
-    LaunchedEffect(suggestions) {
+    val rateFocus = remember { FocusRequester() }
+    LaunchedEffect(suggestions, rateFirst) {
         kotlinx.coroutines.delay(200)
+        if (rateFirst && finished != null) rateFocus.tryRequest() else playFocus.tryRequest()
+    }
+    // Rated: a moment to see it lit, then on to Play.
+    var rated by remember { mutableStateOf(0) }
+    LaunchedEffect(rated) {
+        if (rated == 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(450)
         playFocus.tryRequest()
     }
     // Get it ready to play while you look (films).
@@ -113,10 +123,27 @@ fun PostPlayPage(
 
         // One optional press: how was the film you just watched?
         if (finished != null) {
-            Row(Modifier.align(Alignment.TopStart).padding(start = 64.dp, top = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("How was ${finished.name}?", color = ZappColors.Dim, fontSize = TextSize.Body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 320.dp))
+            Row(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 64.dp, top = 40.dp)
+                    // Back here skips the question (on to Play) rather than leaving the screen.
+                    .onPreviewKeyEvent { e ->
+                        if (e.key == Key.Back || e.key == Key.Escape) {
+                            if (e.type == KeyEventType.KeyUp) playFocus.tryRequest()
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("How was ${finished.name}?", color = if (rateFirst) ZappColors.Text else ZappColors.Dim, fontSize = TextSize.Body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 320.dp))
                 Spacer(Modifier.width(14.dp))
-                RatingButtons(mvm.ratingOf(finished.id), size = 36.dp) { r -> mvm.rate(finished, r) }
+                RatingButtons(mvm.ratingOf(finished.id), size = 36.dp, first = rateFocus, firstIndex = 1) { r ->
+                    mvm.rate(finished, r)
+                    rated++
+                }
             }
         }
         AnimatedContent(

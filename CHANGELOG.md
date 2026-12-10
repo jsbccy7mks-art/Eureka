@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.99.27
+
+**New**
+- "How was it?" when you finish something:
+  - A film: when the credits start, the "what to watch next" screen opens on "How was <film>?",
+    with the remote on thumbs up. Pick thumbs down, thumbs up or the heart and the remote moves on
+    to Play; Back or Down skips it. If that screen doesn't come up, it asks over the details page
+    once the player closes.
+  - A series: at the credits of each season's last episode, a small card asks "How's <series> so
+    far?", above the Up next card when there's another season. Your rating so far is lit, so you
+    can keep it or change it. Back closes just the card.
+  - Each film is asked about once (never if you've already rated it), and each season once.
+
+**Fixed**
+- Up next: Left and Right move between Play now and Keep watching instead of skipping through the
+  credits.
+
 ## 0.99.26
 
 **Fixed**
