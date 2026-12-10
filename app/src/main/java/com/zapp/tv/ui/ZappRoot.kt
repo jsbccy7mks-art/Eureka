@@ -935,21 +935,13 @@ fun ZappRoot(vm: AppViewModel) {
             )
         }
 
-        // Details glide in over the page and fade away again; opened from a card, the card's picture
-        // grows to fill the screen first.
+        // Details fade in over the page and fade away again (a plain fade, no zoom).
         var shownDetail by remember { mutableStateOf<DetailRequest?>(null) }
         if (detail != null) shownDetail = detail
-        var growing by remember { mutableStateOf<CardLaunch.Shot?>(null) }
-        val seenDetail = remember { arrayOfNulls<String>(1) }
-        val openId = detail?.takeIf { it.credits == null }?.id
-        if (openId != seenDetail[0]) {
-            seenDetail[0] = openId
-            growing = if (openId != null && !FocusStyle.lite) CardLaunch.take(openId) else null
-        }
         AnimatedVisibility(
             visible = detail != null,
-            enter = fadeIn(tween(260)) + androidx.compose.animation.scaleIn(tween(320), initialScale = 0.97f),
-            exit = fadeOut(tween(180)) + androidx.compose.animation.scaleOut(tween(180), targetScale = 0.985f),
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(180)),
         ) {
             shownDetail?.let { d -> androidx.compose.runtime.key(d.type, d.id) {
                 fun back() {
@@ -999,8 +991,6 @@ fun ZappRoot(vm: AppViewModel) {
                 }
             } }
         }
-
-        growing?.let { shot -> androidx.compose.runtime.key(shot) { CardGrow(shot) { if (growing === shot) growing = null } } }
 
         // Gentle dark corners over the pages (not over a film).
         if (!FocusStyle.lite) Vignette()

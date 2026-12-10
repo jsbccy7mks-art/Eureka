@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.25
+
+**Changed**
+- Opening a title is a plain fade again: the card no longer grows to fill the screen first.
+- Scores: the audience score now has its popcorn logo and Metacritic its own logo, instead of
+  "AUD" and "MC".
+
 ## 0.99.24
 
 **Changed**

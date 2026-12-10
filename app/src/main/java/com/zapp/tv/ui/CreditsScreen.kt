@@ -411,18 +411,12 @@ private fun CreditPoster(
     val imdb by produceState<String?>(null, item.type, item.id, anyMarks) {
         if (anyMarks) value = runCatching { mvm.tmdb.imdbId(item) }.getOrNull()
     }
-    val place = remember { CardPlace() }
     Column(Modifier.fillMaxWidth()) {
         FocusSurface(
-            onClick = {
-                // Its id is worked out after the press, so the next details page to open grows from here.
-                CardLaunch.record(null, place, item.poster, item.backdrop)
-                onClick()
-            },
+            onClick = onClick,
             modifier = modifier
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .cardPlace(place),
+                .aspectRatio(2f / 3f),
             onFocusChange = { if (it) onFocus() },
             shape = RoundedCornerShape(10.dp),
             focusScale = 1f,

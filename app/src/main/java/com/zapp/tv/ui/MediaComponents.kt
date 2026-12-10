@@ -222,20 +222,13 @@ fun PosterCard(
 ) {
     val wide = landscape || meta.posterShape == "landscape"
     val w = width ?: if (wide) 208.dp else PosterWidth
-    // Where it is, so the details page can grow out of it when pressed.
-    val place = remember { CardPlace() }
     Column(Modifier.width(w)) {
         FocusSurface(
-            onClick = {
-                val shown = if (landscape && meta.posterShape != "landscape") meta.background ?: meta.poster else meta.poster ?: fallbackPoster(meta.id)
-                CardLaunch.record(meta.id, place, shown, meta.background)
-                onClick()
-            },
+            onClick = onClick,
             onLongClick = onLongClick,
             modifier = modifier
                 .fillMaxWidth()
-                .aspectRatio(if (wide) WideAspect else 2f / 3f)
-                .cardPlace(place),
+                .aspectRatio(if (wide) WideAspect else 2f / 3f),
             onFocusChange = { if (it) onFocus() },
             shape = RoundedCornerShape(10.dp),
             focusScale = 1f,
@@ -657,6 +650,11 @@ private val SCORE_LOGOS = mapOf(
     "RT" to ICONS + "rotten-tomatoes.png",
     "Letterboxd" to ICONS + "letterboxd.png",
 )
+/** Logos kept in the app (no open icon set has them): the logo, and its width over its height. */
+private val LOCAL_SCORE_LOGOS = mapOf(
+    "Audience" to (com.zapp.tv.R.drawable.score_popcorn to 73f / 96f),
+    "Metacritic" to (com.zapp.tv.R.drawable.score_metacritic to 1f),
+)
 
 /**
  * Every score as a small card: the site's logo (or a small lettered badge) and the number. IMDb comes from the add-on when MDBList isn't connected.
@@ -682,8 +680,16 @@ fun ScoreCards(list: List<com.zapp.tv.data.RatingBadge>, imdb: String?, modifier
                 // The site's own logo (from the open selfh.st icon set, loaded when shown); a small
                 // lettered badge for the ones it doesn't have, or while it loads.
                 val logo = SCORE_LOGOS[r.source]
+                val local = LOCAL_SCORE_LOGOS[r.source]
                 var logoFailed by remember(logo) { mutableStateOf(logo == null) }
-                if (!logoFailed) {
+                if (local != null) {
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.res.painterResource(local.first),
+                        contentDescription = r.source,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier.height(18.dp).aspectRatio(local.second),
+                    )
+                } else if (!logoFailed) {
                     coil3.compose.AsyncImage(
                         model = logo,
                         contentDescription = r.source,

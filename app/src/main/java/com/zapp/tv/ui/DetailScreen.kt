@@ -1757,19 +1757,13 @@ private fun TmdbRow(title: String, items: List<com.zapp.tv.data.TmdbItem>, onOpe
                     var focused by remember { mutableStateOf(false) }
                     val wide = focused && item.backdrop != null
                     val w by androidx.compose.animation.core.animateDpAsState(if (wide) 300.dp else 114.dp, androidx.compose.animation.core.tween(220), label = "tw")
-                    val place = remember { CardPlace() }
                     FocusSurface(
-                        onClick = {
-                            // The next details page grows out of this card (its id is worked out after the press).
-                            CardLaunch.record(null, place, if (wide) item.backdrop else item.poster ?: item.backdrop, item.backdrop)
-                            onOpen(item)
-                        },
+                        onClick = { onOpen(item) },
                         onFocusChange = { focused = it },
                         modifier = Modifier
                             .rememberFocus(memory, item.type + item.id)
                             .width(w)
-                            .height(171.dp)
-                            .cardPlace(place),
+                            .height(171.dp),
                         shape = RoundedCornerShape(10.dp),
                         focusScale = 1f,
                         restColor = ZappColors.Glass,
