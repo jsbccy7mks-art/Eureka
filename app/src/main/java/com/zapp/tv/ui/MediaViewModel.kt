@@ -1172,7 +1172,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         val pid = settings.profileId
         val progress = runCatching { zapp.mediaDao.allProgress(pid) }.getOrDefault(emptyList())
         val lastSeen = progress.groupBy { it.metaId }.mapValues { (_, rows) -> rows.maxOf { it.updatedAt } }
-        fun nameOf(id: String, fallback: String) = showArt[id]?.name?.takeIf { it.isNotBlank() } ?: fallback.takeIf { it.isNotBlank() && !it.startsWith("tt") } ?: runCatching { repo.meta("series", id)?.preview?.name }.getOrNull() ?: fallback
+        suspend fun nameOf(id: String, fallback: String) = showArt[id]?.name?.takeIf { it.isNotBlank() } ?: fallback.takeIf { it.isNotBlank() && !it.startsWith("tt") } ?: runCatching { repo.meta("series", id)?.preview?.name }.getOrNull() ?: fallback
         val fromContinue = runCatching { zapp.mediaDao.hiddenProgress(pid) }.getOrDefault(emptyList()).distinctBy { it.metaId }.map { w ->
             HiddenTitle(w.metaId, nameOf(w.metaId, w.name), listOfNotNull("Continue watching", w.episodeLabel?.substringBefore(",")?.takeIf { it.isNotBlank() }).joinToString("  ·  "), false)
         }
