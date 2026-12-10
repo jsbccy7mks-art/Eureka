@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.99.20
+
+**Changed**
+- Details page, cast and crew: Behind the camera and Cast now use the full width (about eight
+  people across instead of five). Your rating (series) is a small set of buttons at the end of the
+  first heading, and the release date, runtime, age rating, country, awards and scores sit in a
+  line underneath, instead of a column taking up half the page.
+- Network and studio logos are shown in their own colours on white tiles (on the details page and
+  on the network's or studio's page), instead of all white.
+
+**Fixed**
+- The focus ring on a network or studio logo now follows the tile's corners exactly, and the tile
+  no longer turns purple when you're on it.
+- The ring on the first logo or photo in a row is no longer cut off on its left edge.
+
 ## 0.99.19
 
 **Fixed**

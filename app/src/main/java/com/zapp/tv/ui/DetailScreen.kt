@@ -1265,62 +1265,80 @@ internal fun CastSection(
         if (e.personId != null) onCredits(CreditsRef(personId = e.personId, name = e.name, photo = e.photo), e.key)
         else onSearchPerson(e.name)
     }
+    val hasCrew = crew.isNotEmpty() || company != null
+    // Series: rate it here, small, at the end of the first heading (films have the buttons with the story).
+    val rateHere = meta.type == "series" && mvm != null
+    @Composable
+    fun Heading(title: String, withRating: Boolean) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
+            if (withRating && mvm != null) {
+                Text("Your rating", fontSize = TextSize.Small, color = ZappColors.Dim)
+                Spacer(Modifier.width(10.dp))
+                RatingButtons(mvm.ratingOf(meta.id), size = 30.dp) { r -> mvm.rate(meta, r) }
+            }
+        }
+    }
     Column(
         modifier
             .fillMaxWidth()
             .padding(top = 78.dp, bottom = 30.dp),
     ) {
-        Row(Modifier.padding(horizontal = 56.dp)) {
-            Column(Modifier.weight(1.5f)) {
-                if (crew.isNotEmpty() || company != null) {
-                    Text("Behind the camera", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(10.dp))
-                    PeopleRow(
-                        entries = crew,
-                        returnTo = returnTo,
-                        onReturned = onReturned,
-                        onOpen = ::openPerson,
-                        company = company,
-                        onCompany = { c -> onCredits(CreditsRef(company = c, name = c.name, series = meta.type == "series"), "c:${c.id}") },
-                    )
-                    Spacer(Modifier.height(16.dp))
+        // Full width: behind the camera (the network or studio first), then the cast.
+        if (hasCrew) {
+            Heading("Behind the camera", withRating = rateHere)
+            Spacer(Modifier.height(10.dp))
+            PeopleRow(
+                entries = crew,
+                returnTo = returnTo,
+                onReturned = onReturned,
+                onOpen = ::openPerson,
+                company = company,
+                onCompany = { c -> onCredits(CreditsRef(company = c, name = c.name, series = meta.type == "series"), "c:${c.id}") },
+            )
+            Spacer(Modifier.height(16.dp))
+        }
+        if (cast.isNotEmpty()) {
+            Heading("Cast", withRating = rateHere && !hasCrew)
+            Spacer(Modifier.height(10.dp))
+            PeopleRow(cast, returnTo, onReturned, ::openPerson)
+        } else if (!hasCrew && rateHere) {
+            Heading("", withRating = true)
+        }
+
+        // The rest in a line or two underneath: who made it (without TMDB), when, how long, the age
+        // rating, where from, awards, and the scores.
+        val names = if (hasCrew) emptyList() else {
+            val creators = tmdb?.createdBy?.takeIf { it.isNotEmpty() } ?: if (meta.type == "series") detail?.writers else null
+            listOfNotNull(
+                creators?.take(2)?.joinToString(", ")?.ifBlank { null }?.let { "Created by $it" },
+                tmdb?.network?.takeIf { meta.type == "series" }?.let { "Network $it" },
+                detail?.directors?.take(2)?.joinToString(", ")?.ifBlank { null }?.let { "Directed by $it" },
+                (tmdb?.writers?.takeIf { it.isNotEmpty() } ?: detail?.writers?.takeIf { meta.type != "series" })?.take(2)?.joinToString(", ")?.ifBlank { null }?.let { "Written by $it" },
+                tmdb?.music?.take(2)?.joinToString(", ")?.ifBlank { null }?.let { "Music by $it" },
+            )
+        }
+        val released = (detail?.released?.take(10) ?: meta.releaseInfo)?.let { r ->
+            runCatching { java.time.LocalDate.parse(r).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.UK)) }.getOrDefault(r)
+        }
+        val facts = listOfNotNull(
+            released?.ifBlank { null },
+            prettyRuntime(detail?.runtime),
+            tmdb?.certification?.let { "Rated $it" },
+            detail?.country?.ifBlank { null },
+        )
+        val scores = meta.type == "series" && (ratings.isNotEmpty() || meta.imdbRating != null)
+        if (names.isNotEmpty() || facts.isNotEmpty() || !detail?.awards.isNullOrBlank() || scores) {
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    if (names.isNotEmpty()) Text(names.joinToString("  ·  "), color = ZappColors.Text, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = ZappColors.Dim, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    detail?.awards?.takeIf { it.isNotBlank() }?.let { Text(it, color = ZappColors.Faint, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
-                if (cast.isNotEmpty()) {
-                    Text("Cast", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(10.dp))
-                    PeopleRow(cast, returnTo, onReturned, ::openPerson)
-                }
-            }
-            Spacer(Modifier.width(36.dp))
-            Column(Modifier.weight(1f)) {
-                // Series: rate it here (films have the buttons with the story).
-                if (meta.type == "series" && mvm != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Your rating", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.width(12.dp))
-                        RatingButtons(mvm.ratingOf(meta.id), size = 38.dp) { r -> mvm.rate(meta, r) }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                }
-                Text("Credits", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(12.dp))
-                // Who made it is in the row beside, with photos; without TMDB it's listed here.
-                if (crew.isEmpty() && company == null) {
-                    val creators = tmdb?.createdBy?.takeIf { it.isNotEmpty() } ?: if (meta.type == "series") detail?.writers else null
-                    CreditLine("Created by", creators?.take(2)?.joinToString(", ")?.ifBlank { null })
-                    CreditLine("Network", tmdb?.network?.takeIf { meta.type == "series" })
-                    CreditLine("Directed by", detail?.directors?.take(2)?.joinToString(", ")?.ifBlank { null })
-                    CreditLine("Written by", (tmdb?.writers?.takeIf { it.isNotEmpty() } ?: detail?.writers?.takeIf { meta.type != "series" })?.take(2)?.joinToString(", ")?.ifBlank { null })
-                    CreditLine("Music by", tmdb?.music?.take(2)?.joinToString(", ")?.ifBlank { null })
-                }
-                CreditLine("Released", detail?.released?.take(10) ?: meta.releaseInfo)
-                CreditLine("Runtime", prettyRuntime(detail?.runtime))
-                CreditLine("Rated", tmdb?.certification)
-                CreditLine("Country", detail?.country)
-                CreditLine("Awards", detail?.awards)
-                // Series show every score here (films have them with the story).
-                if (meta.type == "series" && (ratings.isNotEmpty() || meta.imdbRating != null)) {
-                    Spacer(Modifier.height(10.dp))
+                if (scores) {
+                    Spacer(Modifier.width(16.dp))
                     ScoreCards(ratings, meta.imdbRating)
                 }
             }
@@ -1377,8 +1395,14 @@ private fun PeopleRow(
             requesters[key]?.tryRequest()
         }
     }
-    MinimalScrolling {
-        LazyRow(state = state, modifier = Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    // Full width, starting at the page's margin, so the ring on the first one has room (not cut off).
+    RowScrolling(56.dp) {
+        LazyRow(
+            state = state,
+            modifier = Modifier.fillMaxWidth().restoreFocus(memory),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 56.dp),
+        ) {
             if (company != null) item(key = "company") {
                 CompanyTile(company, "c:${company.id}", Modifier.rememberFocus(memory, "company"), returnTo, onReturned) { onCompany(company) }
             }
@@ -1440,12 +1464,14 @@ private fun CompanyTile(c: com.zapp.tv.data.TmdbCompany, key: String, modifier: 
                 .onFocusChanged { focused = it.hasFocus }
                 .width(128.dp)
                 .height(84.dp),
-            shape = RoundedCornerShape(16.dp),
+            // A card's corners (12dp, or square with that card style) are used for both the tile and
+            // its ring, so the ring follows the tile exactly.
+            shape = RoundedCornerShape(12.dp),
             focusScale = 1.06f,
-            restColor = ZappColors.Glass,
-            focusColor = ZappColors.Glass,
+            restColor = Color.White,
+            focusColor = Color.White,
             ring = true,
-            ringCorner = 16.dp,
+            ringCorner = 12.dp,
         ) {
             CompanyLogo(c, Modifier.fillMaxSize())
         }

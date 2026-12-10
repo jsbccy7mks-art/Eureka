@@ -42,7 +42,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -351,11 +350,11 @@ private fun PersonHeader(ref: CreditsRef, p: TmdbPersonPage?, films: Int, series
     }
 }
 
-/** The network's or studio's logo (in white), its name, and how many titles it has. */
+/** The network's or studio's logo, its name, and how many titles it has. */
 @Composable
 private fun CompanyHeader(c: TmdbCompany, tab: String, total: Int) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        CompanyLogo(c, Modifier.width(176.dp).height(96.dp), big = true)
+        CompanyLogo(c, Modifier.width(176.dp).height(96.dp).clip(RoundedCornerShape(14.dp)), big = true)
         Spacer(Modifier.width(24.dp))
         Column {
             MovieTitle(c.name, 30.sp, maxLines = 1)
@@ -370,27 +369,21 @@ private fun CompanyHeader(c: TmdbCompany, tab: String, total: Int) {
     }
 }
 
-/** A network's or studio's logo in white on glass (logos come in every colour), or its name if there's no logo. */
+/** A network's or studio's logo in its own colours on white (as TMDB shows them), or its name if there's no logo. */
 @Composable
 internal fun CompanyLogo(c: TmdbCompany, modifier: Modifier, big: Boolean = false) {
-    Box(
-        modifier
-            .clip(lookShape(RoundedCornerShape(16.dp)))
-            .background(Color(0x1FFFFFFF)),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(modifier.background(Color.White), contentAlignment = Alignment.Center) {
         if (c.logo != null) {
             AsyncImage(
                 model = c.logo,
                 contentDescription = c.name,
                 contentScale = ContentScale.Fit,
-                colorFilter = ColorFilter.tint(Color.White),
-                modifier = Modifier.fillMaxSize().padding(horizontal = if (big) 22.dp else 16.dp, vertical = if (big) 20.dp else 18.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = if (big) 22.dp else 16.dp, vertical = if (big) 20.dp else 16.dp),
             )
         } else {
             Text(
                 c.name,
-                color = Color.White,
+                color = Color(0xFF15161C),
                 fontSize = if (big) TextSize.Heading else TextSize.Small,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
