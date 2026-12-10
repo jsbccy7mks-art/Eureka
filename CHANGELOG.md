@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.99.14
+
+**Fixed**
+- Leaving a Dolby Vision or HDR film (Sources, Back, a lighter version, or details from the end
+  screen) now lets go of the video decoder completely and uses a fresh player for the next film.
+  Before, a stopped player kept its decoder, which on some boxes left the TV in Dolby Vision or HDR
+  output: a black screen or wrong colours until the box was restarted. Other films are stopped as
+  before.
+
+**New**
+- Missed Skip intro (or Skip recap)? Pressing a button to bring the player up while you are still
+  inside the intro offers it again: it comes back when the controls close or after a seek or pause,
+  and it shows above the controls too (Up from the seek bar reaches it).
+
 ## 0.99.13
 
 **Changed**

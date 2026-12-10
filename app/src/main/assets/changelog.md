@@ -1,5 +1,66 @@
 # Changelog
 
+## 0.99.14
+
+**Fixed**
+- Leaving a Dolby Vision or HDR film (Sources, Back, a lighter version, or details from the end
+  screen) now lets go of the video decoder completely and uses a fresh player for the next film.
+  Before, a stopped player kept its decoder, which on some boxes left the TV in Dolby Vision or HDR
+  output: a black screen or wrong colours until the box was restarted. Other films are stopped as
+  before.
+
+**New**
+- Missed Skip intro (or Skip recap)? Pressing a button to bring the player up while you are still
+  inside the intro offers it again: it comes back when the controls close or after a seek or pause,
+  and it shows above the controls too (Up from the seek bar reaches it).
+
+## 0.99.13
+
+**Changed**
+- The film player's title, badges and buttons are smaller, and the whole thing sits lower on the
+  screen, closer to the bottom edge.
+
+## 0.99.12
+
+**Changed**
+- A new look for the film and episode player. Everything sits at the bottom; the clock and when
+  it ends stay top right. On the left, the title with badges for what's actually playing: the
+  resolution (4K, 1080p) filled in your theme's colours, then Dolby Vision or HDR10, Dolby Atmos
+  or DTS, and 5.1 or 7.1. After them, the year, length and genre (or the season, episode and its
+  name). A long title puts the badges on a line under it.
+- The seek bar runs the full width with the time so far on its left and the full length on its
+  right, and the playhead always shows.
+- One centred row of buttons under the bar: back 10, play/pause and forward 10, then Audio,
+  Subtitles, Sources, Picture, Night mode, Stream info (and Next episode). The button you're on
+  gets a ring in your theme's colours, and its name and setting appear just under it. Down from the
+  bar goes straight to play/pause.
+- The paused view and the quick bar while seeking use the same title line and seek bar.
+
+## 0.99.11
+
+**New**
+- UFC and boxing in Sports. Follow them under Leagues, Fight sports, and Sports gets a Fights
+  section: every upcoming UFC event and boxing fight, by day for the week ahead and then Later,
+  plus the last week's results with how each one ended ("Benavidez stopped Cieślak in the third
+  round").
+- Each fight card shows the two fighters, the start time and, when the fight is in your TV guide,
+  the channel it's on. OK plays that channel (or sets a reminder if it hasn't started). Fights are
+  found in the guide by the fighters' names or the event ("UFC 335"), allowing for main cards that
+  start in the early hours.
+- While a fight night is on one of your channels, it takes the big panel at the top of Sports
+  (unless one of your teams is playing).
+- Every fight needs your own TheSportsDB key (Phone setup, Accounts, TheSportsDB). With the free
+  key, Sports shows the next and last event only, and says so.
+- A Fights row on Home, just below Your teams: fights on now and in the week ahead, in the same
+  style as the match cards (deep red for UFC, deep gold for boxing). Hide or move it in Settings,
+  Home layout.
+
+**Changed**
+- Your teams on Home uses smaller cards, the same size as your other landscape rows (and following
+  the row's size setting). Each card is split diagonally in the two clubs' colours, taken from their
+  crests, with each crest drawn big and faint in its corner, the score or kick-off time between the
+  crests and the channel along the bottom.
+
 ## 0.99.10
 
 **Fixed**

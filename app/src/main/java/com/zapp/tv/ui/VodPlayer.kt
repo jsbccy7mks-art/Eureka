@@ -322,6 +322,10 @@ fun VodPlayer(
         inRecap && mvm.settings.skipRecap > 0 -> segments?.recap
         else -> null
     }
+    // "Skip intro" / "Skip recap" is offered (rather than done by itself) while inside one.
+    val skipAsked = skipTarget != null && !((skipTarget == segments?.intro && mvm.settings.skipIntro == 2) || (skipTarget == segments?.recap && mvm.settings.skipRecap == 2))
+    // The same button shown with the controls (Up from the seek bar reaches it).
+    val skipInControls = remember { FocusRequester() }
     var autoSkipped by remember(info.videoId) { mutableStateOf(setOf<Long>()) }
     LaunchedEffect(skipTarget) {
         val t = skipTarget ?: return@LaunchedEffect
@@ -674,6 +678,35 @@ fun VodPlayer(
         ) {
             BottomScrim(bottom = 10.dp) {
                 Column {
+                // Skip intro / recap, still offered with the controls up (it may have been missed).
+                AnimatedVisibility(visible = skipAsked && countdown <= 0 && !endScreen) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                            .onPreviewKeyEvent { e ->
+                                // Up from the button puts the controls away, like Up from the seek bar.
+                                if (e.key == Key.DirectionUp) {
+                                    if (e.type == KeyEventType.KeyDown) panel = VodPanel.None
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        val seg = skipTarget
+                        SkipPill(
+                            if (seg == segments?.recap && !inIntro) "Skip recap" else "Skip intro",
+                            remaining = seg?.let { ((it.endMs - position.value).toFloat() / (it.endMs - it.startMs).coerceAtLeast(1)).coerceIn(0f, 1f) } ?: 0f,
+                            requester = skipInControls,
+                        ) {
+                            skipTarget?.let { player.seekTo(it.endMs) }
+                            panel = VodPanel.None
+                            focus.tryRequest()
+                        }
+                    }
+                }
                 PlayerInfoBlock(playback, request, info, synopsis = false)
                 Spacer(Modifier.height(8.dp))
                 VodControls(
@@ -693,7 +726,7 @@ fun VodPlayer(
                     chapterAt = chapterAt,
                     thumbs = thumbs,
                     // Up from the top of the controls puts them away, like Back.
-                    onUpFromTop = { panel = VodPanel.None },
+                    onUpFromTop = { if (skipAsked && countdown <= 0) { skipInControls.tryRequest() } else { panel = VodPanel.None } },
                     entry = controlsEntry,
                 )
                 }
@@ -811,15 +844,16 @@ fun VodPlayer(
         }
 
         // "Skip intro" / "Skip recap": already selected, so one press of OK skips. It goes after 10
-        // seconds (the controls still have the intro marked on the seek bar).
+        // seconds, and comes back whenever the player is brought up again (a button that opens the
+        // controls, or seeks or pauses) while still inside the intro.
         var skipTimedOut by remember(skipTarget?.startMs) { mutableStateOf(false) }
-        LaunchedEffect(skipTarget?.startMs) {
+        LaunchedEffect(skipTarget?.startMs, panel, barTick) {
             if (skipTarget == null) return@LaunchedEffect
+            skipTimedOut = false
             delay(10_000)
             skipTimedOut = true
         }
-        val showSkip = skipTarget != null && !skipTimedOut && panel == VodPanel.None && countdown <= 0 && !endScreen &&
-            !((skipTarget == segments?.intro && mvm.settings.skipIntro == 2) || (skipTarget == segments?.recap && mvm.settings.skipRecap == 2))
+        val showSkip = skipAsked && !skipTimedOut && panel == VodPanel.None && countdown <= 0 && !endScreen
         AnimatedVisibility(
             visible = showSkip,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 48.dp),

@@ -82,7 +82,12 @@ class Playback(
         .setConnectTimeoutMs(10_000)
         .setReadTimeoutMs(15_000)
 
-    val player: ExoPlayer = createPlayer(context, settings.largeBuffer, dataSourceFactory)
+    /**
+     * The player. After a Dolby Vision or HDR film it is replaced by a fresh one (see
+     * [stopAndLetGoOfPicture]), so always read it when needed rather than keeping a copy.
+     */
+    var player: ExoPlayer by mutableStateOf(createPlayer(context, settings.largeBuffer, dataSourceFactory))
+        private set
 
     // ---- pause and rewind live TV (see Timeshift)
     private val timeshift = com.zapp.tv.data.Timeshift((context.applicationContext as com.zapp.tv.ZappApp).sharedHttp, context.cacheDir)
@@ -807,6 +812,38 @@ class Playback(
         media = null
         buffering = false
         error = null
+    }
+
+    /** Whether the picture playing now is Dolby Vision or HDR. */
+    fun playingHdr(): Boolean {
+        val v = player.videoFormat ?: return false
+        if (v.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || v.codecs?.startsWith("dvh") == true || v.codecs?.startsWith("dva") == true) return true
+        val transfer = v.colorInfo?.colorTransfer
+        return transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG
+    }
+
+    /**
+     * Stops the film and leaves the screen it was on. After Dolby Vision or HDR the video decoder
+     * is let go of completely, not just parked: a stopped player keeps its decoder, and some boxes
+     * then stay in Dolby Vision/HDR output while the app's own (ordinary) screens are drawn, which
+     * shows as a black screen or wrong colours until the box is restarted. Releasing the player
+     * frees the decoder so the TV drops back to its normal picture; a fresh player is made for
+     * whatever plays next. Anything else is just stopped, as before.
+     */
+    fun stopAndLetGoOfPicture() {
+        val hdr = playingHdr()
+        stop()
+        if (hdr) rebuildPlayer()
+    }
+
+    private fun rebuildPlayer() {
+        val old = player
+        old.removeListener(listener)
+        player = createPlayer(context, settings.largeBuffer, dataSourceFactory)
+        player.addListener(listener)
+        // The night-mode sound effect belongs to the old player's audio session.
+        applyBoost()
+        runCatching { old.release() }
     }
 
     fun release() {

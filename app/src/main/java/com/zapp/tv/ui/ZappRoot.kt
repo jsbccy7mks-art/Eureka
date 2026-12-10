@@ -964,7 +964,7 @@ fun ZappRoot(vm: AppViewModel) {
                     currentStream?.let { s -> if (streamStartedAt > 0 && System.currentTimeMillis() - streamStartedAt < 120_000) mvm.sourceStats.switchedAway(s) }
                     val at = playback.player.currentPosition
                     vodOpen = false
-                    playback.stop()
+                    playback.stopAndLetGoOfPicture()
                     playRequest = pr.copy(resumeMs = at, autoPlay = false)
                 },
                 onLighter = {
@@ -973,7 +973,7 @@ fun ZappRoot(vm: AppViewModel) {
                     val at = playback.player.currentPosition.takeIf { it > 0 } ?: pr.resumeMs
                     cancelStart()
                     vodOpen = false
-                    playback.stop()
+                    playback.stopAndLetGoOfPicture()
                     currentStream = null
                     playRequest = pr.copy(
                         resumeMs = at, autoPlay = true, attempt = 0, notice = null,
@@ -998,7 +998,7 @@ fun ZappRoot(vm: AppViewModel) {
                 onSuggestionDetails = { m ->
                     vodOpen = false
                     playRequest = null
-                    playback.stop()
+                    playback.stopAndLetGoOfPicture()
                     detail = DetailRequest(m.type, m.id, m)
                 },
                 onPlayNext = { next ->
@@ -1010,7 +1010,7 @@ fun ZappRoot(vm: AppViewModel) {
                     cancelStart()
                     vodOpen = false
                     playRequest = null
-                    playback.stop()
+                    playback.stopAndLetGoOfPicture()
                     requestContentFocus(60)
                 },
             )
