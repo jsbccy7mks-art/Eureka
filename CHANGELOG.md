@@ -15,6 +15,15 @@
   (unless one of your teams is playing).
 - Every fight needs your own TheSportsDB key (Phone setup, Accounts, TheSportsDB). With the free
   key, Sports shows the next and last event only, and says so.
+- A Fights row on Home, just below Your teams: fights on now and in the week ahead, in the same
+  style as the match cards (deep red for UFC, deep gold for boxing). Hide or move it in Settings,
+  Home layout.
+
+**Changed**
+- Your teams on Home uses smaller cards, the same size as your other landscape rows (and following
+  the row's size setting). Each card is split diagonally in the two clubs' colours, taken from their
+  crests, with each crest drawn big and faint in its corner, the score or kick-off time between the
+  crests and the channel along the bottom.
 
 ## 0.99.10
 

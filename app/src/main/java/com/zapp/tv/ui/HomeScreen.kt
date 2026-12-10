@@ -180,6 +180,9 @@ fun HomeScreen(
     // Your teams: what's on now or in the next 24 hours.
     LaunchedEffect(Unit) { vm.refreshSports() }
     val sportsSoon = vm.fixtures.filter { val n = System.currentTimeMillis(); it.liveAt(n) || (it.start > n && it.start < n + 24 * 3_600_000L) }.take(10)
+    // Fights: on now, then the week ahead.
+    val fightsSoon = vm.fights.filter { val n = System.currentTimeMillis(); !it.off && (it.liveAt(n) || (it.start > n && it.start < n + 7 * 86_400_000L)) }
+        .sortedWith(compareBy({ !it.liveAt(System.currentTimeMillis()) }, { it.start })).take(20)
     val sportsScope = rememberCoroutineScope()
     // Public lists you've added (MDBList, Trakt): fetched once, then kept.
     LaunchedEffect(layout) { mvm.loadListRows(layout.filter { it.on && it.id.startsWith("list:") }.map { it.id }) }
@@ -195,6 +198,7 @@ fun HomeScreen(
             LIBRARY_ROW -> libraryPreviews.isNotEmpty()
             COLLECTIONS_ROW -> mvm.collections.isNotEmpty()
             SPORTS_ROW -> !mvm.isKids && sportsSoon.isNotEmpty()
+            FIGHTS_ROW -> !mvm.isKids && fightsSoon.isNotEmpty()
             else -> when {
                 r.id.startsWith(TASTE_ROW) -> (tasteRows[r.id]?.size ?: 0) >= 3 && clusters.size > r.id.removePrefix(TASTE_ROW).toInt()
                 r.id.startsWith("kids:") -> (kidsRows[r.id]?.items?.size ?: 0) >= 3
@@ -339,10 +343,35 @@ fun HomeScreen(
                     ) {
                         items(sportsSoon, key = { it.id }) { e ->
                             Box(Modifier.onFocusChanged { if (it.hasFocus) { lastFocus = HomeFocus(row.id, e.id); moves++ } }) {
-                                MatchCard(e, now, tf, live = e.liveAt(now), hit = rememberGuideHit(vm, e), goals = vm.matchGoals[e.id].orEmpty()) {
+                                HomeMatchCard(e, now, tf, cardWidth(row.size, true), live = e.liveAt(now), hit = rememberGuideHit(vm, e)) {
                                     sportsScope.launch {
                                         val hits = vm.channelsFor(e)
                                         val h = hits.firstOrNull()
+                                        when {
+                                            h == null -> vm.showToast("Couldn't find ${e.title} in your TV guide")
+                                            h.start > now + 15 * 60_000L -> vm.showToast("${e.title} starts at ${tf.format(h.start)} on ${h.channelName}")
+                                            else -> vm.channelById(h.channelId)?.let(onPlayChannel)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (row.id == FIGHTS_ROW) {
+                Column {
+                    RowHeader(row.name ?: "Fights", "on now and the week ahead")
+                    val now = System.currentTimeMillis()
+                    val tf = rememberTimeFormat()
+                    androidx.compose.foundation.lazy.LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(start = RowInset, end = RowInset),
+                    ) {
+                        items(fightsSoon, key = { it.id }) { e ->
+                            Box(Modifier.onFocusChanged { if (it.hasFocus) { lastFocus = HomeFocus(row.id, e.id); moves++ } }) {
+                                HomeFightCard(e, now, tf, cardWidth(row.size, true), hit = rememberGuideHit(vm, e)) {
+                                    sportsScope.launch {
+                                        val h = vm.channelsFor(e).firstOrNull()
                                         when {
                                             h == null -> vm.showToast("Couldn't find ${e.title} in your TV guide")
                                             h.start > now + 15 * 60_000L -> vm.showToast("${e.title} starts at ${tf.format(h.start)} on ${h.channelName}")

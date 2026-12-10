@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -891,6 +892,229 @@ fun FightHero(e: SportEvent, now: Long, timeFormat: java.text.DateFormat, reques
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------- Home row cards
+
+/** The two diagonal halves of a Home sports card: the home side's (left) and the away side's. */
+private val LeftHalf = androidx.compose.foundation.shape.GenericShape { size, _ ->
+    moveTo(0f, 0f)
+    lineTo(size.width * 0.58f, 0f)
+    lineTo(size.width * 0.42f, size.height)
+    lineTo(0f, size.height)
+    close()
+}
+private val RightHalf = androidx.compose.foundation.shape.GenericShape { size, _ ->
+    moveTo(size.width * 0.58f, 0f)
+    lineTo(size.width, 0f)
+    lineTo(size.width, size.height)
+    lineTo(size.width * 0.42f, size.height)
+    close()
+}
+
+private val HomeCardBase = Color(0xFF14161C)
+
+/** A side's colour, deepened so white text stays readable on it; fades in once it's worked out. */
+@Composable
+private fun sideColor(c: Color?, fallback: Color): Color {
+    val target = c?.let { androidx.compose.ui.graphics.lerp(it, Color.Black, 0.45f) } ?: fallback
+    val shown by androidx.compose.animation.animateColorAsState(target, androidx.compose.animation.core.tween(450), label = "side")
+    return shown
+}
+
+/** A crest drawn big and faint as a white shape, half off the card's edge. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.CrestMark(badge: String?, size: androidx.compose.ui.unit.Dp, alignment: Alignment, x: androidx.compose.ui.unit.Dp, y: androidx.compose.ui.unit.Dp) {
+    if (badge == null) return
+    AsyncImage(
+        model = badge,
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White),
+        alpha = 0.13f,
+        modifier = Modifier.align(alignment).offset(x = x, y = y).size(size),
+    )
+}
+
+/**
+ * A match on Home, the size of the row's other landscape cards: the card is split diagonally in the
+ * two clubs' colours (taken from their crests) with each crest drawn big and faint in its corner,
+ * the crests and names either side of the score or kick-off time, and the channel along the bottom.
+ */
+@Composable
+fun HomeMatchCard(
+    e: SportEvent,
+    now: Long,
+    timeFormat: java.text.DateFormat,
+    width: androidx.compose.ui.unit.Dp,
+    live: Boolean = false,
+    hit: ProgrammeHit? = null,
+    onClick: () -> Unit,
+) {
+    val k = width / 208.dp
+    val height = width / WideAspect
+    val home = sideColor(rememberCrestColor(e.homeBadge), Color(0xFF262A34))
+    val away = sideColor(rememberCrestColor(e.awayBadge), Color(0xFF1D2029))
+    val sc = scores(e)
+    val showScore = (live || e.finished) && sc != null
+    FocusSurface(
+        onClick = onClick,
+        modifier = Modifier.width(width).height(height),
+        shape = RoundedCornerShape(10.dp),
+        focusScale = 1f,
+        restColor = HomeCardBase,
+        focusColor = HomeCardBase,
+        ring = true,
+        ringCorner = 10.dp,
+    ) {
+        Box(Modifier.fillMaxSize().clip(LeftHalf).background(home))
+        Box(Modifier.fillMaxSize().clip(RightHalf).background(away))
+        CrestMark(e.homeBadge, height * 1.05f, Alignment.TopStart, x = -(height * 0.22f), y = -(height * 0.18f))
+        CrestMark(e.awayBadge, height * 1.05f, Alignment.BottomEnd, x = height * 0.22f, y = height * 0.22f)
+        Column(Modifier.fillMaxSize().padding(horizontal = 10.dp * k, vertical = 7.dp * k)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    (e.league ?: e.sport).uppercase(),
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = TextSize.Tag,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                when {
+                    live -> LiveChip(e)
+                    e.finished -> Text("FT", color = Color.White.copy(alpha = 0.72f), fontSize = TextSize.Tag, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HomeSide(e.homeBadge, e.home ?: e.title, 30.dp * k, Modifier.weight(1f))
+                Column(Modifier.width(64.dp * k), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (showScore) {
+                        Text("${sc!!.first} – ${sc.second}", color = Color.White, fontSize = 20.sp * k, fontWeight = FontWeight.Bold, maxLines = 1)
+                    } else {
+                        Text(timeFormat.format(e.start), color = Color.White, fontSize = 17.sp * k, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(dayLabel(e.start, now), color = Color.White.copy(alpha = 0.7f), fontSize = TextSize.Tag, maxLines = 1)
+                    }
+                }
+                HomeSide(e.awayBadge, e.away.orEmpty(), 30.dp * k, Modifier.weight(1f))
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                when {
+                    hit != null && !e.finished -> hit.channelName
+                    e.finished -> "Full time  ·  ${dayLabel(e.start, now)}"
+                    else -> "Not in your guide yet"
+                },
+                color = Color.White.copy(alpha = if (hit != null && !e.finished) 0.85f else 0.55f),
+                fontSize = TextSize.Tag,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeSide(badge: String?, name: String, crest: androidx.compose.ui.unit.Dp, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(crest), contentAlignment = Alignment.Center) {
+            if (badge != null) AsyncImage(model = badge, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(name, color = Color.White, fontSize = TextSize.Tag, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * A fight on Home, in the same split style: deep red for UFC, deep gold for boxing, over the event's
+ * picture, with the two fighters either side of the start time and the channel along the bottom.
+ */
+@Composable
+fun HomeFightCard(
+    e: SportEvent,
+    now: Long,
+    timeFormat: java.text.DateFormat,
+    width: androidx.compose.ui.unit.Dp,
+    hit: ProgrammeHit? = null,
+    onClick: () -> Unit,
+) {
+    val k = width / 208.dp
+    val height = width / WideAspect
+    val live = e.liveAt(now)
+    val accent = if (e.league == "Boxing") Color(0xFF5C4614) else Color(0xFF5E1A26)
+    FocusSurface(
+        onClick = onClick,
+        modifier = Modifier.width(width).height(height),
+        shape = RoundedCornerShape(10.dp),
+        focusScale = 1f,
+        restColor = HomeCardBase,
+        focusColor = HomeCardBase,
+        ring = true,
+        ringCorner = 10.dp,
+    ) {
+        if (e.thumb != null) {
+            AsyncImage(model = e.thumb, contentDescription = null, contentScale = ContentScale.Crop, alpha = 0.4f, modifier = Modifier.fillMaxSize())
+        }
+        Box(Modifier.fillMaxSize().clip(LeftHalf).background(accent.copy(alpha = 0.82f)))
+        Box(Modifier.fillMaxSize().clip(RightHalf).background(HomeCardBase.copy(alpha = 0.78f)))
+        Column(Modifier.fillMaxSize().padding(horizontal = 10.dp * k, vertical = 7.dp * k)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(fightLabel(e), color = Color.White.copy(alpha = 0.72f), fontSize = TextSize.Tag, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (live) LiveChip(e)
+            }
+            Spacer(Modifier.weight(1f))
+            if (e.home != null && e.away != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HomeFighter(e.home, k, Modifier.weight(1f))
+                    Column(Modifier.width(64.dp * k), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (live) {
+                            Text("vs", color = Color.White, fontSize = 17.sp * k, fontWeight = FontWeight.Bold)
+                        } else {
+                            Text(timeFormat.format(e.start), color = Color.White, fontSize = 17.sp * k, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(dayLabel(e.start, now), color = Color.White.copy(alpha = 0.7f), fontSize = TextSize.Tag, maxLines = 1)
+                        }
+                    }
+                    HomeFighter(e.away, k, Modifier.weight(1f))
+                }
+            } else {
+                Text(e.title, color = Color.White, fontSize = TextSize.Small * k, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!live) Text("${dayLabel(e.start, now)}  ·  ${timeFormat.format(e.start)}", color = Color.White.copy(alpha = 0.7f), fontSize = TextSize.Tag)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                when {
+                    hit != null -> hit.channelName
+                    live -> "On now  ·  not in your guide"
+                    else -> "Not in your guide yet"
+                },
+                color = Color.White.copy(alpha = if (hit != null) 0.85f else 0.55f),
+                fontSize = TextSize.Tag,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeFighter(name: String, k: Float, modifier: Modifier) {
+    Text(
+        name,
+        modifier = modifier,
+        color = Color.White,
+        fontSize = TextSize.Small * k,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
 }
 
 // ---------------------------------------------------------------------------- league tables

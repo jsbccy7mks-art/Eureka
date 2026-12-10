@@ -75,6 +75,7 @@ val COLLECTION_SHELVES = listOf(
     "themes" to "Themes",
 )
 const val SPORTS_ROW = "sports"
+const val FIGHTS_ROW = "fights"
 const val FOR_YOU_ROW = "forYou"
 /** Your separate tastes as rows: "taste:0" to "taste:2". */
 const val TASTE_ROW = "taste:"
@@ -2726,6 +2727,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         available[COLLECTIONS_ROW] = "Your collections"
         COLLECTION_SHELVES.drop(1).forEach { (id, title) -> available["collections:$id"] = "Collections: $title" }
         available[SPORTS_ROW] = "Your teams"
+        available[FIGHTS_ROW] = "Fights"
         val lists = publicLists.saved()
         lists.forEach { available[it.rowId] = it.name }
 
@@ -2735,6 +2737,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         sources[LIBRARY_ROW] = "Library"
         available.keys.filter { it == COLLECTIONS_ROW || it.startsWith("collections:") }.forEach { sources[it] = "Collections" }
         sources[SPORTS_ROW] = "Sports"
+        sources[FIGHTS_ROW] = "Sports"
         lists.forEach { sources[it.rowId] = it.sourceName + " list" }
 
         val saved = parseLayout(settings.homeRowsJson)
@@ -2750,7 +2753,11 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 val shelfRow = id == COLLECTIONS_ROW || id.startsWith("collections:")
                 val row = HomeRowSetting(id, title, !shelfRow, landscape = id == CONTINUE_ROW || shelfRow, source = sources[id].orEmpty())
                 // New smart rows go just below Continue watching; everything else at the end.
-                if (id.startsWith(TASTE_ROW)) {
+                if (id == FIGHTS_ROW) {
+                    // Fights go just below Your teams.
+                    val at = result.indexOfFirst { it.id == SPORTS_ROW }
+                    result.add(if (at < 0) result.indexOfFirst { it.id == CONTINUE_ROW } + 1 else at + 1, row)
+                } else if (id.startsWith(TASTE_ROW)) {
                     // Your tastes go just after For you (in order).
                     val at = result.indexOfLast { it.id == FOR_YOU_ROW || it.id.startsWith(TASTE_ROW) }
                     result.add(if (at < 0) result.size else at + 1, row)

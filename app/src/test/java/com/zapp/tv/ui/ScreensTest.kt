@@ -249,6 +249,40 @@ class ScreensTest {
         save("fight-hero")
     }
 
+    /** Home's sports cards at the three row sizes: matches (live, coming up) and fights (UFC, boxing). */
+    @Test fun homeSportsCards() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        rule.mainClock.autoAdvance = false
+        val now = System.currentTimeMillis()
+        val tf = java.text.SimpleDateFormat("HH:mm", java.util.Locale.UK)
+        fun match(id: String, home: String, away: String, start: Long, hs: String?, aws: String?, status: String?) =
+            com.zapp.tv.data.SportEvent(id, "$home v $away", "Soccer", "Premier League", home, away, null, null, start, hs, aws, status, null)
+        val live = match("m1", "Northgate", "Riverside", now - 3_600_000L, "2", "1", "IN_PLAY")
+        val soon = match("m2", "Eastfield", "Harbour Town", now + 5 * 3_600_000L, null, null, null)
+        val ufc = fightEvent("fight:6", "UFC 335 Oliveira vs Lopes", "UFC", now + 30 * 3_600_000L, "Oliveira", "Lopes")
+        val boxing = fightEvent("fight:7", "Dalton Smith vs Alberto Puello", "Boxing", now - 1_800_000L, "Dalton Smith", "Alberto Puello")
+        rule.setContent {
+            ZappTheme {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.fillMaxSize().background(ZappColors.Bg).padding(32.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
+                ) {
+                    listOf(0, 1, 2).forEach { size ->
+                        val w = cardWidth(size, true)
+                        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                            HomeMatchCard(live, now, tf, w, live = true, hit = fightHit("Sports Channel 1", now - 3_600_000L)) {}
+                            HomeMatchCard(soon, now, tf, w) {}
+                            HomeFightCard(ufc, now, tf, w, hit = fightHit("TNT Sports 1", now + 30 * 3_600_000L)) {}
+                            if (size < 2) HomeFightCard(boxing, now, tf, w) {}
+                        }
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(1200)
+        save("home-sports-cards")
+    }
+
     @Test fun topTenNumbers() {
         assumeTrue(System.getenv("SCREENS") == "1")
         rule.mainClock.autoAdvance = false
