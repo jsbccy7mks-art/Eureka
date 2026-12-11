@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.99.41
+
+- Live TV opens on the categories, on the one you were last in (it isn't opened, so the channel list stays as it was; OK or Right goes into it). Before, it jumped straight into the channel list. Coming back from a full-screen channel still lands on the channel you were watching. With previews on, the channel you were on still starts playing in the preview.
+
 ## 0.99.40
 
 - Poster URL: posters now come from a link with the title's IMDb number in it, Better Posters (btttr.cc, plain posters with no tags) by default. Settings, Appearance, Card style: switch it on or off, and change the link on your phone (Phone setup, Accounts, Posters): paste any link with {imdb_id} where the number goes, or leave it empty to go back to the default.

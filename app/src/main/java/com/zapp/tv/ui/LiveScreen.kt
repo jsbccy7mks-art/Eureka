@@ -102,7 +102,10 @@ fun LiveScreen(
     val channelMemory = rememberFocusMemory()
     var handledTick by remember { mutableIntStateOf(focusTick) }
     // In the channel list, the categories slide away and the list takes their room (more of the guide).
-    var wide by remember { mutableStateOf(vm.lastChannelUrl != null) }
+    var wide by remember { mutableStateOf(false) }
+    // Set once the channel list has had focus this visit: coming back from a full-screen channel then
+    // lands on the channel you were on, while opening Live TV lands on the categories.
+    var channelsVisited by remember { mutableStateOf(false) }
     var categoryFocusWanted by remember { mutableStateOf(false) }
     var categoriesFocused by remember { mutableStateOf(false) }
     var channelsFocused by remember { mutableStateOf(false) }
@@ -187,10 +190,31 @@ fun LiveScreen(
         }
     }
 
-    // Startup, or back from the player: land on the channel you were on.
+    // Opening Live TV: on the categories, on the one you were last in. It isn't opened, so the list stays
+    // as it was; OK or Right goes into it. Back from a full-screen channel: on the channel you were on.
     LaunchedEffect(focusTick) {
         if (focusTick == handledTick) return@LaunchedEffect
         handledTick = focusTick
+        if (!channelsVisited) {
+            showCategories()
+            // Asked again a few times in case the column wasn't ready (never once you've moved on).
+            repeat(5) {
+                delay(80)
+                if (!categoriesFocused && !channelsFocused) categoryFocus.tryRequest()
+            }
+            // Nothing playing yet: the channel you were on (or the first) starts in the preview, as before.
+            if (vm.settings.preview && playback.channel == null) {
+                val count = withTimeoutOrNull(4_000) { snapshotFlow { rows.itemCount }.first { it > 0 } }
+                val lastUrl = vm.lastChannelUrl
+                val at = if (lastUrl != null) vm.indexInScope(lastUrl) else -1
+                val row = (if (at >= 0) rows.peek(at) else null) ?: if (count != null) rows.peek(0) else null
+                if (row != null) {
+                    delay(650)
+                    if (playback.channel == null && !channelsFocused) playback.play(row.channel)
+                }
+            }
+            return@LaunchedEffect
+        }
         val url = vm.lastChannelUrl
         val index = if (url != null) vm.indexInScope(url) else -1
         if (url != null && index >= 0) {
@@ -359,7 +383,10 @@ fun LiveScreen(
                         .restoreFocus(channelMemory)
                         .onFocusChanged {
                             channelsFocused = it.hasFocus
-                            if (it.hasFocus) wide = true
+                            if (it.hasFocus) {
+                                wide = true
+                                channelsVisited = true
+                            }
                         }
                         .onPreviewKeyEvent { e ->
                             val m = moving
