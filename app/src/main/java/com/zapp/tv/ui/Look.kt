@@ -46,14 +46,44 @@ enum class DetailStyle(val id: String, val label: String) {
     }
 }
 
-/** The colour Cinema is lit in: its highlights, outline, lines and headings. */
+/**
+ * The colour Cinema is lit in: its headings, lines, labels and highlights. Focus (the outline and
+ * every focused box) is always [CinemaFocus], Gold's warm white, whichever colour this is.
+ * Grouped: metals, reds and pinks, warm, greens, blues, purples. Ids are saved, so never change one.
+ */
 enum class CinemaTone(val id: String, val label: String, val brand1: Color, val brand2: Color, val signal: Color) {
     Gold("gold", "Gold", Color(0xFFD9B26A), Color(0xFF8F6B2E), Color(0xFFE3C07A)),
-    Silver("silver", "Silver", Color(0xFFC9CED8), Color(0xFF7A8190), Color(0xFFDDE1E8)),
+    Champagne("champagne", "Champagne", Color(0xFFE6D2A8), Color(0xFF7F745C), Color(0xFFEAD9B5)),
+    Brass("brass", "Brass", Color(0xFFC9A24A), Color(0xFF6F5929), Color(0xFFD1B065)),
+    Bronze("bronze", "Bronze", Color(0xFFC08A4E), Color(0xFF6A4C2B), Color(0xFFC99C69)),
+    Copper("copper", "Copper", Color(0xFFD08458), Color(0xFF724930), Color(0xFFD79671)),
     RoseGold("rose", "Rose gold", Color(0xFFE3A898), Color(0xFF9C5E52), Color(0xFFEDB9AB)),
+    Silver("silver", "Silver", Color(0xFFC9CED8), Color(0xFF7A8190), Color(0xFFDDE1E8)),
+    Platinum("platinum", "Platinum", Color(0xFFE2E4E8), Color(0xFF7C7D80), Color(0xFFE6E8EB)),
     Crimson("crimson", "Crimson", Color(0xFFE5535F), Color(0xFF8F1D2A), Color(0xFFF06A75)),
+    Ruby("ruby", "Ruby", Color(0xFFD43A6A), Color(0xFF75203A), Color(0xFFDA5880)),
+    Scarlet("scarlet", "Scarlet", Color(0xFFF0483E), Color(0xFF842822), Color(0xFFF2635B)),
+    Coral("coral", "Coral", Color(0xFFF27E6B), Color(0xFF85453B), Color(0xFFF49181)),
+    Blush("blush", "Blush", Color(0xFFF0A3B5), Color(0xFF845A64), Color(0xFFF2B1C0)),
+    Magenta("magenta", "Magenta", Color(0xFFE04FC0), Color(0xFF7B2B6A), Color(0xFFE569C9)),
+    Amber("amber", "Amber", Color(0xFFF2A93B), Color(0xFF855D20), Color(0xFFF4B658)),
+    Tangerine("tangerine", "Tangerine", Color(0xFFF5813A), Color(0xFF874720), Color(0xFFF79458)),
+    Saffron("saffron", "Saffron", Color(0xFFF4C430), Color(0xFF866C1A), Color(0xFFF6CD4F)),
+    Honey("honey", "Honey", Color(0xFFEBC67C), Color(0xFF816D44), Color(0xFFEECF90)),
     Emerald("emerald", "Emerald", Color(0xFF4FC79A), Color(0xFF1F7A5A), Color(0xFF6EDDB2)),
-    Sapphire("sapphire", "Sapphire", Color(0xFF6BA6FF), Color(0xFF2E5FB8), Color(0xFF8DBBFF));
+    Jade("jade", "Jade", Color(0xFF2FAE8F), Color(0xFF1A604F), Color(0xFF3ECBA8)),
+    Mint("mint", "Mint", Color(0xFF8FE3C0), Color(0xFF4F7D6A), Color(0xFFA0E7C9)),
+    Sage("sage", "Sage", Color(0xFFA3B68C), Color(0xFF5A644D), Color(0xFFB1C19D)),
+    Olive("olive", "Olive", Color(0xFFA8A54C), Color(0xFF5C5B2A), Color(0xFFB9B663)),
+    Sapphire("sapphire", "Sapphire", Color(0xFF6BA6FF), Color(0xFF2E5FB8), Color(0xFF8DBBFF)),
+    Cobalt("cobalt", "Cobalt", Color(0xFF4F6FF0), Color(0xFF2B3D84), Color(0xFF6985F2)),
+    Ice("ice", "Ice", Color(0xFFA8D8F0), Color(0xFF5C7784), Color(0xFFB5DEF2)),
+    Teal("teal", "Teal", Color(0xFF2EB5B5), Color(0xFF196464), Color(0xFF3FCECE)),
+    Turquoise("turquoise", "Turquoise", Color(0xFF40D6D0), Color(0xFF237672), Color(0xFF5DDCD7)),
+    Amethyst("amethyst", "Amethyst", Color(0xFFA77BE0), Color(0xFF5C447B), Color(0xFFB48FE5)),
+    Violet("violet", "Violet", Color(0xFF8C5CF5), Color(0xFF4D3387), Color(0xFF9D74F7)),
+    Lavender("lavender", "Lavender", Color(0xFFC3B1F0), Color(0xFF6B6184), Color(0xFFCCBDF2)),
+    Plum("plum", "Plum", Color(0xFFB05A9E), Color(0xFF613257), Color(0xFFBC73AD));
 
     companion object {
         fun byId(id: String?): CinemaTone? = entries.firstOrNull { it.id == id }
@@ -90,9 +120,12 @@ enum class Look(val id: String, val label: String, val blurb: String, val defaul
     }
 }
 
+/** Cinema's focus colour for every tone: the warm white Gold has always had (its gold lightened to near white). */
+val CinemaFocus: Color = lerp(Color(0xFFD9B26A), Color.White, 0.8f)
+
 /** The colours of the Looks that bring their own. */
 object LookPalettes {
-    fun cinema(tone: CinemaTone) = ZappPalette("cinema", "Cinema", Color(0xFF050505), Color(0xFF111111), tone.brand1, tone.brand2, tone.signal)
+    fun cinema(tone: CinemaTone) = ZappPalette("cinema", "Cinema", Color(0xFF050505), Color(0xFF111111), tone.brand1, tone.brand2, tone.signal, focus = CinemaFocus)
     val Bold = ZappPalette("bold", "Bold streaming", Color(0xFF000000), Color(0xFF141414), Color(0xFFFF3B47), Color(0xFFB3121F), Color(0xFFFF5A64))
     val Adaptive = ZappPalette("adaptive", "Adaptive art", Color(0xFF08080D), Color(0xFF14141C), Color(0xFF6E8BFF), Color(0xFFC265FF), Color(0xFF8FA4FF))
 }
@@ -145,7 +178,7 @@ object LookState {
 
     /** The focus outline's colour for this Look (null: the theme's own). */
     fun ringColor(): Color? = when (look) {
-        Look.Cinema -> Gold
+        Look.Cinema -> CinemaFocus
         Look.Bold -> Color.White
         Look.Adaptive -> ArtTint.color?.let { lerp(it, Color.White, 0.3f) }
         Look.Axon -> null

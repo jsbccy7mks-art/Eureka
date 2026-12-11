@@ -26,6 +26,8 @@ data class ZappPalette(
     val brand1: Color,
     val brand2: Color,
     val signal: Color,
+    /** The focus colour, when not the usual light tint of [brand1] (Cinema: always warm white). */
+    val focus: Color? = null,
 )
 
 object Palettes {
@@ -70,8 +72,8 @@ object ZappColors {
     val Text = Color(0xFFF1F2F6)
     val Dim = Color(0xFFA3A7B4)
     val Faint = Color(0xFF6B7080)
-    /** Focus takes a light tint of the theme (plain white-grey for Monochrome). */
-    val Focus: Color get() = lerp(palette.brand1, Color.White, 0.8f)
+    /** Focus takes a light tint of the theme (plain white-grey for Monochrome; Cinema's own warm white). */
+    val Focus: Color get() = palette.focus ?: lerp(palette.brand1, Color.White, 0.8f)
     val OnFocus: Color get() = Bg
     val OnFocusDim = Color(0xFF555A68)
     val Brand1: Color get() = palette.brand1

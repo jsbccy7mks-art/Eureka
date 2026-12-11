@@ -1656,10 +1656,11 @@ private fun AppearancePane(vm: AppViewModel) {
         if (look == Look.Cinema) {
         SettingRow(
             title = "Colour",
-            body = "The colour Cinema is lit in: its highlights, outline, lines and headings.",
+            body = "The colour Cinema is lit in: its headings, lines, labels and highlights. Focus stays a warm white with every colour.",
             value = SettingValue.Choice(CinemaTone.byId(s.cinemaTone)?.label ?: CinemaTone.Gold.label),
             options = CinemaTone.values().map { it.label },
             onSelect = { s.cinemaTone = CinemaTone.values()[it].id },
+            swatches = CinemaTone.values().map { it.brand1 },
         )
         }
         if (look == Look.Adaptive) {
@@ -2416,6 +2417,8 @@ fun SettingRow(
     /** Every choice there is: OK opens them in a list under the row to pick from. */
     options: List<String>? = null,
     onSelect: ((Int) -> Unit)? = null,
+    /** A little box of colour beside each choice (and beside the value): the Cinema colours. */
+    swatches: List<Color>? = null,
 ) {
     val isNew = NewSettings.isNew(title)
     val atFoot = LocalHelpAtFoot.current
@@ -2430,6 +2433,7 @@ fun SettingRow(
                 onSelect!!(i)
             },
             onClose = { picking = false },
+            swatches = swatches,
         )
     }
     FocusSurface(
@@ -2480,12 +2484,19 @@ fun SettingRow(
                         },
                         label = "choice",
                     ) { label ->
-                        Text(
-                            label,
-                            color = if (focused) ZappColors.OnFocusDim else ZappColors.Dim,
-                            fontSize = TextSize.Body,
-                            maxLines = 1,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val swatch = swatches?.getOrNull(options?.indexOf(label) ?: -1)
+                            if (swatch != null) {
+                                Swatch(swatch, focused)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(
+                                label,
+                                color = if (focused) ZappColors.OnFocusDim else ZappColors.Dim,
+                                fontSize = TextSize.Body,
+                                maxLines = 1,
+                            )
+                        }
                     }
                     Spacer(Modifier.width(6.dp))
                     ChevronGlyph(if (focused) ZappColors.OnFocusDim else ZappColors.Faint, 9.dp, down = false)
@@ -2494,6 +2505,18 @@ fun SettingRow(
             }
         }
     }
+}
+
+/** A little rounded box of one colour, with a hairline edge so light colours show on a light row. */
+@Composable
+private fun Swatch(color: Color, focused: Boolean) {
+    Box(
+        Modifier
+            .size(width = 22.dp, height = 16.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(color)
+            .border(1.dp, if (focused) Color(0x33000000) else Color(0x26FFFFFF), RoundedCornerShape(4.dp)),
+    )
 }
 
 @Composable
@@ -2988,7 +3011,7 @@ internal fun TextResultDialog(title: String, text: String, onClose: () -> Unit) 
  * on the right where its value is. The current one is ticked and focused; OK picks, Back closes.
  */
 @Composable
-private fun ChoiceDropdown(options: List<String>, selected: Int, onSelect: (Int) -> Unit, onClose: () -> Unit) {
+private fun ChoiceDropdown(options: List<String>, selected: Int, onSelect: (Int) -> Unit, onClose: () -> Unit, swatches: List<Color>? = null) {
     val requesters = remember(options) { options.map { FocusRequester() } }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (selected - 2).coerceAtLeast(0))
     LaunchedEffect(Unit) {
@@ -3037,6 +3060,10 @@ private fun ChoiceDropdown(options: List<String>, selected: Int, onSelect: (Int)
                     focusScale = 1f,
                 ) { focused ->
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        swatches?.getOrNull(i)?.let {
+                            Swatch(it, focused)
+                            Spacer(Modifier.width(12.dp))
+                        }
                         Text(
                             options[i],
                             fontSize = TextSize.Body,

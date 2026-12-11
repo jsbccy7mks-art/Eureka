@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.35
+
+- Cinema: 32 colours instead of 6, grouped as metals, reds and pinks, warm, greens, blues and purples (Champagne, Brass, Bronze, Copper, Platinum, Ruby, Scarlet, Coral, Blush, Magenta, Amber, Tangerine, Saffron, Honey, Jade, Mint, Sage, Olive, Cobalt, Ice, Teal, Turquoise, Amethyst, Violet, Lavender, Plum and the six from before).
+- Each colour has a little preview box beside it in the list, and the Colour row shows the one you're on.
+- Cinema's focus is Gold's warm white with every colour: the outline around cards and every focused box (settings, buttons, lists, the sidebar). The colour you pick lights the headings, lines, labels and highlights.
+
 ## 0.99.34
 
 - Home: rows go one card further before they start sliding left (catalogs, Top 10, Continue watching, collections).
