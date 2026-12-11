@@ -228,8 +228,10 @@ fun VodPlayer(
         matchDisplay()
         onDispose {
             save()
-            // "At the start" leaves the TV as it is; "back when you stop" (and resolution matching) restores it.
-            activity?.let { if (mvm.settings.frameRateMode == 2 || mvm.settings.matchResolution) DisplayMatch.reset(it) else DisplayMatch.matchedVideo = null }
+            // The TV stays in this mode for now: "back when you stop" (and resolution matching) puts it
+            // back once you've left for the menus (ZappRoot), not when going straight on to the next
+            // episode or film, which switches from here (or not at all, at the same frame rate).
+            DisplayMatch.matchedVideo = null
             DisplayMatch.videoFps = null
             player.removeListener(listener)
             playback.fullscreen = false

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.30
+
+**Smoother between episodes**
+- With frame-rate matching set to "back when you stop" (or resolution matching on), the TV only
+  goes back to its normal mode once you leave the player for the menus. Going straight on to the
+  next episode or film no longer blanks the screen twice: at the same frame rate it doesn't blank at
+  all, and at a different one the TV switches straight across, once.
+
 ## 0.99.29
 
 **Smoother streaming**
