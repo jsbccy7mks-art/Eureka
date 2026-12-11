@@ -1219,7 +1219,7 @@ internal fun PlayerTitleRow(title: String, badges: List<String>, meta: String?, 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     badges.forEachIndexed { i, b ->
                         if (i > 0) Spacer(Modifier.width(5.dp))
-                        QualityBadge(b, primary = i == 0 && b.isResolution(), video = b == "Dolby Vision" || b == "HDR10" || b == "HLG")
+                        QualityBadge(b, primary = i == 0 && b.isResolution(), video = b == "Dolby Vision" || b == "HDR10" || b == "HLG" || b.endsWith(" fps"))
                     }
                     if (meta != null) {
                         if (badges.isNotEmpty()) Spacer(Modifier.width(10.dp))

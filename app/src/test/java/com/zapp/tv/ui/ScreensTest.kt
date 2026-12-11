@@ -207,17 +207,17 @@ class ScreensTest {
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
                 ) {
                     androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
-                        FightCard(fightEvent("fight:1", "UFC 335 Oliveira vs Lopes", "UFC", now + 2 * day, "Oliveira", "Lopes"), now, tf, hit = fightHit("TNT Sports 1", now + 2 * day)) {}
-                        FightCard(fightEvent("fight:2", "Dalton Smith vs Alberto Puello", "Boxing", now + day, "Dalton Smith", "Alberto Puello"), now, tf) {}
+                        HomeFightCard(fightEvent("fight:1", "UFC 335 Oliveira vs Lopes", "UFC", now + 2 * day, "Oliveira", "Lopes"), now, tf, 224.dp, hit = fightHit("TNT Sports 1", now + 2 * day)) {}
+                        HomeFightCard(fightEvent("fight:2", "Dalton Smith vs Alberto Puello", "Boxing", now + day, "Dalton Smith", "Alberto Puello"), now, tf, 224.dp) {}
                     }
                     androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
-                        FightCard(fightEvent("fight:3", "UFC Fight Night 257", "UFC", now + 9 * day, null, null), now, tf) {}
-                        FightCard(
+                        HomeFightCard(fightEvent("fight:3", "UFC Fight Night 257", "UFC", now + 9 * day, null, null), now, tf, 224.dp) {}
+                        HomeFightCard(
                             fightEvent(
                                 "fight:4", "David Benavidez vs Michał Cieślak", "Boxing", now - 2 * day, "David Benavidez", "Michał Cieślak",
                                 status = "FT", result = "Benavidez stopped Cieślak in the third round to unify the WBA, WBC and WBO cruiserweight titles.",
                             ),
-                            now, tf,
+                            now, tf, 224.dp,
                         ) {}
                     }
                 }
@@ -241,7 +241,7 @@ class ScreensTest {
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp),
                 ) {
                     FightHero(e, now, tf, remember { androidx.compose.ui.focus.FocusRequester() }, fightHit("TNT Sports 1", now - 3_600_000L)) {}
-                    FightCard(e, now, tf, hit = fightHit("TNT Sports 1", now - 3_600_000L)) {}
+                    HomeFightCard(e, now, tf, 224.dp, hit = fightHit("TNT Sports 1", now - 3_600_000L)) {}
                 }
             }
         }
@@ -964,7 +964,11 @@ class ScreensTest {
         settle(2500)
         tick.intValue = 1
         settle(2000)
-        // Focus lands on the first channel: the categories slide away, the list is wide.
+        // Opening Live TV: focus is on the categories, on the one you were last in.
+        save("live-opens")
+        // Right goes into the channel list: the categories slide away, the list is wide.
+        key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        settle(1000)
         repeat(2) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
         settle(1200)
         save("live-wide")

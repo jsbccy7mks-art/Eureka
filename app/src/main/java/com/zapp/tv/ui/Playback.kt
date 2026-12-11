@@ -590,24 +590,29 @@ class Playback(
 
     fun isOn(c: Channel?): Boolean = c != null && channel?.streamUrl == c.streamUrl
 
-    /** What's actually playing, in short: "4K", "HDR10", "Dolby Atmos 5.1", "23.976 fps". */
+    /** What's actually playing, in short: "4K", "HDR10", "23.976 fps", "Dolby Atmos 5.1". */
     @OptIn(UnstableApi::class)
     fun techParts(): List<String> {
-        val v = player.videoFormat
         val sound = listOfNotNull(soundFormat(), soundChannels()).joinToString(" ").takeIf { it.isNotBlank() }
-        val fps = v?.frameRate?.takeIf { it > 1f }?.let { f ->
-            (if (abs(f - Math.round(f)) < 0.01f) "${Math.round(f)}" else String.format(java.util.Locale.UK, "%.3f", f)) + " fps"
-        }
-        return listOfNotNull(resolution(), dynamicRange(), sound, fps)
+        return listOfNotNull(resolution(), dynamicRange(), frameRateLabel(), sound)
+    }
+
+    /** The frame rate as "24 fps", "23.976 fps" or "60 fps" (the film's own rate when it's known); null if it isn't. */
+    @OptIn(UnstableApi::class)
+    fun frameRateLabel(): String? {
+        val f = (DisplayMatch.videoFps ?: player.videoFormat?.frameRate)?.takeIf { it > 1f } ?: return null
+        val number = if (abs(f - Math.round(f)) < 0.01f) "${Math.round(f)}" else String.format(java.util.Locale.UK, "%.3f", f).trimEnd('0').trimEnd('.')
+        return "$number fps"
     }
 
     /**
      * The badges by the title in the player: the picture and sound worth showing off ("4K",
-     * "Dolby Vision", "Dolby Atmos", "5.1"). Plain AAC, stereo and frame rate stay in Stream info.
+     * "Dolby Vision", "24 fps", "Dolby Atmos", "5.1"). Plain AAC and stereo stay in Stream info.
      */
     fun techBadges(): List<String> = listOfNotNull(
         resolution(),
         dynamicRange(),
+        frameRateLabel(),
         soundFormat()?.takeIf { it != "AAC" },
         soundChannels()?.takeIf { it != "Mono" && it != "Stereo" },
     )

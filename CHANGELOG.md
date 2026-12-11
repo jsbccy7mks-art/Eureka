@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.42
+
+- Sports: the match and fight cards are Home's split-colour cards, a little bigger (224 wide instead of 300), with finished fights showing their result. The big panel at the top is shorter, with smaller crests and score. Scorers are shown on the big panel only, not on every card.
+- Sports: moving down into a row lands on its first card, or the one you were last on, instead of the second.
+- Live TV player: one bar. When the seek or timeshift bar is showing, the programme's own progress line is left out (the programme's times stay beside its title). The picture and sound details (HDR, frame rate, sound) are badges beside FHD instead of a line of text under it, so the whole thing is shorter and sits lower.
+- A frame-rate badge (24 FPS, 23.976 FPS, 25 FPS, 60 FPS) beside 4K, Dolby Vision and the other badges in the film player and the Live TV player.
+
 ## 0.99.41
 
 - Live TV opens on the categories, on the one you were last in (it isn't opened, so the channel list stays as it was; OK or Right goes into it). Before, it jumped straight into the channel list. Coming back from a full-screen channel still lands on the channel you were watching. With previews on, the channel you were on still starts playing in the preview.

@@ -331,7 +331,7 @@ fun PlayerOverlay(
             enter = fadeIn() + slideInVertically { it / 3 },
             exit = fadeOut(),
         ) {
-            BottomScrim { InfoBar(channel, favorite, programmes, now, timeFormat, hints = true, playback = playback) }
+            BottomScrim(bottom = 16.dp) { InfoBar(channel, favorite, programmes, now, timeFormat, hints = true, playback = playback) }
         }
 
         AnimatedVisibility(
@@ -340,7 +340,7 @@ fun PlayerOverlay(
             enter = fadeIn() + slideInVertically { it / 3 },
             exit = fadeOut(),
         ) {
-            BottomScrim {
+            BottomScrim(bottom = 16.dp) {
                 Box {
                 ControlsPanel(
                     playback = playback,
@@ -509,7 +509,7 @@ private fun ControlsPanel(
     }
 
     Column(Modifier.onFocusChanged { inside = it.hasFocus }) {
-        InfoBar(channel, favorite, programmes, now, timeFormat, hints = false, playback = playback)
+        InfoBar(channel, favorite, programmes, now, timeFormat, hints = false, playback = playback, bar = playback.timeshiftOn || playback.hasSeekBar())
         playback.error?.let {
             Spacer(Modifier.height(12.dp))
             ErrorBanner("$it Try again, or move to another channel.")
@@ -517,7 +517,7 @@ private fun ControlsPanel(
         Box(Modifier.upCloses(onUpFromTop)) {
             if (playback.timeshiftOn) LiveTimeshiftBar(playback, focusable, requester = barFocus) else SeekBar(playback, focusable, requester = barFocus)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
         var caption by remember { mutableStateOf<String?>(null) }
         Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.Center) {
             caption?.let {
@@ -972,6 +972,8 @@ private fun InfoBar(
     timeFormat: java.text.DateFormat,
     hints: Boolean,
     playback: Playback? = null,
+    /** A seek or timeshift bar sits right under this: it shows where you are, so the programme's own line is left out. */
+    bar: Boolean = false,
 ) {
     val current = programmes.firstOrNull { it.start <= now && it.stop > now }
     // What's actually playing (refreshed every few seconds), and a quality badge from it.
@@ -1039,8 +1041,13 @@ private fun InfoBar(
                         Spacer(Modifier.width(6.dp))
                         QualityPill(it, false)
                     }
+                    // The rest of what's playing as badges beside it: HDR, frame rate, sound.
+                    tech.filter { it !in setOf("4K", "1080p", "720p", "SD") }.take(3).forEach {
+                        Spacer(Modifier.width(6.dp))
+                        QualityPill(it.uppercase(java.util.Locale.UK), false)
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 if (current != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -1058,17 +1065,15 @@ private fun InfoBar(
                             fontSize = TextSize.Small,
                         )
                     }
-                    Spacer(Modifier.height(7.dp))
-                    ProgressLine(progressOf(current.start, current.stop, now), Modifier.width(420.dp))
+                    if (!bar) {
+                        Spacer(Modifier.height(6.dp))
+                        ProgressLine(progressOf(current.start, current.stop, now), Modifier.width(420.dp))
+                    }
                 } else {
                     Text("No guide information", color = ZappColors.Dim, fontSize = TextSize.Body)
                 }
-                tech.filter { it !in setOf("4K", "1080p", "720p", "SD") }.takeIf { it.isNotEmpty() }?.let { t ->
-                    Spacer(Modifier.height(6.dp))
-                    Text(t.joinToString("  ·  "), fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, color = Color.White.copy(alpha = 0.55f), maxLines = 1)
-                }
                 if (next != null) {
-                    Spacer(Modifier.height(7.dp))
+                    Spacer(Modifier.height(5.dp))
                     Text(
                         "Next at ${timeFormat.format(next.start)}: ${next.title}",
                         color = ZappColors.Faint,
@@ -1399,7 +1404,7 @@ internal fun LiveTimeshiftBar(playback: Playback, active: Boolean, requester: Fo
     val behind = playback.behindLive()
     var barFocused by remember { mutableStateOf(false) }
     val thick by androidx.compose.animation.core.animateDpAsState(if (barFocused) 6.dp else 3.dp, androidx.compose.animation.core.tween(160), label = "lbar")
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(8.dp))
     Column {
         FocusSurface(
             onClick = { playback.togglePause() },
