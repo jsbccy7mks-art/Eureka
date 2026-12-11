@@ -1263,7 +1263,9 @@ private fun Sidebar(
     // which made the slide look slow); moving off it still slides.
     var snapShut by remember { mutableStateOf(false) }
     LaunchedEffect(open) { if (open) snapShut = false }
-    val width by animateDpAsState(if (open) RailOpenWidth else RailWidth, if (snapShut) androidx.compose.animation.core.snap() else tween(140), label = "rail")
+    // Cinema's small capitals need less room, so its open sidebar is narrower.
+    val openWidth = if (LookState.look == Look.Cinema) 184.dp else RailOpenWidth
+    val width by animateDpAsState(if (open) openWidth else RailWidth, if (snapShut) androidx.compose.animation.core.snap() else tween(140), label = "rail")
     // The selection bar follows the title's colour too, so the sidebar matches the page.
     val sideTint by androidx.compose.animation.animateColorAsState(
         (if (FocusStyle.artGlow && !FocusStyle.lite) ArtTint.color else null) ?: ZappColors.Brand1,
@@ -1327,7 +1329,7 @@ private fun Sidebar(
     // Closed: a slim column of icons floating over the page. Open: labels slide out over a soft fade.
     Box(
         Modifier
-            .width(RailOpenWidth + 120.dp)
+            .width(openWidth + 120.dp)
             .fillMaxHeight(),
     ) {
         Box(
@@ -1438,7 +1440,7 @@ private fun Sidebar(
                     onClick = onProfiles,
                     modifier = Modifier
                         .focusProperties { canFocus = !locked }
-                        .width(if (open) RailOpenWidth - 28.dp else 44.dp)
+                        .width(if (open) openWidth - 28.dp else 44.dp)
                         .glides("profile"),
                     shape = itemShape,
                     focusScale = 1f,
@@ -1462,7 +1464,7 @@ private fun Sidebar(
                     onClick = onNowPlaying,
                     modifier = Modifier
                         .focusProperties { canFocus = !locked }
-                        .width(if (open) RailOpenWidth - 28.dp else 44.dp)
+                        .width(if (open) openWidth - 28.dp else 44.dp)
                         .glides("now"),
                     shape = itemShape,
                     focusScale = 1f,
@@ -1493,7 +1495,7 @@ private fun Sidebar(
                         },
                         modifier = Modifier
                             .focusProperties { canFocus = !locked }
-                            .width(if (open) RailOpenWidth - 28.dp else 44.dp)
+                            .width(if (open) openWidth - 28.dp else 44.dp)
                             .onGloballyPositioned { mids[d] = it.positionInRoot().y + it.size.height / 2f }
                             .glides(d),
                         focusRequester = if (selected) railFocus else null,

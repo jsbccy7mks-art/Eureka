@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.99.38
+
+- Cinema: the sidebar opens narrower (its small capitals need less room).
+
 ## 0.99.37
 
 - Cinema: the outline around the card you're on is the colour you picked (and so is its pulsing glow, if on). Focused rows, buttons and lists stay warm white.
