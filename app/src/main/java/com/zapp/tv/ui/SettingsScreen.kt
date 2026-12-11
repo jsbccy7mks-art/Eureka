@@ -63,7 +63,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 
-const val UPDATE_LINK = "github.com/jsbccy7mks-art/Eureka/releases/latest/download/zapp-tv.apk"
+/** Axon's code in the Downloader app: it always fetches the newest version. */
+const val DOWNLOADER_CODE = "6896690"
 
 private enum class SettingsSection(val label: String, val listed: Boolean = true) {
     Phone("Phone setup", listed = false),
@@ -902,14 +903,14 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
                 Text("Updating another way", fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "If the built-in updater can't install on this TV, open the Downloader app and enter this address. " +
-                        "It always points to the newest version.",
+                    "If the built-in updater can't install on this TV, open the Downloader app and type this code. " +
+                        "It always gets the newest version.",
                     color = ZappColors.Dim,
                     fontSize = TextSize.Small,
                     lineHeight = 17.sp,
                 )
                 Spacer(Modifier.height(10.dp))
-                Text(UPDATE_LINK, fontSize = TextSize.Body, fontWeight = FontWeight.Medium, color = ZappColors.Signal)
+                Text(DOWNLOADER_CODE, fontSize = TextSize.Body * 1.6f, fontWeight = FontWeight.SemiBold, letterSpacing = 3.sp, color = ZappColors.Signal)
             }
         }
         Spacer(Modifier.height(16.dp))

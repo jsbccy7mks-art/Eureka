@@ -860,7 +860,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                         release,
                     )
                     Updater.InstallResult.NoInstaller -> UpdateState.Failed(
-                        "This TV has no app installer. Use the Downloader app with the link below instead.",
+                        "This TV has no app installer. Use the Downloader app with the code below instead.",
                         release,
                     )
                 }

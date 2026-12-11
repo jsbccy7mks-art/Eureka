@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.99.39
+
+- Settings, System, "Updating another way": shows Axon's Downloader code (6896690) instead of the whole link.
+
 ## 0.99.38
 
 - Cinema: the sidebar opens narrower (its small capitals need less room).
