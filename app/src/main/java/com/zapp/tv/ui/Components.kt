@@ -1,6 +1,9 @@
 package com.zapp.tv.ui
 
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -1143,34 +1146,85 @@ fun TvTextField(
     }
 }
 
-/** Two-or-more option switch, e.g. TS / HLS. */
+/**
+ * Two-or-more option switch, e.g. Channels / TV guide / Sports. One highlight glides to whichever
+ * tab has focus (and rests on the chosen one when focus is elsewhere), filling the tab edge to
+ * edge in the Look's own corners, so the track and the highlight always match.
+ */
 @Composable
 fun Segmented(options: List<Pair<String, String>>, value: String, onChange: (String) -> Unit) {
-    Row(
+    val shape = remember(LookState.look) { lookShape(RoundedCornerShape(50)) }
+    val rects = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
+    // Focus anywhere in the row (steady while it moves between tabs), and the tab it was last on.
+    var inside by remember { mutableStateOf(false) }
+    var lastFocused by remember { mutableStateOf(value) }
+    val target = rects[if (inside) lastFocused else value]
+    // The first time it appears it just sits there; only later moves glide.
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(target != null) {
+        if (target != null) {
+            delay(80)
+            settled = true
+        }
+    }
+    val glide: androidx.compose.animation.core.AnimationSpec<Float> =
+        if (settled) tween(190, easing = androidx.compose.animation.core.FastOutSlowInEasing) else androidx.compose.animation.core.snap()
+    val left by animateFloatAsState(target?.left ?: 0f, glide, label = "tabL")
+    val right by animateFloatAsState(target?.right ?: 0f, glide, label = "tabR")
+    val fill by animateColorAsState(if (inside) ZappColors.Focus else ZappColors.GlassHigh, tween(130), label = "tabFill")
+    Box(
         Modifier
-            .clip(RoundedCornerShape(50))
+            .clip(shape)
             .background(ZappColors.Glass)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+            .padding(4.dp),
     ) {
-        options.forEach { (key, label) ->
-            FocusSurface(
-                onClick = { onChange(key) },
-                selected = key == value,
-                shape = RoundedCornerShape(50),
-                selectedColor = ZappColors.GlassHigh,
-            ) { focused ->
-                Text(
-                    text = label,
-                    color = when {
-                        focused -> ZappColors.OnFocus
+        Row(
+            Modifier
+                .onFocusChanged { inside = it.hasFocus }
+                .drawBehind {
+                    val t = target ?: return@drawBehind
+                    val w = right - left
+                    if (w <= 0f) return@drawBehind
+                    // The Look's corners: a full pill, or squarer as the Look asks.
+                    val r = (minOf(w, t.height) / 2f * LookState.corners).coerceAtMost(minOf(w, t.height) / 2f)
+                    drawRoundRect(fill, Offset(left, t.top), Size(w, t.height), CornerRadius(r))
+                },
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            options.forEach { (key, label) ->
+                val here = inside && lastFocused == key
+                val textColor by animateColorAsState(
+                    when {
+                        here -> ZappColors.OnFocus
                         key == value -> ZappColors.Text
                         else -> ZappColors.Dim
                     },
-                    fontSize = TextSize.Body,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                    tween(150),
+                    label = "tabText",
                 )
+                FocusSurface(
+                    onClick = { onChange(key) },
+                    modifier = Modifier.onGloballyPositioned { c ->
+                        val p = c.positionInParent()
+                        val r = androidx.compose.ui.geometry.Rect(p.x, p.y, p.x + c.size.width, p.y + c.size.height)
+                        if (rects[key] != r) rects[key] = r
+                    },
+                    selected = key == value,
+                    onFocusChange = { if (it) lastFocused = key },
+                    shape = shape,
+                    // The glide is the highlight, so the tab itself neither fills nor grows.
+                    focusScale = 1f,
+                    selectedColor = Color.Transparent,
+                    focusColor = Color.Transparent,
+                ) {
+                    Text(
+                        text = label,
+                        color = textColor,
+                        fontSize = TextSize.Body,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp),
+                    )
+                }
             }
         }
     }

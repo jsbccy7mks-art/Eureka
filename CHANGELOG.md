@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.43
+
+- Live TV player, redesigned to sit with the film player: the bar has its times on the same line (how far back it reaches on the left, LIVE or how far behind on the right), and the programme, the bar and the buttons now sit close together as one block. The buttons use the film player's ring in your theme's colours, with a slightly bigger play/pause. LIVE is a badge in the theme's accent, FHD, HDR and the frame rate are outlined in the theme's colours and sound in white. The channel name is a step smaller, with a smaller logo and programme picture.
+- The frame-rate badge is now on Live TV only (not the film player). Live channels rarely say their own frame rate, so it's measured from the picture itself: it appears a second or two after a channel starts (25 FPS, 50 FPS, 29.97 FPS and so on), and shows in Stream info as measured.
+- Sports: a tab row for the sports you follow (All, Football, UFC, Boxing), shown when you follow more than one. The big panel, the days, the fights and the tables all follow the tab.
+- Sports: the big panel is a slider of everything on right now (your teams first, then fight nights on your channels, then the rest). Left and Right move between them, with dots and "2 of 3" in the corner; OK plays the one showing. With nothing on, it shows the next big match as before. The "Live now" row is gone, as those are in the panel.
+- Tabs (Channels, TV guide, Sports, and the other tab bars): one highlight glides to the tab you're on and fills it edge to edge, in the Look's own corners so the highlight and the bar always match.
+
 ## 0.99.42
 
 - Sports: the match and fight cards are Home's split-colour cards, a little bigger (224 wide instead of 300), with finished fights showing their result. The big panel at the top is shorter, with smaller crests and score. Scorers are shown on the big panel only, not on every card.

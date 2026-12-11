@@ -68,6 +68,47 @@ data class TrackChoice(
     val index: Int,
 )
 
+/**
+ * The frame rate of a stream that doesn't say (live channels usually don't): worked out from the
+ * gaps between frames as they're drawn. The middle gap of the last couple of dozen frames, snapped
+ * to the standard rates, so a skipped frame or a jump doesn't throw it. Kept once found.
+ */
+@OptIn(UnstableApi::class)
+internal class LiveFrameRate : androidx.media3.exoplayer.video.VideoFrameMetadataListener {
+    private val gaps = LongArray(40)
+    private var count = 0
+    private var last = Long.MIN_VALUE
+
+    @Volatile
+    var fps: Float? = null
+        private set
+
+    fun reset() {
+        synchronized(this) {
+            count = 0
+            last = Long.MIN_VALUE
+            fps = null
+        }
+    }
+
+    override fun onVideoFrameAboutToBeRendered(presentationTimeUs: Long, releaseTimeNs: Long, format: Format, mediaFormat: android.media.MediaFormat?) {
+        if (fps != null) return
+        synchronized(this) {
+            if (last != Long.MIN_VALUE && presentationTimeUs > last) {
+                gaps[count % gaps.size] = presentationTimeUs - last
+                count++
+                if (count >= 30) {
+                    val n = minOf(count, gaps.size)
+                    val middle = gaps.copyOf(n).sorted()[n / 2]
+                    val rate = 1_000_000f / middle
+                    if (rate.isFinite() && rate in 10f..121f) fps = com.zapp.tv.data.FrameRateProbe.snap(rate, middle.toFloat())
+                }
+            }
+            last = presentationTimeUs
+        }
+    }
+}
+
 @OptIn(UnstableApi::class)
 class Playback(
     private val appContext: Context,
@@ -583,9 +624,13 @@ class Playback(
         }
     }
 
+    /** Measures the frame rate of live channels from the frames themselves (their streams rarely say). */
+    private val liveRate = LiveFrameRate()
+
     init {
         player.addListener(listener)
         player.addAnalyticsListener(decoders)
+        player.setVideoFrameMetadataListener(liveRate)
     }
 
     fun isOn(c: Channel?): Boolean = c != null && channel?.streamUrl == c.streamUrl
@@ -597,22 +642,25 @@ class Playback(
         return listOfNotNull(resolution(), dynamicRange(), frameRateLabel(), sound)
     }
 
-    /** The frame rate as "24 fps", "23.976 fps" or "60 fps" (the film's own rate when it's known); null if it isn't. */
+    /**
+     * The frame rate as "24 fps", "23.976 fps" or "60 fps": the film's own rate when it's known,
+     * else what the stream says, else (live channels) what was measured from the frames; null if none.
+     */
     @OptIn(UnstableApi::class)
     fun frameRateLabel(): String? {
-        val f = (DisplayMatch.videoFps ?: player.videoFormat?.frameRate)?.takeIf { it > 1f } ?: return null
+        val f = (DisplayMatch.videoFps ?: player.videoFormat?.frameRate?.takeIf { it > 1f } ?: liveRate.fps)?.takeIf { it > 1f } ?: return null
         val number = if (abs(f - Math.round(f)) < 0.01f) "${Math.round(f)}" else String.format(java.util.Locale.UK, "%.3f", f).trimEnd('0').trimEnd('.')
         return "$number fps"
     }
 
     /**
      * The badges by the title in the player: the picture and sound worth showing off ("4K",
-     * "Dolby Vision", "24 fps", "Dolby Atmos", "5.1"). Plain AAC and stereo stay in Stream info.
+     * "Dolby Vision", "Dolby Atmos", "5.1"). Plain AAC and stereo stay in Stream info; the frame rate
+     * is a badge on Live TV only.
      */
     fun techBadges(): List<String> = listOfNotNull(
         resolution(),
         dynamicRange(),
-        frameRateLabel(),
         soundFormat()?.takeIf { it != "AAC" },
         soundChannels()?.takeIf { it != "Mono" && it != "Stereo" },
     )
@@ -681,6 +729,7 @@ class Playback(
         channel = c
         media = null
         cues = emptyList()
+        liveRate.reset()
         applyPreferences()
         dataSourceFactory.setDefaultRequestProperties(emptyMap())
         player.setMediaItem(liveSource(c))
@@ -708,6 +757,7 @@ class Playback(
         timeshiftOn = false
         media = info
         cues = emptyList()
+        liveRate.reset()
         cueHistory.clear()
         subtitleOffsetMs = settings.subtitleOffset(info.videoId)
         externalLabels = info.subtitles.associate { s ->
@@ -874,8 +924,9 @@ class Playback(
         val rows = ArrayList<Pair<String, String>>()
         player.videoFormat?.let { v ->
             if (v.width > 0 && v.height > 0) rows.add("Resolution" to "${v.width} × ${v.height}")
-            val fps = DisplayMatch.videoFps ?: v.frameRate.takeIf { it > 0 }
-            if (fps != null) rows.add("Frame rate" to String.format(Locale.UK, "%.3f", fps).trimEnd('0').trimEnd('.') + " fps" + if (DisplayMatch.videoFpsMeasured) " (measured)" else "")
+            val streamFps = DisplayMatch.videoFps ?: v.frameRate.takeIf { it > 0 }
+            val fps = streamFps ?: liveRate.fps
+            if (fps != null) rows.add("Frame rate" to String.format(Locale.UK, "%.3f", fps).trimEnd('0').trimEnd('.') + " fps" + if ((streamFps != null && DisplayMatch.videoFpsMeasured) || streamFps == null) " (measured)" else "")
             rows.add("Video" to codecName(v.sampleMimeType, v.codecs))
             val converted = v.customData as? Profile7Mark
             if (converted != null) {
@@ -967,6 +1018,8 @@ class Playback(
         player = createPlayer(context, settings.largeBuffer, dataSourceFactory) { settings.convertProfile7 }
         player.addListener(listener)
         player.addAnalyticsListener(decoders)
+        liveRate.reset()
+        player.setVideoFrameMetadataListener(liveRate)
         // The night-mode sound effect belongs to the old player's audio session.
         applyBoost()
         runCatching { old.release() }

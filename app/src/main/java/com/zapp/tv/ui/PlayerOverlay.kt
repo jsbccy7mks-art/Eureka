@@ -514,12 +514,13 @@ private fun ControlsPanel(
             Spacer(Modifier.height(12.dp))
             ErrorBanner("$it Try again, or move to another channel.")
         }
+        // The bar with its times on the same line (like the film player), close under the programme
+        // and close over the buttons: the programme, the bar and the buttons read as one block.
         Box(Modifier.upCloses(onUpFromTop)) {
-            if (playback.timeshiftOn) LiveTimeshiftBar(playback, focusable, requester = barFocus) else SeekBar(playback, focusable, requester = barFocus)
+            if (playback.timeshiftOn) LiveTimeshiftBar(playback, focusable, requester = barFocus) else SeekBar(playback, focusable, requester = barFocus, inline = true)
         }
-        Spacer(Modifier.height(6.dp))
         var caption by remember { mutableStateOf<String?>(null) }
-        Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(16.dp), contentAlignment = Alignment.Center) {
             caption?.let {
                 Text(it, fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.85f), maxLines = 1, style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), androidx.compose.ui.geometry.Offset(0f, 1.5f), 6f)))
             }
@@ -536,7 +537,7 @@ private fun ControlsPanel(
                 .focusProperties { if (playback.timeshiftOn || playback.hasSeekBar()) up = barFocus.orDefault() },
         ) {
             @Composable
-            fun opt(icon: PlayerIcon, label: String, value: String? = null, accent: Boolean = false, requester: FocusRequester? = null, onClick: () -> Unit) {
+            fun opt(icon: PlayerIcon, label: String, value: String? = null, accent: Boolean = false, requester: FocusRequester? = null, main: Boolean = false, onClick: () -> Unit) {
                 Box(
                     Modifier.onFocusChanged {
                         if (it.hasFocus) {
@@ -547,7 +548,7 @@ private fun ControlsPanel(
                         }
                     },
                 ) {
-                    IconOption(icon, label, value, onClick, requester = requester ?: optionFocus.getOrPut(label) { FocusRequester() }, accent = accent)
+                    IconOption(icon, label, value, onClick, requester = requester ?: optionFocus.getOrPut(label) { FocusRequester() }, accent = accent, main = main)
                 }
             }
             Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -555,14 +556,14 @@ private fun ControlsPanel(
                 onLastChannel?.let { opt(PlayerIcon.LastChannel, "Last channel", onClick = it) }
                 onRestart?.let { opt(PlayerIcon.Restart, "Watch from the start", "Catch-up", onClick = it) }
             }
-            Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (playback.error != null) {
                     opt(PlayerIcon.Restart, "Try again", requester = first) { playback.retry() }
                     opt(PlayerIcon.Next, "Next channel", onClick = onNextChannel)
                 } else {
                     val live = playback.behindLive() <= 1_000
                     if (playback.timeshiftOn) opt(PlayerIcon.Back10, "Back 10 seconds") { playback.seekLive(-10_000) }
-                    opt(if (playing) PlayerIcon.Pause else PlayerIcon.Play, if (playing) "Pause" else "Play", requester = first) { playback.togglePause() }
+                    opt(if (playing) PlayerIcon.Pause else PlayerIcon.Play, if (playing) "Pause" else "Play", requester = first, main = true) { playback.togglePause() }
                     if (playback.timeshiftOn) {
                         opt(PlayerIcon.Forward10, if (live) "Forward 10 seconds (you're live)" else "Forward 10 seconds") { if (!live) playback.seekLive(10_000) }
                         opt(PlayerIcon.Next, if (live) "Live" else "Back to live", accent = !live) { if (!live) playback.goLive() }
@@ -763,12 +764,12 @@ internal fun SeekBar(
 
 /** A time beside the seek bar, level with it; fixed-width digits so it doesn't jiggle as it counts. */
 @Composable
-private fun SeekTime(text: String, color: Color, end: Boolean) {
+private fun SeekTime(text: String, color: Color, end: Boolean, weight: FontWeight = FontWeight.Medium) {
     Box(
         Modifier.height(20.dp).widthIn(min = 64.dp).padding(start = if (end) 4.dp else 0.dp, end = if (end) 0.dp else 4.dp),
         contentAlignment = if (end) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Text(text, color = color, fontSize = TextSize.Small, fontWeight = FontWeight.Medium, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+        Text(text, color = color, fontSize = TextSize.Small, fontWeight = weight, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
     }
 }
 
@@ -995,27 +996,27 @@ private fun InfoBar(
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .height(72.dp)
+                        .height(54.dp)
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(ZappColors.Glass),
                 )
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(12.dp))
             }
-            LogoTile(channel.logo, channel.name, 64.dp)
-            Spacer(Modifier.width(18.dp))
+            LogoTile(channel.logo, channel.name, 50.dp)
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         channel.number.toString(),
                         color = ZappColors.Dim,
-                        fontSize = TextSize.Heading,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = TextSize.Body,
+                        fontWeight = FontWeight.Medium,
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         channel.name,
-                        fontSize = TextSize.Title,
+                        fontSize = TextSize.Heading,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1030,24 +1031,21 @@ private fun InfoBar(
                         CatchupMark(channel.catchupDays, false)
                     }
                     Spacer(Modifier.width(10.dp))
-                    // Live, or how far behind after pausing or rewinding.
+                    // The film player's badges: LIVE (or how far behind, after pausing or rewinding) in the
+                    // theme's colours, then what's playing: FHD, HDR and the frame rate outlined, sound in white.
                     val behindMs = if (playback?.timeshiftOn == true) playback.behindLive() else 0L
-                    if (behindMs >= 1_000) {
-                        Text("−" + formatClock(behindMs), fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0x33FFFFFF)).padding(horizontal = 6.dp, vertical = 1.dp))
-                    } else {
-                        LivePill()
-                    }
+                    if (behindMs >= 1_000) QualityBadge("−" + formatClock(behindMs), primary = false) else QualityBadge("LIVE", primary = true)
                     badge?.let {
-                        Spacer(Modifier.width(6.dp))
-                        QualityPill(it, false)
+                        Spacer(Modifier.width(5.dp))
+                        QualityBadge(it, primary = false, video = true)
                     }
-                    // The rest of what's playing as badges beside it: HDR, frame rate, sound.
+                    // The rest of what's playing beside it: HDR, frame rate, sound.
                     tech.filter { it !in setOf("4K", "1080p", "720p", "SD") }.take(3).forEach {
-                        Spacer(Modifier.width(6.dp))
-                        QualityPill(it.uppercase(java.util.Locale.UK), false)
+                        Spacer(Modifier.width(5.dp))
+                        QualityBadge(it, primary = false, video = it == "Dolby Vision" || it == "HDR10" || it == "HLG" || it.endsWith(" fps"))
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 if (current != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -1073,7 +1071,7 @@ private fun InfoBar(
                     Text("No guide information", color = ZappColors.Dim, fontSize = TextSize.Body)
                 }
                 if (next != null) {
-                    Spacer(Modifier.height(5.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         "Next at ${timeFormat.format(next.start)}: ${next.title}",
                         color = ZappColors.Faint,
@@ -1387,7 +1385,8 @@ internal fun SubtitleStylePanel(playback: Playback, settings: com.zapp.tv.data.S
 
 /**
  * Live TV with rewind: the last five minutes as a bar, with where you are on it. Left and Right
- * move back and forward (hold for bigger steps); OK pauses; it says "Live" or how far behind.
+ * move back and forward (hold for bigger steps); OK pauses. Like the film player's bar: how far back
+ * it reaches on the left, "LIVE" (in the theme's colour) or how far behind on the right, level with it.
  */
 @Composable
 internal fun LiveTimeshiftBar(playback: Playback, active: Boolean, requester: FocusRequester? = null) {
@@ -1402,16 +1401,19 @@ internal fun LiveTimeshiftBar(playback: Playback, active: Boolean, requester: Fo
     val span = (now - oldest).coerceAtLeast(1)
     val fraction = ((watching - oldest).toFloat() / span).coerceIn(0f, 1f)
     val behind = playback.behindLive()
+    val atLive = behind < 1_000
     var barFocused by remember { mutableStateOf(false) }
-    val thick by androidx.compose.animation.core.animateDpAsState(if (barFocused) 6.dp else 3.dp, androidx.compose.animation.core.tween(160), label = "lbar")
-    Spacer(Modifier.height(8.dp))
-    Column {
+    // The bar's weight follows the Look, like the film player's (it doubles when you're on it).
+    val barBase = when (LookState.look) { Look.Cinema -> 2.dp; Look.Bold -> 5.dp; else -> 3.dp }
+    val thick by androidx.compose.animation.core.animateDpAsState(if (barFocused) barBase * 2 else barBase, androidx.compose.animation.core.tween(160), label = "lbar")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SeekTime("−" + formatClock(now - oldest), Color.White.copy(alpha = 0.6f), end = false)
         FocusSurface(
             onClick = { playback.togglePause() },
             focusRequester = requester,
             onFocusChange = { barFocused = it },
             modifier = Modifier
-                .fillMaxWidth()
+                .weight(1f)
                 .height(20.dp)
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -1430,23 +1432,25 @@ internal fun LiveTimeshiftBar(playback: Playback, active: Boolean, requester: Fo
             androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(thick + 10.dp).align(Alignment.Center)) {
                 val h = thick.toPx()
                 val y = size.height / 2f
-                val w = size.width
+                // The track sits a halo's width in from each end, so the playhead is never cut off.
+                val x0 = 10.dp.toPx()
+                val w = size.width - 2f * x0
                 val r = androidx.compose.ui.geometry.CornerRadius(h / 2f)
-                drawRoundRect(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(0f, y - h / 2f), androidx.compose.ui.geometry.Size(w, h), r)
-                drawRoundRect(Brush.horizontalGradient(barColors(), startX = 0f, endX = w), androidx.compose.ui.geometry.Offset(0f, y - h / 2f), androidx.compose.ui.geometry.Size(w * fraction, h), r)
-                if (focused) drawCircle(Color.White, radius = h * 1.25f, center = androidx.compose.ui.geometry.Offset(w * fraction, y))
+                drawRoundRect(Color.White.copy(alpha = 0.2f), androidx.compose.ui.geometry.Offset(x0, y - h / 2f), androidx.compose.ui.geometry.Size(w, h), r)
+                drawRoundRect(Brush.horizontalGradient(barColors(), startX = x0, endX = x0 + w), androidx.compose.ui.geometry.Offset(x0, y - h / 2f), androidx.compose.ui.geometry.Size(w * fraction, h), r)
+                // Always a playhead, with a soft halo in the theme's colour.
+                val head = androidx.compose.ui.geometry.Offset(x0 + w * fraction, y)
+                val dot = (if (focused) h * 1.25f else maxOf(h * 1.7f, 4.5.dp.toPx())).coerceAtMost(7.dp.toPx())
+                drawCircle(barColors().last().copy(alpha = 0.3f), radius = (dot + 3.dp.toPx()).coerceAtMost(9.5.dp.toPx()), center = head)
+                drawCircle(Color.White, radius = dot, center = head)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Text("−" + formatClock(now - oldest), color = Color.White.copy(alpha = 0.55f), fontSize = TextSize.Small, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.weight(1f))
-            Text(
-                if (behind < 1_000) "LIVE" else "−" + formatClock(behind),
-                color = if (behind < 1_000) Color(0xFFFF5A5F) else Color.White.copy(alpha = 0.8f),
-                fontSize = TextSize.Small,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
+        SeekTime(
+            if (atLive) "LIVE" else "−" + formatClock(behind),
+            if (atLive) barColors().last() else Color.White.copy(alpha = 0.8f),
+            end = true,
+            weight = if (atLive) FontWeight.Bold else FontWeight.Medium,
+        )
     }
 }
 

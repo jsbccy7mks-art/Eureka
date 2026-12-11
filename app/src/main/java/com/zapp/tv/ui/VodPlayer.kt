@@ -1219,7 +1219,7 @@ internal fun PlayerTitleRow(title: String, badges: List<String>, meta: String?, 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     badges.forEachIndexed { i, b ->
                         if (i > 0) Spacer(Modifier.width(5.dp))
-                        QualityBadge(b, primary = i == 0 && b.isResolution(), video = b == "Dolby Vision" || b == "HDR10" || b == "HLG" || b.endsWith(" fps"))
+                        QualityBadge(b, primary = i == 0 && b.isResolution(), video = b == "Dolby Vision" || b == "HDR10" || b == "HLG")
                     }
                     if (meta != null) {
                         if (badges.isNotEmpty()) Spacer(Modifier.width(10.dp))
@@ -1561,8 +1561,19 @@ internal fun Playback.hasSeekBar(): Boolean {
  * so the row itself stays clean.
  */
 @Composable
-internal fun IconOption(icon: PlayerIcon, label: String, value: String?, onClick: () -> Unit, requester: FocusRequester? = null, accent: Boolean = false) =
-    PlayerIconButton(icon, 42.dp, 21.dp, requester, tint = if (accent) ZappColors.Brand2 else Color.White.copy(alpha = 0.8f), onClick = onClick)
+internal fun IconOption(icon: PlayerIcon, label: String, value: String?, onClick: () -> Unit, requester: FocusRequester? = null, accent: Boolean = false, main: Boolean = false) =
+    // Live TV's buttons wear the film player's look: a ring in the theme's colours on focus, and the
+    // main button (play/pause) a little bigger with a faint ring at rest.
+    PlayerIconButton(
+        icon,
+        if (main) 46.dp else 38.dp,
+        if (main) 21.dp else 19.dp,
+        requester,
+        tint = if (accent) ZappColors.Brand2 else Color.White.copy(alpha = 0.8f),
+        ring = true,
+        restRing = main,
+        onClick = onClick,
+    )
 
 /** A player option as quiet text; its current value appears beneath it while it has focus. */
 @Composable

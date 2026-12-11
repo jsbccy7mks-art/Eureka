@@ -40,6 +40,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -77,6 +82,8 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
     }
 
     var leagues by remember { mutableStateOf(false) }
+    // Which sport's tab is picked (kept while you look at Leagues or Your teams and come back).
+    var sport by remember { mutableStateOf("all") }
     var fullTable by remember { mutableStateOf<com.zapp.tv.data.LeagueTable?>(null) }
 
     // Live scores: while this page is open and something is on, refresh once a minute (not while
@@ -116,19 +123,41 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
 
     val teams = vm.followedTeams
     val followedLeagues = vm.followedLeagues
-    val all = vm.fixtures
-    val fights = vm.fights
-    val groups = remember(all, now / 60_000) { dayGroups(all.filterNot { it.off }, now) }
-    val fightRows = remember(fights, now / 60_000) { fightGroups(fights.filterNot { it.off }, now) }
-    // A fight night that's on takes the big panel (unless one of your teams is playing), but only
-    // when it's on one of your channels: there are often several boxing cards on at once.
-    val liveFights = remember(fights, now / 60_000) { fights.filter { it.liveAt(now) && !it.off } }
-    val heroFight by produceState<SportEvent?>(null, liveFights.map { it.id }) {
-        value = liveFights.sortedBy { if (it.league == "UFC") 0 else 1 }.firstOrNull { vm.channelsFor(it).isNotEmpty() }
+    val allFixtures = vm.fixtures
+    val allFights = vm.fights
+    // The sports you follow, as tabs along the top (only worth having when it's more than one).
+    val hasFootball = teams.isNotEmpty() || followedLeagues.isNotEmpty()
+    val tabs = remember(hasFootball, vm.followedFights) {
+        buildList {
+            if (hasFootball) add("football" to "Football")
+            com.zapp.tv.data.Sports.FIGHT_SPORTS.filter { it.id in vm.followedFights }.forEach { add(it.id to it.name) }
+        }
     }
-    val hero = remember(all, now / 60_000, teams, heroFight) { heroMatch(all.filterNot { it.off }, teams, now, heroFight) }
-    val firstId = if (hero != null) null else (groups.firstOrNull() ?: fightRows.firstOrNull())?.second?.firstOrNull()?.id
-    val tables = vm.leagueTables
+    val sportNow = if (tabs.size > 1 && tabs.any { it.first == sport }) sport else "all"
+    val all: List<SportEvent> = if (sportNow == "all" || sportNow == "football") allFixtures else emptyList()
+    val fights: List<SportEvent> = when (sportNow) {
+        "all" -> allFights
+        "football" -> emptyList()
+        else -> {
+            val name = com.zapp.tv.data.Sports.FIGHT_SPORTS.firstOrNull { it.id == sportNow }?.name
+            allFights.filter { it.league.equals(name, ignoreCase = true) }
+        }
+    }
+    // Everything on now is a slide in the big panel (Left and Right move between them); with nothing
+    // on, it shows the next big match. Fight nights are only there when they're on one of your channels
+    // (there are often several boxing cards on at once); the rest stay in the Fights rows.
+    val liveFights = remember(fights, now / 60_000) { fights.filter { it.liveAt(now) && !it.off } }
+    val fightsOnAir by produceState<List<SportEvent>>(emptyList(), liveFights.map { it.id }) {
+        value = liveFights.sortedBy { if (it.league == "UFC") 0 else 1 }.filter { vm.channelsFor(it).isNotEmpty() }
+    }
+    val slides = remember(all, now / 60_000, teams, fightsOnAir, liveFights) {
+        heroSlides(all.filterNot { it.off }, teams, now, fightsOnAir.filter { f -> liveFights.any { it.id == f.id } })
+    }
+    val slideIds = remember(slides) { slides.map { it.id }.toSet() }
+    val groups = remember(all, now / 60_000) { dayGroups(all.filterNot { it.off }, now) }
+    val fightRows = remember(fights, now / 60_000, slideIds) { fightGroups(fights.filterNot { it.off }, now, slideIds) }
+    val firstId = if (slides.isNotEmpty()) null else (groups.firstOrNull() ?: fightRows.firstOrNull())?.second?.firstOrNull()?.id
+    val tables = if (sportNow == "all" || sportNow == "football") vm.leagueTables else emptyList()
     val nothingFollowed = teams.isEmpty() && followedLeagues.isEmpty() && vm.followedFights.isEmpty()
     val leagueNames = followedLeagues.mapNotNull { c -> com.zapp.tv.data.FootballData.COMPETITIONS.firstOrNull { it.code == c }?.name } +
         com.zapp.tv.data.Sports.FIGHT_SPORTS.filter { it.id in vm.followedFights }.map { it.name }
@@ -142,19 +171,24 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     if (showHeader) Text("Sports", fontSize = TextSize.Page, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (nothingFollowed) "Follow leagues, teams, UFC or boxing to see what's on, and play it on the channel it's on." else (leagueNames + teams.map { it.name }).joinToString("  ·  "),
-                        color = ZappColors.Dim,
-                        fontSize = TextSize.Small,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (tabs.size > 1) {
+                        // Pick a sport: everything below (the big panel, the days, the fights, the tables) follows it.
+                        Segmented(listOf("all" to "All") + tabs, sportNow) { sport = it }
+                    } else {
+                        Text(
+                            if (nothingFollowed) "Follow leagues, teams, UFC or boxing to see what's on, and play it on the channel it's on." else (leagueNames + teams.map { it.name }).joinToString("  ·  "),
+                            color = ZappColors.Dim,
+                            fontSize = TextSize.Small,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 if (vm.fixturesLoading) {
                     ZappLoader(14.dp)
                     Spacer(Modifier.width(12.dp))
                 }
-                ZButton("Leagues", { leagues = true }, style = if (nothingFollowed) ButtonStyle.Primary else ButtonStyle.Secondary, focusRequester = if (firstId == null && hero == null) first else null)
+                ZButton("Leagues", { leagues = true }, style = if (nothingFollowed) ButtonStyle.Primary else ButtonStyle.Secondary, focusRequester = if (firstId == null && slides.isEmpty()) first else null)
                 Spacer(Modifier.width(10.dp))
                 ZButton(if (teams.isEmpty()) "Follow a team" else "Your teams", { managing = true }, style = ButtonStyle.Secondary)
             }
@@ -176,10 +210,9 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                 }
             }
         }
-        hero?.let { e ->
+        if (slides.isNotEmpty()) {
             item(key = "hero") {
-                if (e.fight) FightHero(e, now, timeFormat, first, rememberGuideHit(vm, e)) { watch(e) }
-                else MatchHero(vm, e, now, timeFormat, first, vm.matchGoals[e.id].orEmpty()) { watch(e) }
+                HeroSlider(vm, slides, now, timeFormat, first) { watch(it) }
             }
         }
         groups.forEach { (label, events) ->
@@ -203,7 +236,7 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                 }
             }
         }
-        if (vm.followedFights.isNotEmpty() && (fightRows.isNotEmpty() || !vm.sports.hasOwnKey)) {
+        if (sportNow != "football" && vm.followedFights.isNotEmpty() && (fightRows.isNotEmpty() || !vm.sports.hasOwnKey)) {
             item(key = "fights") {
                 Column {
                     Text("Fights", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
@@ -294,7 +327,7 @@ private suspend fun playHit(vm: AppViewModel, h: ProgrammeHit, now: Long, onPlay
     vm.channelById(h.channelId)?.let(onPlay)
 }
 
-/** Live now, then each day ahead (Today, Tomorrow, then by name), then results from the last few days. */
+/** Each day ahead (Today, Tomorrow, then by name), then results from the last few days. What's on now is in the big panel. */
 private fun dayGroups(events: List<SportEvent>, now: Long): List<Pair<String, List<SportEvent>>> {
     val cal = java.util.Calendar.getInstance()
     fun dayIndex(t: Long): Int {
@@ -303,11 +336,9 @@ private fun dayGroups(events: List<SportEvent>, now: Long): List<Pair<String, Li
         cal.timeInMillis = t
         return (cal.get(java.util.Calendar.YEAR) - y0) * 365 + cal.get(java.util.Calendar.DAY_OF_YEAR) - d0
     }
-    val live = events.filter { it.liveAt(now) }
     val ahead = events.filter { it.start > now && !it.liveAt(now) && !it.finished }
     val results = events.filter { it.finished && !it.liveAt(now) }.sortedByDescending { it.start }.take(20)
     val out = mutableListOf<Pair<String, List<SportEvent>>>()
-    if (live.isNotEmpty()) out += "Live now" to live
     val nameFmt = java.text.SimpleDateFormat("EEEE d MMM", java.util.Locale.getDefault())
     ahead.groupBy { dayIndex(it.start) }.toSortedMap().forEach { (d, list) ->
         if (d > 7) return@forEach
@@ -318,8 +349,8 @@ private fun dayGroups(events: List<SportEvent>, now: Long): List<Pair<String, Li
     return out
 }
 
-/** Fights: live now, each of the next seven days, everything after that ("Later"), then the last week's results. */
-private fun fightGroups(events: List<SportEvent>, now: Long): List<Pair<String, List<SportEvent>>> {
+/** Fights: live now (the ones not already in the big panel), each of the next seven days, everything after that ("Later"), then the last week's results. */
+private fun fightGroups(events: List<SportEvent>, now: Long, inPanel: Set<String> = emptySet()): List<Pair<String, List<SportEvent>>> {
     val cal = java.util.Calendar.getInstance()
     fun dayIndex(t: Long): Int {
         cal.timeInMillis = now
@@ -327,7 +358,7 @@ private fun fightGroups(events: List<SportEvent>, now: Long): List<Pair<String, 
         cal.timeInMillis = t
         return (cal.get(java.util.Calendar.YEAR) - y0) * 365 + cal.get(java.util.Calendar.DAY_OF_YEAR) - d0
     }
-    val live = events.filter { it.liveAt(now) }
+    val live = events.filter { it.liveAt(now) && it.id !in inPanel }
     val ahead = events.filter { it.start > now && !it.liveAt(now) && !it.finished }.sortedBy { it.start }
     val results = events.filter { it.finished && it.start > now - 7 * 86_400_000L }.sortedByDescending { it.start }.take(20)
     val out = mutableListOf<Pair<String, List<SportEvent>>>()
@@ -497,33 +528,45 @@ private fun dayLabel(t: Long, now: Long): String {
 }
 
 /**
- * The match to show big at the top: one of your teams live, then a fight night on one of your
- * channels ([fight]), then one of your teams coming up, then anything live or next.
+ * What the big panel at the top shows, as slides: everything on right now (your teams first, then fight
+ * nights on your channels, then the rest). With nothing on, the next big match: one of your teams
+ * within two days, or anything within two days.
  */
-private fun heroMatch(events: List<SportEvent>, teams: List<SportTeam>, now: Long, fight: SportEvent? = null): SportEvent? {
+private fun heroSlides(events: List<SportEvent>, teams: List<SportTeam>, now: Long, fights: List<SportEvent>): List<SportEvent> {
     val pairs = events.filter { it.home != null && it.away != null }
     fun mine(e: SportEvent) = teams.any { t -> com.zapp.tv.data.FootballData.sameClub(t.name, e.home!!) || com.zapp.tv.data.FootballData.sameClub(t.name, e.away!!) }
     val live = pairs.filter { it.liveAt(now) }
-    val next = pairs.filter { it.start > now && !it.finished && !it.liveAt(now) }.sortedBy { it.start }
-    return live.firstOrNull(::mine)
-        ?: fight
-        ?: next.firstOrNull { mine(it) && it.start < now + 2 * 86_400_000L }
-        ?: live.firstOrNull()
-        ?: next.firstOrNull { it.start < now + 2 * 86_400_000L }
+    val on = (live.filter(::mine) + fights + live.filterNot(::mine)).distinctBy { it.id }
+    if (on.isNotEmpty()) return on
+    val next = pairs.filter { it.start > now && !it.finished }.sortedBy { it.start }
+    return listOfNotNull(next.firstOrNull { mine(it) && it.start < now + 2 * 86_400_000L } ?: next.firstOrNull { it.start < now + 2 * 86_400_000L })
 }
 
-/** The big panel at the top of Sports: crests, score or kick-off, and where it's on. */
+/**
+ * The big panel at the top of Sports. With more than one thing on, Left and Right slide between them
+ * (dots and "2 of 3" in the corner); at the first one, Left goes on to the menu as usual. The panel
+ * itself stays put (so focus does) and only what's inside it changes.
+ */
 @Composable
-private fun MatchHero(vm: AppViewModel, e: SportEvent, now: Long, timeFormat: java.text.DateFormat, requester: FocusRequester, goals: List<com.zapp.tv.data.MatchGoal> = emptyList(), onClick: () -> Unit) {
-    val hc = rememberCrestColor(e.homeBadge) ?: ZappColors.Brand2
-    val ac = rememberCrestColor(e.awayBadge) ?: ZappColors.Brand2
-    val hit = rememberGuideHit(vm, e)
-    val live = e.liveAt(now)
-    val sc = scores(e)
-    val scorers = if ((live || e.finished) && sc != null) goals else emptyList()
+private fun HeroSlider(vm: AppViewModel, slides: List<SportEvent>, now: Long, timeFormat: java.text.DateFormat, requester: FocusRequester, onWatch: (SportEvent) -> Unit) {
+    var shownId by remember { mutableStateOf<String?>(null) }
+    val index = slides.indexOfFirst { it.id == shownId }.takeIf { it >= 0 } ?: 0
+    val e = slides[index]
+    // One height for every slide, so the rows below don't jump as you move: taller when a match has scorers to list.
+    val tall = slides.any { s -> !s.fight && (s.liveAt(now) || s.finished) && scores(s) != null && vm.matchGoals[s.id].orEmpty().isNotEmpty() }
     FocusSurface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().height(if (scorers.isNotEmpty()) 232.dp else 184.dp),
+        onClick = { onWatch(e) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(if (tall) 232.dp else 184.dp)
+            .onPreviewKeyEvent { k ->
+                if (slides.size < 2 || k.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (k.key) {
+                    Key.DirectionLeft -> if (index > 0) { shownId = slides[index - 1].id; true } else false
+                    Key.DirectionRight -> if (index < slides.lastIndex) { shownId = slides[index + 1].id; true } else false
+                    else -> false
+                }
+            },
         focusRequester = requester,
         shape = RoundedCornerShape(18.dp),
         focusScale = 1f,
@@ -532,63 +575,101 @@ private fun MatchHero(vm: AppViewModel, e: SportEvent, now: Long, timeFormat: ja
         ring = true,
         ringCorner = 18.dp,
     ) {
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(hc.copy(alpha = 0.38f), Color(0x22000000), ac.copy(alpha = 0.38f)))))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x88000000)))))
-        Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (e.id.startsWith("fd:") && e.thumb != null) {
-                    AsyncImage(model = e.thumb, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text((e.league ?: e.sport).uppercase(), color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
-            }
-            Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                HeroSide(e.homeBadge, e.home.orEmpty(), Modifier.weight(1f))
-                Column(Modifier.width(170.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if ((live || e.finished) && sc != null) {
-                        Text("${sc.first}  –  ${sc.second}", fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                    } else {
-                        Text(timeFormat.format(e.start), fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    when {
-                        live -> LiveChip(e)
-                        e.finished -> Text("FULL TIME", color = ZappColors.Faint, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
-                        else -> Text(dayLabel(e.start, now).uppercase(), color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
-                    }
-                }
-                HeroSide(e.awayBadge, e.away.orEmpty(), Modifier.weight(1f))
-            }
-            if (scorers.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth()) {
-                    ScorerLines(scorers.filter { it.home }, 3, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Center, big = true)
-                    Spacer(Modifier.width(170.dp))
-                    ScorerLines(scorers.filter { !it.home }, 3, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Center, big = true)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (hit != null) {
-                    if (hit.channelLogo != null) {
-                        AsyncImage(model = hit.channelLogo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.height(20.dp).widthIn(max = 48.dp))
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    val later = hit.start > now + 15 * 60_000L
-                    Text(
-                        if (later) "On ${hit.channelName}  ·  OK to set a reminder" else "OK to watch on ${hit.channelName}",
-                        color = ZappColors.Text,
-                        fontSize = TextSize.Body,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                } else {
-                    Text(if (e.finished) "" else "Not in your TV guide yet", color = ZappColors.Faint, fontSize = TextSize.Small)
-                }
+        androidx.compose.animation.Crossfade(targetState = e.id, animationSpec = androidx.compose.animation.core.tween(220), label = "slide") { id ->
+            val shown = slides.firstOrNull { it.id == id } ?: e
+            Box(Modifier.fillMaxSize()) {
+                if (shown.fight) FightHeroBody(shown, now, timeFormat, rememberGuideHit(vm, shown))
+                else MatchHeroBody(vm, shown, now, timeFormat, vm.matchGoals[shown.id].orEmpty())
             }
         }
-        ColourStrip(hc, ac, Modifier.align(Alignment.BottomCenter))
+        if (slides.size > 1) {
+            Row(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${index + 1} of ${slides.size}", color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                if (slides.size <= 8) {
+                    Spacer(Modifier.width(8.dp))
+                    slides.forEachIndexed { i, _ ->
+                        Box(
+                            Modifier
+                                .padding(horizontal = 2.dp)
+                                .size(if (i == index) 7.dp else 5.dp)
+                                .clip(CircleShape)
+                                .background(if (i == index) ZappColors.Text else ZappColors.Faint),
+                        )
+                    }
+                }
+            }
+            // Which way there's more: a quiet arrow at the edge.
+            if (index > 0) Text("‹", color = ZappColors.Dim, fontSize = 30.sp, modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp))
+            if (index < slides.lastIndex) Text("›", color = ZappColors.Dim, fontSize = 30.sp, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp))
+        }
     }
+}
+
+/** A match's panel in the Sports hero: crests, score or kick-off, and where it's on. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.MatchHeroBody(vm: AppViewModel, e: SportEvent, now: Long, timeFormat: java.text.DateFormat, goals: List<com.zapp.tv.data.MatchGoal> = emptyList()) {
+    val hc = rememberCrestColor(e.homeBadge) ?: ZappColors.Brand2
+    val ac = rememberCrestColor(e.awayBadge) ?: ZappColors.Brand2
+    val hit = rememberGuideHit(vm, e)
+    val live = e.liveAt(now)
+    val sc = scores(e)
+    val scorers = if ((live || e.finished) && sc != null) goals else emptyList()
+    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(hc.copy(alpha = 0.38f), Color(0x22000000), ac.copy(alpha = 0.38f)))))
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x88000000)))))
+    Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (e.id.startsWith("fd:") && e.thumb != null) {
+                AsyncImage(model = e.thumb, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text((e.league ?: e.sport).uppercase(), color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
+        }
+        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HeroSide(e.homeBadge, e.home.orEmpty(), Modifier.weight(1f))
+            Column(Modifier.width(170.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if ((live || e.finished) && sc != null) {
+                    Text("${sc.first}  –  ${sc.second}", fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                } else {
+                    Text(timeFormat.format(e.start), fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(4.dp))
+                when {
+                    live -> LiveChip(e)
+                    e.finished -> Text("FULL TIME", color = ZappColors.Faint, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
+                    else -> Text(dayLabel(e.start, now).uppercase(), color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
+                }
+            }
+            HeroSide(e.awayBadge, e.away.orEmpty(), Modifier.weight(1f))
+        }
+        if (scorers.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth()) {
+                ScorerLines(scorers.filter { it.home }, 3, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Center, big = true)
+                Spacer(Modifier.width(170.dp))
+                ScorerLines(scorers.filter { !it.home }, 3, Modifier.weight(1f), androidx.compose.ui.text.style.TextAlign.Center, big = true)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (hit != null) {
+                if (hit.channelLogo != null) {
+                    AsyncImage(model = hit.channelLogo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.height(20.dp).widthIn(max = 48.dp))
+                    Spacer(Modifier.width(10.dp))
+                }
+                val later = hit.start > now + 15 * 60_000L
+                Text(
+                    if (later) "On ${hit.channelName}  ·  OK to set a reminder" else "OK to watch on ${hit.channelName}",
+                    color = ZappColors.Text,
+                    fontSize = TextSize.Body,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            } else {
+                Text(if (e.finished) "" else "Not in your TV guide yet", color = ZappColors.Faint, fontSize = TextSize.Small)
+            }
+        }
+    }
+    ColourStrip(hc, ac, Modifier.align(Alignment.BottomCenter))
 }
 
 /** One side's goals: "Saka 23′, 67′", "Rice 45+2′ (pen)", "Gabriel 80′ (og)". Several goals by one player share a line. */
@@ -643,10 +724,9 @@ private fun fightLabel(e: SportEvent): String {
     return listOfNotNull(e.league ?: "Fight", event).joinToString("  ·  ").uppercase()
 }
 
-/** The big panel at the top of Sports for a fight night that's on: the fighters, and where to watch it. */
+/** The big panel for a fight night that's on: the fighters, and where to watch it. */
 @Composable
 fun FightHero(e: SportEvent, now: Long, timeFormat: java.text.DateFormat, requester: FocusRequester, hit: ProgrammeHit?, onClick: () -> Unit) {
-    val live = e.liveAt(now)
     FocusSurface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().height(184.dp),
@@ -658,49 +738,56 @@ fun FightHero(e: SportEvent, now: Long, timeFormat: java.text.DateFormat, reques
         ring = true,
         ringCorner = 18.dp,
     ) {
-        if (e.thumb != null) {
-            AsyncImage(model = e.thumb, contentDescription = null, contentScale = ContentScale.Crop, alpha = 0.45f, modifier = Modifier.fillMaxSize())
-        }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x44000000), Color(0xCC000000)))))
-        Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(fightLabel(e), color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
-            Spacer(Modifier.weight(1f))
-            if (e.home != null && e.away != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(e.home, modifier = Modifier.weight(1f), fontSize = TextSize.Title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    Column(Modifier.width(170.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (live) {
-                            Text("vs", fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                        } else {
-                            Text(timeFormat.format(e.start), fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        if (live) LiveChip(e) else Text(dayLabel(e.start, now).uppercase(), color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
-                    }
-                    Text(e.away, modifier = Modifier.weight(1f), fontSize = TextSize.Title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                }
-            } else {
-                Text(e.title, fontSize = TextSize.Title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(6.dp))
-                if (live) LiveChip(e) else Text("${dayLabel(e.start, now)}  ·  ${timeFormat.format(e.start)}", color = ZappColors.Dim, fontSize = TextSize.Small)
-            }
-            Spacer(Modifier.weight(1f))
+        FightHeroBody(e, now, timeFormat, hit)
+    }
+}
+
+/** A fight night's panel in the Sports hero. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.FightHeroBody(e: SportEvent, now: Long, timeFormat: java.text.DateFormat, hit: ProgrammeHit?) {
+    val live = e.liveAt(now)
+    if (e.thumb != null) {
+        AsyncImage(model = e.thumb, contentDescription = null, contentScale = ContentScale.Crop, alpha = 0.45f, modifier = Modifier.fillMaxSize())
+    }
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x44000000), Color(0xCC000000)))))
+    Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(fightLabel(e), color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
+        Spacer(Modifier.weight(1f))
+        if (e.home != null && e.away != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (hit != null) {
-                    if (hit.channelLogo != null) {
-                        AsyncImage(model = hit.channelLogo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.height(20.dp).widthIn(max = 48.dp))
-                        Spacer(Modifier.width(10.dp))
+                Text(e.home, modifier = Modifier.weight(1f), fontSize = TextSize.Title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Column(Modifier.width(170.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (live) {
+                        Text("vs", fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    } else {
+                        Text(timeFormat.format(e.start), fontSize = 30.sp, fontWeight = FontWeight.Bold)
                     }
-                    val later = hit.start > now + 15 * 60_000L
-                    Text(
-                        if (later) "On ${hit.channelName} at ${timeFormat.format(hit.start)}  ·  OK to set a reminder" else "OK to watch on ${hit.channelName}",
-                        color = ZappColors.Text,
-                        fontSize = TextSize.Body,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                } else {
-                    Text("Not in your TV guide yet", color = ZappColors.Faint, fontSize = TextSize.Small)
+                    Spacer(Modifier.height(4.dp))
+                    if (live) LiveChip(e) else Text(dayLabel(e.start, now).uppercase(), color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
                 }
+                Text(e.away, modifier = Modifier.weight(1f), fontSize = TextSize.Title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        } else {
+            Text(e.title, fontSize = TextSize.Title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(6.dp))
+            if (live) LiveChip(e) else Text("${dayLabel(e.start, now)}  ·  ${timeFormat.format(e.start)}", color = ZappColors.Dim, fontSize = TextSize.Small)
+        }
+        Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (hit != null) {
+                if (hit.channelLogo != null) {
+                    AsyncImage(model = hit.channelLogo, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.height(20.dp).widthIn(max = 48.dp))
+                    Spacer(Modifier.width(10.dp))
+                }
+                val later = hit.start > now + 15 * 60_000L
+                Text(
+                    if (later) "On ${hit.channelName} at ${timeFormat.format(hit.start)}  ·  OK to set a reminder" else "OK to watch on ${hit.channelName}",
+                    color = ZappColors.Text,
+                    fontSize = TextSize.Body,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            } else {
+                Text("Not in your TV guide yet", color = ZappColors.Faint, fontSize = TextSize.Small)
             }
         }
     }
