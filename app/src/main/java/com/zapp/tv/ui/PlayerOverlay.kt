@@ -696,11 +696,11 @@ internal fun SeekBar(
                     when (e.key) {
                         Key.DirectionRight -> {
                             // A second short of the end, so holding Right never finishes the film by accident.
-                            playback.seekToMs((playback.positionMs() + step).coerceAtMost((playback.lengthMs() - 1_000).coerceAtLeast(0)))
+                            playback.skipToMs((playback.positionMs() + step).coerceAtMost((playback.lengthMs() - 1_000).coerceAtLeast(0)))
                             true
                         }
                         Key.DirectionLeft -> {
-                            playback.seekToMs((playback.positionMs() - step).coerceAtLeast(0))
+                            playback.skipToMs((playback.positionMs() - step).coerceAtLeast(0))
                             true
                         }
                         else -> false
@@ -806,6 +806,9 @@ internal fun TrackPanel(
     onPick: (TrackChoice) -> Unit,
     onOff: () -> Unit = {},
     onStyle: (() -> Unit)? = null,
+    /** Add-on subtitles that came after the start (name, detail): loaded only when picked. */
+    late: List<Pair<String, String>> = emptyList(),
+    onLate: (Int) -> Unit = {},
 ) {
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { firstFocus.tryRequest() }
@@ -814,7 +817,7 @@ internal fun TrackPanel(
             TrackRow("Timing and look", "Sync, font, bold, style, size", false, null, it)
             Spacer(Modifier.height(8.dp))
         }
-        if (choices.isEmpty()) {
+        if (choices.isEmpty() && late.isEmpty()) {
             Text(
                 if (offOption != null) "This channel has no subtitles." else "This channel has one audio track.",
                 color = ZappColors.Dim,
@@ -831,6 +834,9 @@ internal fun TrackPanel(
                 val c = choices[i]
                 val takeFocus = c.selected || (offOption == null && i == 0 && choices.none { it.selected })
                 TrackRow(c.label, c.detail, c.selected, if (takeFocus) firstFocus else null) { onPick(c) }
+            }
+            items(late.size) { i ->
+                TrackRow(late[i].first, late[i].second, false, null) { onLate(i) }
             }
         }
     }

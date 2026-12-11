@@ -742,8 +742,9 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
      * Level 2: once the sources are in, picks the one autoplay would choose and, for a torrent,
      * gets its debrid link ready, so Play goes straight to the picture.
      */
-    fun prepareLink(type: String, videoId: String, metaId: String, title: String) {
-        if (!settings.autoPlayFirst || !settings.prepareLinks || !debridConnected) return
+    fun prepareLink(type: String, videoId: String, metaId: String, title: String, nextEpisode: Boolean = false) {
+        // (The next episode from Up next always plays the first source, whatever the autoplay setting.)
+        if ((!settings.autoPlayFirst && !nextEpisode) || !settings.prepareLinks || !debridConnected) return
         val p = prefetchStreams(type, videoId)
         viewModelScope.launch {
             kotlinx.coroutines.withTimeoutOrNull(30_000) { snapshotFlow { p.finished.value }.first { it } }

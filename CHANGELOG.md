@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.99.29
+
+**Smoother streaming**
+- The next episode is got ready three minutes before the credits: its sources, its link, its first
+  few seconds and its frame rate. Play now on Up next goes almost straight to the picture.
+- No more reload just after a film starts. Subtitles that arrive late (OpenSubtitles can take a
+  while) go into the Subtitles menu as "Arrived after the start". The film only reloads, for a
+  moment, if you pick one. If you have subtitles set to come on by themselves, they still load
+  straight away as before.
+- Quicker skips. Left and Right (and the seek bar's steps) land on the nearest keyframe within
+  2 seconds of the spot, so the picture shows straight away instead of first decoding its way to
+  the exact frame. Skip intro, chapters and resuming stay exact.
+
 ## 0.99.28
 
 **Fixed**

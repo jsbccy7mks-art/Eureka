@@ -18,6 +18,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
@@ -267,6 +268,23 @@ class Playback(
         if (r != null) replaySeek(r, ms) else player.seekTo(ms)
     }
 
+    /**
+     * A skip (the remote's Left and Right, the seek bar's steps): lands on the nearest point the
+     * picture can start from (a keyframe) within [NEAR_US] of [ms], so it shows straight away instead
+     * of first decoding its way to the exact frame. Exact when there's no such point that close.
+     */
+    fun skipToMs(ms: Long) {
+        val r = replay
+        if (r != null) {
+            replaySeek(r, ms)
+            return
+        }
+        player.setSeekParameters(SeekParameters(NEAR_US, NEAR_US))
+        player.seekTo(ms)
+        // Everything else (Skip intro, chapters, resuming) stays exact. The player takes these in order.
+        player.setSeekParameters(SeekParameters.EXACT)
+    }
+
     /** The film or episode playing, or null for live TV. */
     var media by mutableStateOf<MediaInfo?>(null)
         private set
@@ -478,6 +496,23 @@ class Playback(
 
         override fun onTracksChanged(t: Tracks) {
             tracks = t
+            // Late subtitles just loaded because one was picked from the menu: turn that one on.
+            // (Several can share a name, "English · OpenSubtitles", so it's the nth of that name.)
+            val (want, nth) = pickWhenLoaded ?: return
+            var seen = 0
+            for (g in t.groups) {
+                if (g.type != C.TRACK_TYPE_TEXT) continue
+                for (i in 0 until g.length) {
+                    if (g.getTrackFormat(i).label == want && seen++ == nth) {
+                        pickWhenLoaded = null
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                            .build()
+                        return
+                    }
+                }
+            }
         }
 
         override fun onCues(cueGroup: CueGroup) {
@@ -635,6 +670,8 @@ class Playback(
             replayPending = null
         }
         FilmStartBuffer.film = true
+        lateSubtitles = emptyList()
+        pickWhenLoaded = null
         pendingPercent = if (startMs <= 0 && startPercent != null && startPercent > 1 && startPercent < 95) startPercent else null
         retryJob?.cancel()
         retries = 0
@@ -658,10 +695,48 @@ class Playback(
         player.playWhenReady = true
     }
 
-    /** Adds add-on subtitles to the film that's playing (they arrived after it started), from where it is. */
+    /**
+     * Add-on subtitles that arrived after the film started, while subtitles weren't wanted
+     * automatically: offered in the Subtitles menu, and only loaded (which means reloading the film
+     * from where it is, a moment's pause) when one is picked.
+     */
+    var lateSubtitles by mutableStateOf<List<com.zapp.tv.addons.ExternalSubtitle>>(emptyList())
+        private set
+    /** A late subtitle picked from the menu (its name, and which of that name), turned on once loaded. */
+    private var pickWhenLoaded: Pair<String, Int>? = null
+
+    /** The menu's name for an add-on subtitle (also its track label once loaded). */
+    fun subtitleLabel(s: com.zapp.tv.addons.ExternalSubtitle): String {
+        val lang = com.zapp.tv.addons.normalizeLang(s.lang)
+        return (languageName(lang) ?: s.lang) + " · " + s.addonName
+    }
+
+    /**
+     * Add-on subtitles that arrived after the film started. Loading them means reloading the film
+     * from where it is, so that only happens straight away when subtitles come on by themselves
+     * (Settings) and none are showing yet; otherwise they wait in the menu ([lateSubtitles]).
+     */
     fun addSubtitles(subs: List<com.zapp.tv.addons.ExternalSubtitle>) {
         val m = media ?: return
         if (subs.isEmpty() || m.subtitles.isNotEmpty()) return
+        if (!settings.subtitlesOn || subtitlesShowing) {
+            lateSubtitles = subs
+            return
+        }
+        loadLate(subs)
+    }
+
+    /** A late subtitle picked from the menu: loaded (with the rest that came late), then turned on. */
+    fun useLateSubtitle(sub: com.zapp.tv.addons.ExternalSubtitle) {
+        val subs = lateSubtitles.ifEmpty { return }
+        lateSubtitles = emptyList()
+        val label = subtitleLabel(sub)
+        pickWhenLoaded = label to subs.takeWhile { it !== sub }.count { subtitleLabel(it) == label }
+        loadLate(subs)
+    }
+
+    private fun loadLate(subs: List<com.zapp.tv.addons.ExternalSubtitle>) {
+        val m = media ?: return
         val with = m.copy(subtitles = subs)
         media = with
         externalLabels = subs.associate { s ->
@@ -856,6 +931,9 @@ class Playback(
     }
 
     companion object {
+        /** How far either side of the aimed-for spot a skip may land (to start from a keyframe). */
+        const val NEAR_US = 2_000_000L
+
         fun languageName(code: String?): String? {
             val c = code?.trim()?.takeIf { it.isNotEmpty() && it != "und" } ?: return null
             val name = Locale.forLanguageTag(c).getDisplayLanguage(Locale.UK)

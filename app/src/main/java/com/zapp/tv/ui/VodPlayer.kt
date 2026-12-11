@@ -361,6 +361,22 @@ fun VodPlayer(
         }
     }
     val credits = next != null && !creditsDismissed && segments?.postCredits == null && (inOutro || pastFallback)
+    // The next episode, got ready three minutes before the credits (or the end): its sources, its
+    // link, its first seconds and its frame rate, as the details page does for a film. So Play now
+    // on Up next goes straight to the picture (and the TV can switch before it starts).
+    val prepNext by remember(segments) {
+        derivedStateOf {
+            val d = player.duration
+            val creditsAt = segments?.outro?.startMs?.takeIf { it > d / 2 } ?: d
+            next != null && d > 0 && position.value >= maxOf(d / 2, creditsAt - 180_000L)
+        }
+    }
+    LaunchedEffect(prepNext) {
+        val n = next ?: return@LaunchedEffect
+        if (!prepNext) return@LaunchedEffect
+        mvm.prefetchStreams(request.meta.type, n.id)
+        mvm.prepareLink(request.meta.type, n.id, request.meta.id, request.meta.name, nextEpisode = true)
+    }
 
     val suggestHere = mvm.settings.postPlaySuggest && (request.video == null || next == null) && !info.videoId.startsWith("catchup:") && request.meta.id.startsWith("tt")
     val suggestions by produceState<List<MediaViewModel.Suggestion>?>(null, info.videoId, suggestHere) {
@@ -494,7 +510,7 @@ fun VodPlayer(
     fun seekBy(ms: Long) {
         val d = playback.lengthMs()
         val target = (playback.positionMs() + ms).coerceAtLeast(0)
-        playback.seekToMs(if (d > 0 && d != C.TIME_UNSET) target.coerceAtMost(d - 1_000) else target)
+        playback.skipToMs(if (d > 0 && d != C.TIME_UNSET) target.coerceAtMost(d - 1_000) else target)
         barTick++
     }
 
@@ -895,6 +911,11 @@ fun VodPlayer(
                     title = "Subtitles",
                     choices = playback.choices(C.TRACK_TYPE_TEXT),
                     offOption = !playback.subtitlesShowing,
+                    late = playback.lateSubtitles.map { playback.subtitleLabel(it) to "Arrived after the start" },
+                    onLate = { i ->
+                        playback.lateSubtitles.getOrNull(i)?.let { playback.useLateSubtitle(it) }
+                        panel = VodPanel.Controls
+                    },
                     onOff = {
                         playback.subtitlesOff()
                         panel = VodPanel.Controls
@@ -1625,7 +1646,7 @@ internal fun VodControls(
     fun seekBy(ms: Long) {
         val d = playback.lengthMs()
         val target = (playback.positionMs() + ms).coerceAtLeast(0)
-        playback.seekToMs(if (d > 0 && d != C.TIME_UNSET) target.coerceAtMost(d - 1_000) else target)
+        playback.skipToMs(if (d > 0 && d != C.TIME_UNSET) target.coerceAtMost(d - 1_000) else target)
     }
 
     // The button you're on is named under it: which one (by key), each one's name and setting, and
