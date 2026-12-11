@@ -1521,15 +1521,16 @@ private fun Sidebar(
                             label = "railLabel",
                         )
                         Row(
-                            Modifier.height(if (look == Look.Cinema) 38.dp else 42.dp),
+                            // Cinema and Bold are a little more compact.
+                            Modifier.height(when (look) { Look.Cinema -> 38.dp; Look.Bold -> 36.dp; else -> 42.dp }),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             // The current page: a short gradient bar beside its icon.
                             Box(
                                 Modifier
                                     .padding(start = 3.dp)
-                                    .width(when (look) { Look.Cinema -> 2.dp; Look.Bold -> 4.dp; else -> 3.dp })
-                                    .height(when (look) { Look.Cinema -> 16.dp; Look.Bold -> 24.dp; Look.Adaptive -> 18.dp; Look.Axon -> 16.dp })
+                                    .width(when (look) { Look.Cinema -> 2.dp; Look.Bold -> 3.dp; else -> 3.dp })
+                                    .height(when (look) { Look.Cinema -> 16.dp; Look.Bold -> 18.dp; Look.Adaptive -> 18.dp; Look.Axon -> 16.dp })
                                     .clip(RoundedCornerShape(50))
                                     .background(
                                         if (selected && !focused) markBrush
@@ -1540,7 +1541,7 @@ private fun Sidebar(
                                 GlyphIcon(
                                     d.glyph,
                                     iconColor,
-                                    if (look == Look.Cinema) 18.dp else 20.dp,
+                                    if (look == Look.Cinema || look == Look.Bold) 18.dp else 20.dp,
                                 )
                                 if (d == Dest.Settings && updateReady) {
                                     Box(
@@ -1555,9 +1556,9 @@ private fun Sidebar(
                                 Text(
                                     if (look == Look.Cinema) d.label.uppercase() else d.label,
                                     color = labelColor,
-                                    fontSize = when (look) { Look.Cinema -> TextSize.Label; Look.Bold -> TextSize.Body * 1.12f; else -> TextSize.Body },
+                                    fontSize = when (look) { Look.Cinema -> TextSize.Label; Look.Bold -> TextSize.Body * 0.92f; else -> TextSize.Body },
                                     letterSpacing = if (look == Look.Cinema) 1.2.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-                                    fontWeight = if (look == Look.Bold) (if (selected || focused) FontWeight.ExtraBold else FontWeight.SemiBold)
+                                    fontWeight = if (look == Look.Bold) (if (selected || focused) FontWeight.Bold else FontWeight.Medium)
                                     else if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
                                     maxLines = 1,
                                     modifier = Modifier.padding(start = 14.dp),

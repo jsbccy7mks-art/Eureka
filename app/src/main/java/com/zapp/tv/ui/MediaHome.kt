@@ -402,10 +402,11 @@ private fun HeroInfo(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, ra
                 Text(
                     description.orEmpty(),
                     color = ZappColors.Dim,
-                    fontSize = TextSize.Small,
-                    lineHeight = 17.5.sp,
-                    minLines = 3,
-                    maxLines = 3,
+                    // Smaller synopsis lettering, so more of it fits in the same space.
+                    fontSize = SynopsisSize,
+                    lineHeight = SynopsisLine,
+                    minLines = 4,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.riseIn(2),
                 )
@@ -431,6 +432,10 @@ private fun HeroLabel(h: HeroItem, center: Boolean) {
         modifier = Modifier.fillMaxWidth(),
     )
 }
+
+/** The synopsis in every Home header: small lettering on close lines, so plenty of it fits. */
+private val SynopsisSize = 11.sp
+private val SynopsisLine = 14.sp
 
 /** How far you are through it (Continue watching), or its year, length, genres and score. */
 @Composable
@@ -520,11 +525,11 @@ private fun StyledHero(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, 
                     Text(
                         description.orEmpty(),
                         color = ZappColors.Dim,
-                        fontSize = TextSize.Small,
-                        lineHeight = 17.5.sp,
-                        // Four lines: the room the old "OK Details" hint took goes to the synopsis.
-                        minLines = 4,
-                        maxLines = 4,
+                        fontSize = SynopsisSize,
+                        lineHeight = SynopsisLine,
+                        // Five small lines: the room the old "OK Details" hint took goes to the synopsis.
+                        minLines = 5,
+                        maxLines = 5,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.width(420.dp).riseIn(2),
                     )
@@ -555,10 +560,10 @@ private fun StyledHero(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, 
                         Text(
                             description.orEmpty(),
                             color = ZappColors.Dim,
-                            fontSize = TextSize.Small,
-                            lineHeight = 17.5.sp,
-                            minLines = 3,
-                            maxLines = 3,
+                            fontSize = SynopsisSize,
+                            lineHeight = SynopsisLine,
+                            minLines = 4,
+                            maxLines = 4,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.riseIn(2),
                         )

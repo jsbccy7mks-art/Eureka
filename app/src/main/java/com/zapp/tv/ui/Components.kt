@@ -621,8 +621,8 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFocusGlow(corner: Float
         // The blurred halo is drawn once (per corner size and colour) as a small stretchable picture:
         // its corners are copied as they are and its edges stretched to fit any card, so no blur is
         // worked out while you move around; only its strength changes as it pulses.
-        // Cinema's glow is its warm white focus colour, like the rest of its focus.
-        val color = (if (LookState.look == Look.Cinema) CinemaFocus else androidx.compose.ui.graphics.lerp(ZappColors.Brand1, ZappColors.Brand2, 0.35f)).toArgb()
+        // Cinema's glow is its outline's colour (the one you picked).
+        val color = (if (LookState.look == Look.Cinema) LookState.Gold else androidx.compose.ui.graphics.lerp(ZappColors.Brand1, ZappColors.Brand2, 0.35f)).toArgb()
         val pad = (r * 3f + g).toInt()
         val cut = pad + corner.toInt() + 2
         if (size.width + 2 * pad < 2 * cut + 2 || size.height + 2 * pad < 2 * cut + 2) {
@@ -667,7 +667,7 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFocusGlow(corner: Float
         for (i in 1..steps) {
             val grow = spread * i / steps
             drawRoundRect(
-                color = (if (LookState.look == Look.Cinema) CinemaFocus else ZappColors.Brand1).copy(alpha = a * 0.22f * (1f - i / (steps + 1f))),
+                color = (if (LookState.look == Look.Cinema) LookState.Gold else ZappColors.Brand1).copy(alpha = a * 0.22f * (1f - i / (steps + 1f))),
                 topLeft = Offset(-grow, -grow),
                 size = androidx.compose.ui.geometry.Size(size.width + grow * 2, size.height + grow * 2),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner + grow),

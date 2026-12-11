@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.37
+
+- Cinema: the outline around the card you're on is the colour you picked (and so is its pulsing glow, if on). Focused rows, buttons and lists stay warm white.
+- Bold streaming: the card outline is its red instead of white, and the sidebar is smaller (lettering, icons, marker and spacing).
+- Home headers: the synopsis is in smaller lettering so more of it fits (four lines in Classic and Poster stage, five in Billboard).
+
 ## 0.99.36
 
 - Each look keeps its own Card style and Focus settings: what you choose in Cinema stays in Cinema, and Axon keeps yours. Each starts from the look's own style (Cinema: glossy cards, square corners).

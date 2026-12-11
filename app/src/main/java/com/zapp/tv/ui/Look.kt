@@ -47,8 +47,8 @@ enum class DetailStyle(val id: String, val label: String) {
 }
 
 /**
- * The colour Cinema is lit in: its headings, lines, labels and highlights. Focus (the outline and
- * every focused box) is always [CinemaFocus], Gold's warm white, whichever colour this is.
+ * The colour Cinema is lit in: its headings, lines, labels, highlights and the outline around the
+ * card you're on. Focused boxes (rows, buttons, lists) are always [CinemaFocus], Gold's warm white.
  * Grouped: metals, reds and pinks, warm, greens, blues, purples. Ids are saved, so never change one.
  */
 enum class CinemaTone(val id: String, val label: String, val brand1: Color, val brand2: Color, val signal: Color) {
@@ -120,7 +120,7 @@ enum class Look(val id: String, val label: String, val blurb: String, val defaul
     }
 }
 
-/** Cinema's focus colour for every tone: the warm white Gold has always had (its gold lightened to near white). */
+/** Cinema's focused boxes for every tone: the warm white Gold has always had (its gold lightened to near white). */
 val CinemaFocus: Color = lerp(Color(0xFFD9B26A), Color.White, 0.8f)
 
 /** The colours of the Looks that bring their own. */
@@ -178,8 +178,9 @@ object LookState {
 
     /** The focus outline's colour for this Look (null: the theme's own). */
     fun ringColor(): Color? = when (look) {
-        Look.Cinema -> CinemaFocus
-        Look.Bold -> Color.White
+        // Cinema's outline is the colour you picked (its focused boxes stay warm white); Bold's is its red.
+        Look.Cinema -> Gold
+        Look.Bold -> ZappColors.Brand1
         Look.Adaptive -> ArtTint.color?.let { lerp(it, Color.White, 0.3f) }
         Look.Axon -> null
     }
