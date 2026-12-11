@@ -653,6 +653,12 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 onClick = { s.matchResolution = !s.matchResolution },
             )
             SettingRow(
+                title = "Convert Dolby Vision profile 7",
+                body = "Blu-ray remuxes with Dolby Vision profile 7 are turned into profile 8.1 as they play, so this box can show them in Dolby Vision. Turn off to play them as they are. Applies to the next film.",
+                value = SettingValue.Toggle(s.convertProfile7),
+                onClick = { s.convertProfile7 = !s.convertProfile7 },
+            )
+            SettingRow(
                 title = "True black bars",
                 body = "Films and episodes: the bars around the picture are left unpainted, so Dolby Vision and HDR keep them truly black. Turn off if a thin bright line shows at the picture's edge.",
                 value = SettingValue.Toggle(s.trueBlackBars),

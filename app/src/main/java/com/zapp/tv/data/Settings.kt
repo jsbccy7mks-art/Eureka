@@ -651,6 +651,15 @@ class Settings(context: Context) {
         get() = frameRateMode != 0
         set(value) { frameRateMode = if (value) 2 else 0 }
 
+    private val convertProfile7State = mutableStateOf(prefs.getBoolean("convertProfile7", true))
+    /** Dolby Vision profile 7 (Blu-ray remuxes) played as profile 8.1, which boxes can decode. */
+    var convertProfile7: Boolean
+        get() = convertProfile7State.value
+        set(value) {
+            convertProfile7State.value = value
+            prefs.edit().putBoolean("convertProfile7", value).apply()
+        }
+
     private val doubleRatesState = mutableStateOf(prefs.getBoolean("doubleRates", true))
     /** Frame rate matching: 25 and 30 fps films on 50 and 60 Hz (each frame twice), 24 on 48 where offered. */
     var doubleRates: Boolean

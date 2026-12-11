@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.33
+
+- Dolby Vision profile 7 (Blu-ray remuxes) is converted to profile 8.1 as it plays, the way dovi_tool does it: the enhancement layer is dropped and each frame's Dolby Vision data is rewritten. Works for both minimal and full enhancement layer films, in MKV and MP4.
+- Settings, Picture: "Convert Dolby Vision profile 7" (on by default).
+- Stream info shows "Profile 7 (FEL or MEL), converted to 8.1" for these films.
+- If a film's Dolby Vision data can't be read, it plays as it is.
+
 ## 0.99.32
 
 **Smoother frame-rate matching**

@@ -87,7 +87,7 @@ class Playback(
      * The player. After a Dolby Vision or HDR film it is replaced by a fresh one (see
      * [stopAndLetGoOfPicture]), so always read it when needed rather than keeping a copy.
      */
-    var player: ExoPlayer by mutableStateOf(createPlayer(context, settings.largeBuffer, dataSourceFactory))
+    var player: ExoPlayer by mutableStateOf(createPlayer(context, settings.largeBuffer, dataSourceFactory) { settings.convertProfile7 })
         private set
 
     // ---- pause and rewind live TV (see Timeshift)
@@ -872,7 +872,12 @@ class Playback(
             val fps = DisplayMatch.videoFps ?: v.frameRate.takeIf { it > 0 }
             if (fps != null) rows.add("Frame rate" to String.format(Locale.UK, "%.3f", fps).trimEnd('0').trimEnd('.') + " fps" + if (DisplayMatch.videoFpsMeasured) " (measured)" else "")
             rows.add("Video" to codecName(v.sampleMimeType, v.codecs))
-            dolbyVisionProfile(v.codecs)?.let { rows.add("Dolby Vision" to it) }
+            val converted = v.customData as? Profile7Mark
+            if (converted != null) {
+                rows.add("Dolby Vision" to (converted.layer?.let { "Profile 7 ($it), converted to 8.1" } ?: "Profile 7, converted to 8.1"))
+            } else {
+                dolbyVisionProfile(v.codecs)?.let { rows.add("Dolby Vision" to it) }
+            }
             videoDecoderName?.let { rows.add("Video decoder" to it) }
             if (v.bitrate > 0) rows.add("Video bitrate" to "${v.bitrate / 1000} kbps")
         }
@@ -954,7 +959,7 @@ class Playback(
         val old = player
         old.removeListener(listener)
         old.removeAnalyticsListener(decoders)
-        player = createPlayer(context, settings.largeBuffer, dataSourceFactory)
+        player = createPlayer(context, settings.largeBuffer, dataSourceFactory) { settings.convertProfile7 }
         player.addListener(listener)
         player.addAnalyticsListener(decoders)
         // The night-mode sound effect belongs to the old player's audio session.
@@ -1020,7 +1025,7 @@ class Playback(
         } + if ((f.selectionFlags and C.SELECTION_FLAG_FORCED) != 0) ", forced" else ""
 
         @OptIn(UnstableApi::class)
-        private fun createPlayer(context: Context, largeBuffer: Boolean, dataSourceFactory: DefaultHttpDataSource.Factory): ExoPlayer {
+        private fun createPlayer(context: Context, largeBuffer: Boolean, dataSourceFactory: DefaultHttpDataSource.Factory, convertProfile7: () -> Boolean): ExoPlayer {
             // Films and episodes warmed up on their details page start from the box's own copy.
             val sources = com.zapp.tv.data.StreamWarmer.playerSource(context, dataSourceFactory)
             // Small start-up buffer so channels open quickly when zapping; a larger one for unsteady providers.
@@ -1031,7 +1036,8 @@ class Playback(
                 .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             return ExoPlayer.Builder(context, renderers)
                 .setLoadControl(loadControl)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(sources))
+                // Dolby Vision profile 7 (Blu-ray remuxes) turned into 8.1 as it's read (Profile7Extractors).
+                .setMediaSourceFactory(DefaultMediaSourceFactory(context, Profile7ExtractorsFactory(convertProfile7)).setDataSourceFactory(sources))
                 .build()
         }
     }
