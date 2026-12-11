@@ -563,8 +563,29 @@ class Playback(
     /** A channel playing only as a small preview (Live TV corner, Home header) isn't counted as watching. */
     private fun fullscreenPreviewOnly(): Boolean = media == null && !fullscreen
 
+    /** For Stream info: which decoders the box chose, and whether the sound leaves it undecoded. */
+    private var videoDecoderName: String? = null
+    private var audioDecoderName: String? = null
+    private var audioOutEncoding: Int = C.ENCODING_INVALID
+
+    @OptIn(UnstableApi::class)
+    private val decoders = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        override fun onVideoDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+            videoDecoderName = decoderName
+        }
+
+        override fun onAudioDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+            audioDecoderName = decoderName
+        }
+
+        override fun onAudioTrackInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, audioTrackConfig: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig) {
+            audioOutEncoding = audioTrackConfig.encoding
+        }
+    }
+
     init {
         player.addListener(listener)
+        player.addAnalyticsListener(decoders)
     }
 
     fun isOn(c: Channel?): Boolean = c != null && channel?.streamUrl == c.streamUrl
@@ -851,11 +872,22 @@ class Playback(
             val fps = DisplayMatch.videoFps ?: v.frameRate.takeIf { it > 0 }
             if (fps != null) rows.add("Frame rate" to String.format(Locale.UK, "%.3f", fps).trimEnd('0').trimEnd('.') + " fps" + if (DisplayMatch.videoFpsMeasured) " (measured)" else "")
             rows.add("Video" to codecName(v.sampleMimeType, v.codecs))
+            dolbyVisionProfile(v.codecs)?.let { rows.add("Dolby Vision" to it) }
+            videoDecoderName?.let { rows.add("Video decoder" to it) }
             if (v.bitrate > 0) rows.add("Video bitrate" to "${v.bitrate / 1000} kbps")
         }
         player.audioFormat?.let { a ->
             rows.add("Audio" to audioDetail(a))
             if (a.sampleRate > 0) rows.add("Sample rate" to "${a.sampleRate / 1000.0} kHz".replace(".0 ", " "))
+            // Who turns the sound into sound: the TV or amplifier (passed on untouched), the box's
+            // own decoder, or the box's processor (FFmpeg, for DTS, TrueHD and the like).
+            val soundBy = when {
+                audioOutEncoding != C.ENCODING_INVALID && !androidx.media3.common.util.Util.isEncodingLinearPcm(audioOutEncoding) -> "Your TV or amplifier (passed on)"
+                audioDecoderName?.contains("ffmpeg", ignoreCase = true) == true -> "The box's processor (software)"
+                audioDecoderName != null -> "The box (hardware)"
+                else -> null
+            }
+            soundBy?.let { rows.add("Sound decoded by" to it) }
         }
         // What the TV itself is showing (to check frame rate matching).
         runCatching {
@@ -914,8 +946,10 @@ class Playback(
     private fun rebuildPlayer() {
         val old = player
         old.removeListener(listener)
+        old.removeAnalyticsListener(decoders)
         player = createPlayer(context, settings.largeBuffer, dataSourceFactory)
         player.addListener(listener)
+        player.addAnalyticsListener(decoders)
         // The night-mode sound effect belongs to the old player's audio session.
         applyBoost()
         runCatching { old.release() }
@@ -1075,5 +1109,23 @@ private class FilmStartBuffer(minMs: Int, maxMs: Int, startMs: Int, rebufferMs: 
         }
         private const val START_US = 3_000_000L
         private const val REBUFFER_US = 5_000_000L
+    }
+}
+
+/**
+ * The Dolby Vision profile from a codecs string ("dvhe.07.06" → profile 7), with what it means for
+ * playback; null when the video isn't Dolby Vision.
+ */
+internal fun dolbyVisionProfile(codecs: String?): String? {
+    val c = codecs?.split(',')?.map { it.trim() }?.firstOrNull { it.startsWith("dvh") || it.startsWith("dva") || it.startsWith("dav1") } ?: return null
+    return when (val p = c.split('.').getOrNull(1)?.toIntOrNull()) {
+        null -> "Yes"
+        4 -> "Profile 4 (two layers)"
+        5 -> "Profile 5 (streaming, one layer)"
+        7 -> "Profile 7 (Blu-ray, two layers)"
+        8 -> "Profile 8 (one layer, HDR10 underneath)"
+        9 -> "Profile 9 (AVC)"
+        10 -> "Profile 10 (AV1)"
+        else -> "Profile $p"
     }
 }

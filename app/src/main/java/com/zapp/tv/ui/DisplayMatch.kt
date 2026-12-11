@@ -89,12 +89,10 @@ object DisplayMatch {
 
         val chosen = if (matchRate && fps > 1f) {
             // A refresh rate that is a whole multiple of the frame rate (23.976 on 23.976 or 47.95,
-            // 25 on 50); the exact rate if there is one, otherwise the lowest clean multiple.
-            sizes.minByOrNull { m ->
-                val k = (m.refreshRate / fps).roundToInt().coerceAtLeast(1)
-                val miss = abs(m.refreshRate - fps * k)
-                (if (miss < 0.05f) 0f else 1000f + miss) + k * 0.01f
-            }?.takeIf { m ->
+            // 25 on 50); the exact rate if there is one, otherwise the lowest clean multiple. Exact
+            // means exact: 23.976 Hz for a 23.976 film, not 24 Hz (0.024 Hz out: a frame shown twice
+            // every 42 seconds), which is only the fallback when the TV has no 23.976.
+            sizes.minByOrNull { m -> rateScore(m.refreshRate, fps) }?.takeIf { m ->
                 val k = (m.refreshRate / fps).roundToInt().coerceAtLeast(1)
                 abs(m.refreshRate - fps * k) < 0.05f
             }
@@ -109,6 +107,17 @@ object DisplayMatch {
         applied = true
         note = "${chosen.physicalWidth} × ${chosen.physicalHeight}  ·  " + String.format(java.util.Locale.UK, "%.3f", chosen.refreshRate).trimEnd('0').trimEnd('.') + " Hz"
         return chosen
+    }
+
+    /** How well a refresh rate suits a frame rate: lower is better (exact, then near, then a whole multiple). */
+    internal fun rateScore(refresh: Float, fps: Float): Float {
+        val k = (refresh / fps).roundToInt().coerceAtLeast(1)
+        val miss = abs(refresh - fps * k)
+        return when {
+            miss < 0.01f -> 0f
+            miss < 0.05f -> 10f + miss
+            else -> 1000f + miss
+        } + k * 0.01f
     }
 
     /** Back to how the TV was. */

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.99.31
+
+**Fixed**
+- Frame-rate matching picks the exact refresh rate: 23.976 Hz for a 23.976 film, not 24 Hz (which
+  showed a frame twice about every 40 seconds, a small hitch). 24 Hz is only used when the TV has
+  no 23.976.
+
+**Stream info**
+- New lines to track down stutter:
+  - Dolby Vision: the profile (Profile 7 is a Blu-ray copy with two layers, the heavy one)
+  - Video decoder: which decoder the box is using
+  - Sound decoded by: your TV or amplifier, the box, or the box's processor (software)
+
 ## 0.99.30
 
 **Smoother between episodes**
