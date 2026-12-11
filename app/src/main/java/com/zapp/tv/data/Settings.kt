@@ -248,25 +248,15 @@ class Settings(context: Context) {
         applyTheme()
     }
 
-    private val focusRingState = mutableIntStateOf(prefs.getInt("focusRing", 1))
-    /** Focus ring on cards: 0 thin, 1 medium, 2 thick. */
+    /** Focus ring on cards: 0 thin, 1 medium, 2 thick. Each Look keeps its own (see [lookInt]). */
     var focusRing: Int
-        get() = focusRingState.intValue
-        set(value) {
-            focusRingState.intValue = value
-            prefs.edit().putInt("focusRing", value).apply()
-            com.zapp.tv.ui.FocusStyle.ringWidth = ringWidthFor(value)
-        }
+        get() = lookInt("focusRing")
+        set(value) = setLook("focusRing", value)
 
-    private val focusGlowState = mutableStateOf(prefs.getBoolean("focusGlow", true))
-    /** A soft pulsing glow around the focused card. */
+    /** A soft pulsing glow around the focused card. Each Look keeps its own. */
     var focusGlow: Boolean
-        get() = focusGlowState.value
-        set(value) {
-            focusGlowState.value = value
-            prefs.edit().putBoolean("focusGlow", value).apply()
-            com.zapp.tv.ui.FocusStyle.glow = value
-        }
+        get() = lookBool("focusGlow")
+        set(value) = setLook("focusGlow", value)
 
     // ---- accounts belong to the profile in use (the first profile keeps the original keys)
     private val accountTick = mutableIntStateOf(0)
@@ -758,23 +748,53 @@ class Settings(context: Context) {
     var titleFont: Int
         get() = titleFontState.intValue
         set(value) { titleFontState.intValue = value; prefs.edit().putInt("titleFont", value).apply(); com.zapp.tv.ui.FocusStyle.titleFont = value }
-    private val cardStyleState = mutableIntStateOf(prefs.getInt("cardStyle", 0))
+    /** Card corners: 0 rounded, 1 square, 2 rounded with a border. Each Look keeps its own. */
     var cardStyle: Int
-        get() = cardStyleState.intValue
-        set(value) { cardStyleState.intValue = value; prefs.edit().putInt("cardStyle", value).apply(); com.zapp.tv.ui.FocusStyle.cardStyle = value }
-    private val cardTitlesState = mutableStateOf(prefs.getBoolean("cardTitles", false))
+        get() = lookInt("cardStyle")
+        set(value) = setLook("cardStyle", value)
+    /** Names under posters. Each Look keeps its own. */
     var cardTitles: Boolean
-        get() = cardTitlesState.value
-        set(value) { cardTitlesState.value = value; prefs.edit().putBoolean("cardTitles", value).apply(); com.zapp.tv.ui.FocusStyle.cardTitles = value }
+        get() = lookBool("cardTitles")
+        set(value) = setLook("cardTitles", value)
     private val cardGapState = mutableIntStateOf(prefs.getInt("cardGap", 1))
     /** Space between posters in rows: 0 tight, 1 normal, 2 roomy, 3 wide. */
     var cardGap: Int
         get() = cardGapState.intValue
         set(value) { cardGapState.intValue = value; prefs.edit().putInt("cardGap", value).apply(); com.zapp.tv.ui.FocusStyle.cardGap = value }
-    private val glossState = mutableStateOf(prefs.getBoolean("gloss", true))
+    /** Glossy cards. Each Look keeps its own (Cinema's is on, Bold's and Adaptive art's off to start). */
     var gloss: Boolean
-        get() = glossState.value
-        set(value) { glossState.value = value; prefs.edit().putBoolean("gloss", value).apply(); com.zapp.tv.ui.FocusStyle.gloss = value }
+        get() = lookBool("gloss")
+        set(value) = setLook("gloss", value)
+    /** Gloss style: 0 soft, 1 glass edge, 2 sheen (a streak of light across the card you land on). */
+    var glossStyle: Int
+        get() = lookInt("glossStyle")
+        set(value) = setLook("glossStyle", value)
+    /** Gloss strength: 0 subtle, 1 normal, 2 strong. */
+    var glossStrength: Int
+        get() = lookInt("glossStrength")
+        set(value) = setLook("glossStrength", value)
+    /** The card you're on rises with a soft shadow under it. */
+    var cardLift: Boolean
+        get() = lookBool("cardLift")
+        set(value) = setLook("cardLift", value)
+    /** The other cards dim a little while you're on one. */
+    var spotlight: Boolean
+        get() = lookBool("spotlight")
+        set(value) = setLook("spotlight", value)
+    /** How much the card you're on grows: 0 none, 1 small, 2 large. */
+    var focusZoom: Int
+        get() = lookInt("focusZoom")
+        set(value) = setLook("focusZoom", value)
+    /** A faint film grain over posters and cards. */
+    var filmGrain: Boolean
+        get() = lookBool("filmGrain")
+        set(value) = setLook("filmGrain", value)
+
+    private val cleanPostersState = mutableStateOf(prefs.getBoolean("cleanPosters", true))
+    /** Every film and series with an IMDb id shows its plain poster, not an add-on's (some print ratings or labels on theirs). */
+    var cleanPosters: Boolean
+        get() = cleanPostersState.value
+        set(value) { cleanPostersState.value = value; prefs.edit().putBoolean("cleanPosters", value).apply(); com.zapp.tv.ui.FocusStyle.cleanPosters = value }
     private val seasonalTouchesState = mutableStateOf(prefs.getBoolean("seasonalTouches", true))
     /** Snow, a warm glow and gold edges on the seasonal row (Christmas and other times of year). */
     var seasonalTouches: Boolean
@@ -792,8 +812,6 @@ class Settings(context: Context) {
 
     /** Puts every saved appearance setting into effect (the Look is laid over them afterwards). */
     private fun loadAppearance() {
-        com.zapp.tv.ui.FocusStyle.ringWidth = ringWidthFor(prefs.getInt("focusRing", 1))
-        com.zapp.tv.ui.FocusStyle.glow = prefs.getBoolean("focusGlow", true)
         com.zapp.tv.ui.FocusStyle.artGlow = prefs.getBoolean("artGlow", true)
         com.zapp.tv.ui.FocusStyle.trailers = prefs.getBoolean("trailers", true)
         com.zapp.tv.ui.FocusStyle.drift = prefs.getBoolean("drift", true)
@@ -805,11 +823,9 @@ class Settings(context: Context) {
         com.zapp.tv.ui.FocusStyle.trailerQuality = trailerQuality
         com.zapp.tv.ui.FocusStyle.trueBlack = prefs.getBoolean("trueBlack", false)
         com.zapp.tv.ui.FocusStyle.titleFont = prefs.getInt("titleFont", 0)
-        com.zapp.tv.ui.FocusStyle.cardStyle = prefs.getInt("cardStyle", 0)
-        com.zapp.tv.ui.FocusStyle.cardTitles = prefs.getBoolean("cardTitles", false)
         com.zapp.tv.ui.FocusStyle.cardGap = prefs.getInt("cardGap", 1)
         com.zapp.tv.ui.FocusStyle.glowLevel = prefs.getInt("glowLevel", 1)
-        com.zapp.tv.ui.FocusStyle.gloss = prefs.getBoolean("gloss", true)
+        com.zapp.tv.ui.FocusStyle.cleanPosters = prefs.getBoolean("cleanPosters", true)
     }
 
     private val lookIdState = mutableStateOf(prefs.getString("look", "axon") ?: "axon")
@@ -873,14 +889,75 @@ class Settings(context: Context) {
             applyLook()
         }
 
+    // ---- card and focus settings: each Look keeps its own. Axon's are the original keys; the
+    // others are "cinema.gloss" and so on, starting from that Look's own style until you change them.
+    private val lookValues = androidx.compose.runtime.mutableStateMapOf<String, Any>()
+
+    private fun lookKey(key: String): String = if (look == "axon") key else "$look.$key"
+
+    /** Where each Look starts (Axon: how Axon has always been). */
+    private fun lookDefault(key: String): Any {
+        val l = look
+        return when (key) {
+            "focusRing" -> if (l == "bold") 2 else 1
+            "focusGlow" -> l == "axon"
+            "cardStyle" -> if (l == "cinema" || l == "bold") 1 else 0
+            // Names under posters follow the setting you already had.
+            "cardTitles" -> l != "axon" && prefs.getBoolean("cardTitles", false)
+            "gloss" -> l == "axon" || l == "cinema"
+            "glossStyle" -> 0
+            "glossStrength" -> 1
+            "cardLift" -> true
+            "spotlight" -> false
+            "focusZoom" -> 0
+            "filmGrain" -> false
+            else -> error(key)
+        }
+    }
+
+    private fun lookInt(key: String): Int {
+        val k = lookKey(key)
+        return (lookValues[k] as? Int) ?: prefs.getInt(k, lookDefault(key) as Int)
+    }
+
+    private fun lookBool(key: String): Boolean {
+        val k = lookKey(key)
+        return (lookValues[k] as? Boolean) ?: prefs.getBoolean(k, lookDefault(key) as Boolean)
+    }
+
+    private fun setLook(key: String, value: Any) {
+        val k = lookKey(key)
+        lookValues[k] = value
+        prefs.edit().apply { if (value is Int) putInt(k, value) else putBoolean(k, value as Boolean) }.apply()
+        applyCards()
+    }
+
+    /** The Look's own card and focus settings into effect. */
+    private fun applyCards() {
+        val f = com.zapp.tv.ui.FocusStyle
+        f.ringWidth = ringWidthFor(focusRing)
+        f.glow = focusGlow
+        f.cardStyle = cardStyle
+        f.cardTitles = cardTitles
+        f.gloss = gloss
+        f.glossStyle = glossStyle
+        f.glossStrength = glossStrength
+        f.lift = cardLift
+        f.spotlight = spotlight
+        f.zoom = focusZoom
+        f.grain = filmGrain
+    }
+
     /**
      * The Look on top of your own colour theme and appearance settings. Those are put back first, so
-     * choosing Axon again brings back every one of them exactly as you had them.
+     * choosing Axon again brings back every one of them exactly as you had them. Card and focus
+     * settings are the Look's own.
      */
     private fun applyLook() {
         applyTheme()
         loadAppearance()
         com.zapp.tv.ui.LookState.apply(com.zapp.tv.ui.Look.byId(look), com.zapp.tv.ui.HeroStyle.byId(heroStyle), com.zapp.tv.ui.DetailStyle.byId(detailStyle), com.zapp.tv.ui.GradientStyle.byId(lookGradient), pageBrightness / 100f, com.zapp.tv.ui.CinemaTone.byId(cinemaTone))
+        applyCards()
     }
 
     init {

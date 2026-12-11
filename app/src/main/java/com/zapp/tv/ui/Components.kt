@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.sp
@@ -273,11 +274,15 @@ fun FocusSurface(
     val longState by rememberUpdatedState(onLongClick)
     val focusState by rememberUpdatedState(onFocusChange)
     var pressed by remember { mutableStateOf(false) }
+    // Card style (Appearance): square corners, or a thin border at rest.
+    val isCard = ring && ringCorner <= 14.dp // cards, not round swatches
+    // Cards grow by the Focus zoom setting (never less than they asked for).
+    val grow = if (isCard) maxOf(focusScale, FocusStyle.zoomScale) else focusScale
     // A subtle dip while OK is held, then back up: feels like a real button.
     val scale by animateFloatAsState(
         when {
-            focused && pressed -> focusScale * 0.96f
-            focused -> focusScale
+            focused && pressed -> grow * 0.96f
+            focused -> grow
             else -> 1f
         },
         tween(if (pressed) 80 else scaleMs),
@@ -287,9 +292,23 @@ fun FocusSurface(
     val ringTint = LocalRingTint.current
     // The focused card rises a touch, its soft shadow dropping further beneath it.
     val lift by animateFloatAsState(if (ring && focused) 1f else 0f, tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "lift")
-    // Card style (Appearance): square corners, or a thin border at rest.
-    val isCard = ring && ringCorner <= 14.dp // cards, not round swatches
-    val rises = isCard && !FocusStyle.lite
+    // Sheen: a streak of light crosses the card once as you land on it (and is gone at once when you leave).
+    val sheenOn = isCard && FocusStyle.gloss && FocusStyle.glossStyle == 2 && !FocusStyle.lite
+    val sheen by animateFloatAsState(
+        if (sheenOn && focused) 1f else 0f,
+        if (sheenOn && focused) tween(750, delayMillis = 60, easing = androidx.compose.animation.core.FastOutSlowInEasing) else androidx.compose.animation.core.snap(),
+        label = "sheen",
+    )
+    // Spotlight: the other cards dim while one has focus. Only read when on, so it costs nothing otherwise.
+    val spotOn = isCard && FocusStyle.spotlight && !FocusStyle.lite
+    val dim by animateFloatAsState(if (spotOn && !focused && CardSpot.any.value) 1f else 0f, tween(200), label = "spot")
+    val token = remember { Any() }
+    if (isCard) {
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            onDispose { if (CardSpot.owner === token) CardSpot.owner = null }
+        }
+    }
+    val rises = isCard && !FocusStyle.lite && FocusStyle.lift
     val corner = if (isCard && FocusStyle.cardStyle == 1) 3.dp else ringCorner
     // The Look's corners for buttons and rows (cards keep their own).
     val looked = remember(shape, LookState.look) { lookShape(shape) }
@@ -316,6 +335,9 @@ fun FocusSurface(
             .onFocusChanged {
                 if (it.isFocused != focused) {
                     focused = it.isFocused
+                    if (isCard) {
+                        if (it.isFocused) CardSpot.owner = token else if (CardSpot.owner === token) CardSpot.owner = null
+                    }
                     focusState(it.isFocused)
                 }
                 if (!it.isFocused) {
@@ -359,10 +381,13 @@ fun FocusSurface(
                     drawContext.canvas.translate(0f, -raise)
                 }
                 // The glow sits behind the card; the ring on top of it.
-                if (ring) drawLiftShadow(corner.toPx(), lift)
+                if (ring && (!isCard || FocusStyle.lift)) drawLiftShadow(corner.toPx(), lift)
                 if (ring && ringAlpha > 0.01f) drawFocusGlow(corner.toPx(), pulse.value, ringAlpha)
                 drawContent()
-                if (isCard && FocusStyle.gloss) drawGloss(corner.toPx(), 1f + 0.4f * ringAlpha)
+                if (isCard && FocusStyle.grain && !FocusStyle.lite) drawGrain(corner.toPx())
+                if (isCard && FocusStyle.gloss) drawGloss(corner.toPx(), (1f + 0.4f * ringAlpha) * FocusStyle.glossAmount, FocusStyle.glossStyle)
+                if (sheen > 0f) drawSheen(corner.toPx(), sheen, FocusStyle.glossAmount)
+                if (dim > 0.01f) drawRoundRect(Color.Black.copy(alpha = 0.42f * dim), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.toPx()))
                 if (ring && ringAlpha > 0.01f) drawFocusRing(corner.toPx(), pulse.value, ringAlpha, ringTint)
                 if (isCard && FocusStyle.cardStyle == 2 && ringAlpha < 0.99f) {
                     drawRoundRect(
@@ -424,16 +449,67 @@ object FocusStyle {
     var glowLevel by mutableStateOf(1)
     /** A soft, still gloss over the top half of cards, like light on glass. */
     var gloss by mutableStateOf(true)
+    /** Gloss style: 0 soft, 1 glass edge, 2 sheen (a streak of light sweeps across the card you land on). */
+    var glossStyle by mutableStateOf(0)
+    /** Gloss strength: 0 subtle, 1 normal, 2 strong. */
+    var glossStrength by mutableStateOf(1)
+    /** The focused card rises with a soft shadow under it. */
+    var lift by mutableStateOf(true)
+    /** The other cards dim a little while you're on one. */
+    var spotlight by mutableStateOf(false)
+    /** How much the focused card grows: 0 none, 1 small, 2 large. */
+    var zoom by mutableStateOf(0)
+    /** A faint, still film grain over cards. */
+    var grain by mutableStateOf(false)
+    /** Plain posters for every IMDb title (not add-ons' own, which can carry ratings or labels). */
+    var cleanPosters by mutableStateOf(true)
+
+    /** The gloss multiplier for [glossStrength]. */
+    val glossAmount: Float get() = when (glossStrength) { 0 -> 0.55f; 2 -> 1.65f; else -> 1f }
+
+    /** How big the focused card grows, from [zoom]. */
+    val zoomScale: Float get() = when (zoom) { 1 -> 1.04f; 2 -> 1.08f; else -> 1f }
+}
+
+/** Which card has focus (any token), for Spotlight: the others dim while one is focused. */
+object CardSpot {
+    var owner by mutableStateOf<Any?>(null)
+
+    /** True while some card has focus (changes only when going to or from cards, not between them). */
+    val any = androidx.compose.runtime.derivedStateOf { owner != null }
 }
 
 /**
  * Gloss: a faint light from the top left, strongest at the top edge and gone by the middle, plus
  * a hairline of light along the top edge. Still (no animation), so it costs nothing to scroll.
+ * [style] 1 (glass edge): a brighter rim along the top and a thin band of light under it instead;
+ * 2 (sheen): a lighter soft gloss, the sweep itself is [drawSheen].
  */
-fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGloss(corner: Float, strength: Float) {
+fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGloss(corner: Float, strength: Float, style: Int = 0) {
     val w = size.width
     val h = size.height
     val r = androidx.compose.ui.geometry.CornerRadius(corner)
+    if (style == 1) {
+        // Glass edge: a thin bright band at the very top, a faint one down the left, and a crisp rim.
+        drawRoundRect(
+            Brush.verticalGradient(0f to Color.White.copy(alpha = 0.16f * strength), 0.07f to Color.White.copy(alpha = 0.05f * strength), 0.16f to Color.Transparent, endY = h),
+            cornerRadius = r,
+        )
+        drawRoundRect(
+            Brush.horizontalGradient(0f to Color.White.copy(alpha = 0.07f * strength), 0.06f to Color.Transparent, endX = w),
+            cornerRadius = r,
+        )
+        drawRoundRect(
+            Brush.verticalGradient(0f to Color.White.copy(alpha = 0.42f * strength), 0.1f to Color.White.copy(alpha = 0.06f * strength), 1f to Color.Transparent, endY = h),
+            cornerRadius = r,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
+        )
+        return
+    }
+    if (style == 2) {
+        drawGloss(corner, strength * 0.6f, 0)
+        return
+    }
     drawRoundRect(
         Brush.linearGradient(
             0f to Color.White.copy(alpha = 0.11f * strength),
@@ -450,6 +526,48 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGloss(corner: Float, st
         cornerRadius = r,
         style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
     )
+}
+
+/**
+ * Sheen: a soft diagonal streak of light crossing the card once as you land on it ([t] 0 to 1).
+ * Drawn only while it moves.
+ */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSheen(corner: Float, t: Float, strength: Float) {
+    if (t <= 0.001f || t >= 0.999f) return
+    val w = size.width
+    val h = size.height
+    val at = -0.35f + 1.7f * t
+    val band = 0.16f
+    drawRoundRect(
+        Brush.linearGradient(
+            0f to Color.Transparent,
+            0.5f to Color.White.copy(alpha = (0.26f * strength).coerceAtMost(0.5f)),
+            1f to Color.Transparent,
+            start = Offset(w * (at - band), h * (at - band)),
+            end = Offset(w * (at + band), h * (at + band)),
+        ),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner),
+    )
+}
+
+/** One small tile of still grain, repeated over every card (made once). */
+private val grainBrush: Brush by lazy {
+    val n = 96
+    val rnd = java.util.Random(7)
+    val px = IntArray(n * n) {
+        val v = rnd.nextInt(256)
+        val a = 10 + rnd.nextInt(26)
+        android.graphics.Color.argb(a, v, v, v)
+    }
+    val bmp = android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888)
+    androidx.compose.ui.graphics.ShaderBrush(
+        androidx.compose.ui.graphics.ImageShader(bmp.asImageBitmap(), androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated),
+    )
+}
+
+/** Film grain: a faint, still speckle over the picture, like a print. */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGrain(corner: Float) {
+    drawRoundRect(grainBrush, cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner))
 }
 
 /** How much the page glow shows, from the Glow setting. */
@@ -503,7 +621,8 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFocusGlow(corner: Float
         // The blurred halo is drawn once (per corner size and colour) as a small stretchable picture:
         // its corners are copied as they are and its edges stretched to fit any card, so no blur is
         // worked out while you move around; only its strength changes as it pulses.
-        val color = androidx.compose.ui.graphics.lerp(ZappColors.Brand1, ZappColors.Brand2, 0.35f).toArgb()
+        // Cinema's glow is its warm white focus colour, like the rest of its focus.
+        val color = (if (LookState.look == Look.Cinema) CinemaFocus else androidx.compose.ui.graphics.lerp(ZappColors.Brand1, ZappColors.Brand2, 0.35f)).toArgb()
         val pad = (r * 3f + g).toInt()
         val cut = pad + corner.toInt() + 2
         if (size.width + 2 * pad < 2 * cut + 2 || size.height + 2 * pad < 2 * cut + 2) {
@@ -548,7 +667,7 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFocusGlow(corner: Float
         for (i in 1..steps) {
             val grow = spread * i / steps
             drawRoundRect(
-                color = ZappColors.Brand1.copy(alpha = a * 0.22f * (1f - i / (steps + 1f))),
+                color = (if (LookState.look == Look.Cinema) CinemaFocus else ZappColors.Brand1).copy(alpha = a * 0.22f * (1f - i / (steps + 1f))),
                 topLeft = Offset(-grow, -grow),
                 size = androidx.compose.ui.geometry.Size(size.width + grow * 2, size.height + grow * 2),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner + grow),

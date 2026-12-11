@@ -201,33 +201,21 @@ object LookState {
             Look.Cinema -> {
                 ZappColors.palette = LookPalettes.cinema(this.cinemaTone)
                 FocusStyle.trueBlack = true
-                FocusStyle.glow = false
-                FocusStyle.ringWidth = 2f
                 FocusStyle.artGlow = false
-                FocusStyle.gloss = false
-                FocusStyle.cardStyle = 1
                 FocusStyle.titleFont = 0
                 FocusStyle.glowLevel = 0
             }
             Look.Bold -> {
                 ZappColors.palette = LookPalettes.Bold
                 FocusStyle.trueBlack = true
-                FocusStyle.glow = false
-                FocusStyle.ringWidth = 3f
                 FocusStyle.artGlow = false
-                FocusStyle.gloss = false
-                FocusStyle.cardStyle = 1
                 FocusStyle.titleFont = 2
                 FocusStyle.glowLevel = 0
             }
             Look.Adaptive -> {
                 ZappColors.palette = LookPalettes.Adaptive
                 FocusStyle.trueBlack = false
-                FocusStyle.glow = false
-                FocusStyle.ringWidth = 2.5f
                 FocusStyle.artGlow = true
-                FocusStyle.gloss = false
-                FocusStyle.cardStyle = 0
                 FocusStyle.titleFont = 1
                 FocusStyle.glowLevel = 2
             }

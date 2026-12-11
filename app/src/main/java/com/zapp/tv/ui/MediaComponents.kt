@@ -262,7 +262,10 @@ fun PosterCard(
                     }
                 }
             } else {
-                Artwork(meta.poster, meta.name, fallback = fallbackPoster(meta.id))
+                // Clean posters: the plain one for every IMDb title (add-ons' can carry ratings or labels),
+                // the add-on's own if that won't load.
+                val clean = cleanPoster(meta.id, meta.posterShape)
+                Artwork(clean ?: meta.poster, meta.name, fallback = if (clean != null) meta.poster else fallbackPoster(meta.id))
             }
             CardMarks(meta.id)
             if (rank != null) {
@@ -287,6 +290,13 @@ fun PosterCard(
         }
     }
 }
+
+/**
+ * The plain poster for an IMDb title (Cinemeta's image server, no ratings or labels printed on it),
+ * when Clean posters is on and the card is poster-shaped; null to use the add-on's own.
+ */
+fun cleanPoster(id: String, shape: String?): String? =
+    if (FocusStyle.cleanPosters && shape != "landscape") fallbackPoster(id) else null
 
 /** A poster that always exists for IMDb titles (Cinemeta's image server), used when one is missing or broken. */
 fun fallbackPoster(id: String): String? = id.substringBefore(':').takeIf { it.startsWith("tt") }?.let { "https://images.metahub.space/poster/medium/$it/img" }

@@ -1748,7 +1748,9 @@ private fun AppearancePane(vm: AppViewModel) {
         }
         }
         }
-        SettingsGroup("Look", "Black, lettering and glow") {
+        SettingsGroup("Look", if (look == Look.Axon) "Black, lettering and glow" else "Seasonal touches (" + look.label + " brings its own black, lettering and glow)") {
+        // The other looks bring their own black, lettering and page glow, so these only show in Axon.
+        if (look == Look.Axon) {
         SettingRow(
             title = "True black",
             body = "Pure black pages, best on OLED TVs. The colour glow stays.",
@@ -1769,6 +1771,7 @@ private fun AppearancePane(vm: AppViewModel) {
             options = listOf("Subtle", "Normal", "Vivid"),
                 onSelect = { s.glowLevel = it },
         )
+        }
         SettingRow(
             title = "Seasonal touches",
             body = "Snow, a warm glow and gold edges on Home's seasonal row (Christmas from mid-November, Halloween, and other times of year).",
@@ -1776,7 +1779,9 @@ private fun AppearancePane(vm: AppViewModel) {
             onClick = { s.seasonalTouches = !s.seasonalTouches },
         )
         }
-        SettingsGroup("Card style", "Corners, gloss and names on posters and cards") {
+        // Card style and Focus belong to each look: what you choose here is kept for this look only.
+        val ownLook = if (look == Look.Axon) "" else look.label + "'s own: "
+        SettingsGroup("Card style", ownLook + "corners, gloss, grain and posters") {
         SettingRow(
             title = "Corners",
             body = "The corners of posters and cards, and an optional thin border.",
@@ -1786,9 +1791,33 @@ private fun AppearancePane(vm: AppViewModel) {
         )
         SettingRow(
             title = "Glossy cards",
-            body = "A soft gloss over the top of each poster, like light on glass (a little brighter on the one you're on).",
+            body = "Light on each poster, like glass (a little brighter on the one you're on).",
             value = SettingValue.Toggle(s.gloss),
             onClick = { s.gloss = !s.gloss },
+        )
+        if (s.gloss) {
+            val styles = listOf("Soft", "Glass edge", "Sheen")
+            SettingRow(
+                title = "Gloss style",
+                body = "Soft: a gentle light from the top. Glass edge: a bright rim along the top. Sheen: a streak of light sweeps across the card you land on.",
+                value = SettingValue.Choice(styles[s.glossStyle.coerceIn(0, 2)]),
+                options = styles,
+                onSelect = { s.glossStyle = it },
+            )
+            val strengths = listOf("Subtle", "Normal", "Strong")
+            SettingRow(
+                title = "Gloss strength",
+                body = "How bright the gloss is.",
+                value = SettingValue.Choice(strengths[s.glossStrength.coerceIn(0, 2)]),
+                options = strengths,
+                onSelect = { s.glossStrength = it },
+            )
+        }
+        SettingRow(
+            title = "Film grain",
+            body = "A faint, still grain over posters and cards, like a film print. Off in Performance mode.",
+            value = SettingValue.Toggle(s.filmGrain),
+            onClick = { s.filmGrain = !s.filmGrain },
         )
         SettingRow(
             title = "Names under posters",
@@ -1796,8 +1825,14 @@ private fun AppearancePane(vm: AppViewModel) {
             value = SettingValue.Toggle(s.cardTitles),
             onClick = { s.cardTitles = !s.cardTitles },
         )
+        SettingRow(
+            title = "Clean posters",
+            body = "Every film and series uses its plain poster, so they all match. Some add-ons print ratings or labels on theirs; turn off to show those. (Every look.)",
+            value = SettingValue.Toggle(s.cleanPosters),
+            onClick = { s.cleanPosters = !s.cleanPosters },
+        )
         }
-        SettingsGroup("Focus", "Outline and glow around the card you're on") {
+        SettingsGroup("Focus", ownLook + "outline, glow, zoom and spotlight on the card you're on") {
         SettingRow(
             title = "Focus outline",
             body = "How thick the outline is around the card you're on.",
@@ -1810,6 +1845,26 @@ private fun AppearancePane(vm: AppViewModel) {
             body = "A soft glow in the theme's colour that gently pulses around the card you're on.",
             value = SettingValue.Toggle(s.focusGlow),
             onClick = { s.focusGlow = !s.focusGlow },
+        )
+        val zooms = listOf("None", "Small", "Large")
+        SettingRow(
+            title = "Focus zoom",
+            body = "How much the card you're on grows.",
+            value = SettingValue.Choice(zooms[s.focusZoom.coerceIn(0, 2)]),
+            options = zooms,
+            onSelect = { s.focusZoom = it },
+        )
+        SettingRow(
+            title = "Lift and shadow",
+            body = "The card you're on rises a touch with a soft shadow under it.",
+            value = SettingValue.Toggle(s.cardLift),
+            onClick = { s.cardLift = !s.cardLift },
+        )
+        SettingRow(
+            title = "Spotlight",
+            body = "The other cards dim a little, so the one you're on stands out. Off in Performance mode.",
+            value = SettingValue.Toggle(s.spotlight),
+            onClick = { s.spotlight = !s.spotlight },
         )
         }
         SettingsGroup("Motion and sound", listOfNotNull(if (s.performanceMode) "Performance mode" else null, if (s.trailers) "trailers on" else "trailers off", if (s.drift) "moving artwork" else null, if (s.screensaverMinutes > 0) "screensaver" else null).joinToString(", ").replaceFirstChar { it.uppercase() }) {
@@ -1838,12 +1893,15 @@ private fun AppearancePane(vm: AppViewModel) {
             options = listOf(0, 2, 5, 10, 15, 30).map { if (it == 0) "Off" else "After $it minutes" },
             onSelect = { s.screensaverMinutes = listOf(0, 2, 5, 10, 15, 30)[it] },
         )
-        SettingRow(
-            title = "Colour from artwork",
-            body = "The background glow takes its colour from the title you're on.",
-            value = SettingValue.Toggle(s.artGlow),
-            onClick = { s.artGlow = !s.artGlow },
-        )
+        // The other looks bring their own page light (Adaptive art always takes the title's colour).
+        if (look == Look.Axon) {
+            SettingRow(
+                title = "Colour from artwork",
+                body = "The background glow takes its colour from the title you're on.",
+                value = SettingValue.Toggle(s.artGlow),
+                onClick = { s.artGlow = !s.artGlow },
+            )
+        }
         SettingRow(
             title = "Trailers",
             body = "After a moment on a title, its trailer plays silently behind the header on Home and the details page.",

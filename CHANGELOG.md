@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.36
+
+- Each look keeps its own Card style and Focus settings: what you choose in Cinema stays in Cinema, and Axon keeps yours. Each starts from the look's own style (Cinema: glossy cards, square corners).
+- Settings a look brings itself are hidden while you're on it (True black, Title lettering, Glow strength, Colour from artwork) instead of doing nothing.
+- New card options: Gloss style (Soft, Glass edge, Sheen: a streak of light across the card you land on), Gloss strength, Film grain, Focus zoom, Lift and shadow (switchable now), Spotlight (the other cards dim). Performance mode turns off Sheen, Spotlight and grain.
+- Clean posters (on): every film and series uses its plain poster, so cards from add-ons that print ratings or labels on theirs match the rest. The add-on's poster is used if the plain one won't load.
+- Cinema's pulsing glow, if you turn it on, is its warm white too.
+
 ## 0.99.35
 
 - Cinema: 32 colours instead of 6, grouped as metals, reds and pinks, warm, greens, blues and purples (Champagne, Brass, Bronze, Copper, Platinum, Ruby, Scarlet, Coral, Blush, Magenta, Amber, Tangerine, Saffron, Honey, Jade, Mint, Sage, Olive, Cobalt, Ice, Teal, Turquoise, Amethyst, Violet, Lavender, Plum and the six from before).

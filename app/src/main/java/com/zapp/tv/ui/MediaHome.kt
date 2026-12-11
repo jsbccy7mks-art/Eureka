@@ -538,7 +538,7 @@ private fun StyledHero(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, 
                             .background(ZappColors.Panel)
                             .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(8.dp)),
                     ) {
-                        AsyncImage(model = m.poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        Artwork(cleanPoster(m.id, m.posterShape) ?: m.poster, m.name, fallback = m.poster)
                     }
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.width(300.dp)) {

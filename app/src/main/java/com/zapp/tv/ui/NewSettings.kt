@@ -35,6 +35,12 @@ object NewSettings {
         Entry("Poster spacing", "HomeLayout"),
         Entry("Size of every row", "HomeLayout"),
         Entry("Next episode without known credits", "Playback", "Episodes and endings"),
+        // 0.99.36: card options, each look's own.
+        Entry("Film grain", "Appearance", "Card style"),
+        Entry("Clean posters", "Appearance", "Card style"),
+        Entry("Focus zoom", "Appearance", "Focus"),
+        Entry("Lift and shadow", "Appearance", "Focus"),
+        Entry("Spotlight", "Appearance", "Focus"),
     )
 
     private var settings: com.zapp.tv.data.Settings? = null
