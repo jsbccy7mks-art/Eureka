@@ -130,6 +130,7 @@
     <button type="button" data-type="trakt" aria-pressed="false">Trakt</button>
     <button type="button" data-type="football" aria-pressed="false">Football</button>
     <button type="button" data-type="sportsdb" aria-pressed="false">Sports</button>
+    <button type="button" data-type="posters" aria-pressed="false">Posters</button>
   </div>
 
   <form id="form" class="card" autocomplete="off">
@@ -285,6 +286,16 @@
       <div class="field">
         <label for="footballKey">API token</label>
         <input id="footballKey" autocapitalize="off" spellcheck="false">
+      </div>
+    </div>
+
+    <!-- Posters -->
+    <div data-for="posters" hidden>
+      <h2>Poster link</h2>
+      <p>Where Axon gets posters from. Paste a poster link with {imdb_id} where the film's IMDb number goes, like the one from btttr.cc/configure (Better Posters). Leave it empty and save to go back to the default.</p>
+      <div class="field">
+        <label for="posterUrl">Poster link</label>
+        <input id="posterUrl" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://btttr.cc/poster-n/imdb/poster-default/{imdb_id}.jpg?tag=none">
       </div>
     </div>
 
@@ -461,7 +472,7 @@
   let format = 'ts';
   let debridService = 'pm';
   const remembered = { playlist: 'xtream', accounts: 'stremio', addon: 'addon' };
-  const buttonText = { xtream: 'Add playlist', m3u: 'Add playlist', addon: 'Install add-on', music: 'Install add-on', stremio: 'Sign in', nuvio: 'Connect', simkl: 'Save', debrid: 'Connect', tmdb: 'Connect', mdblist: 'Connect', ai: 'Connect', seekr: 'Connect', football: 'Connect', trakt: 'Connect', youtube: 'Save', sportsdb: 'Save' };
+  const buttonText = { xtream: 'Add playlist', m3u: 'Add playlist', addon: 'Install add-on', music: 'Install add-on', stremio: 'Sign in', nuvio: 'Connect', simkl: 'Save', debrid: 'Connect', tmdb: 'Connect', mdblist: 'Connect', ai: 'Connect', seekr: 'Connect', football: 'Connect', trakt: 'Connect', youtube: 'Save', sportsdb: 'Save', posters: 'Save' };
 
   if (!token) $('codeBox').hidden = false;
   function currentToken() { return token || $('code').value.trim().toUpperCase(); }
@@ -529,7 +540,7 @@
   // The TV can open a particular part of this page (?tab=stremio and so on).
   const want = params.get('tab');
   if (want === 'xtream' || want === 'm3u') { remembered.playlist = want; choose('playlist'); }
-  else if (want === 'stremio' || want === 'nuvio' || want === 'simkl' || want === 'debrid' || want === 'tmdb' || want === 'mdblist' || want === 'ai' || want === 'seekr' || want === 'football' || want === 'trakt' || want === 'youtube' || want === 'sportsdb') { remembered.accounts = want; choose('accounts'); }
+  else if (want === 'stremio' || want === 'nuvio' || want === 'simkl' || want === 'debrid' || want === 'tmdb' || want === 'mdblist' || want === 'ai' || want === 'seekr' || want === 'football' || want === 'trakt' || want === 'youtube' || want === 'sportsdb' || want === 'posters') { remembered.accounts = want; choose('accounts'); }
   else if (want === 'music') { remembered.addon = 'music'; choose('addon'); }
   else if (want === 'addon' || want === 'help' || want === 'backup' || want === 'top10') { choose(want); }
   else { show(); }
@@ -580,6 +591,7 @@
     youtube: (b) => (!b.ytClientId.trim() || !b.ytClientSecret.trim()) && 'Paste the Client ID and the Client secret.',
     football: (b) => !b.footballKey.trim() && 'Paste your football-data.org token first.',
     sportsdb: (b) => !b.sportsDbKey.trim() && 'Paste your TheSportsDB key first.',
+    posters: (b) => b.posterUrl.trim() && !/\{(imdb_id|id)\}/.test(b.posterUrl) && 'The link needs {imdb_id} in it, where the film\'s IMDb number goes.',
   };
   const working = {
     xtream: 'Adding the playlist. Big playlists can take a minute…',
@@ -629,6 +641,7 @@
       aiBase: $('aiBase').value,
       seekrKey: $('seekrKey').value,
       sportsDbKey: $('sportsDbKey').value,
+      posterUrl: $('posterUrl').value,
       footballKey: $('footballKey').value,
       traktClientId: $('traktClientId').value,
       ytClientId: $('ytClientId').value,

@@ -586,7 +586,7 @@ fun DetailScreen(
                                     .background(ZappColors.Panel)
                                     .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(10.dp)),
                             ) {
-                                Artwork(cleanPoster(meta.id, meta.posterShape) ?: meta.poster, meta.name, fallback = meta.poster)
+                                PosterArt(meta.id, meta.posterShape, meta.poster, meta.name)
                             }
                         }
                         Column(

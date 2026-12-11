@@ -463,6 +463,8 @@ object FocusStyle {
     var grain by mutableStateOf(false)
     /** Plain posters for every IMDb title (not add-ons' own, which can carry ratings or labels). */
     var cleanPosters by mutableStateOf(true)
+    /** Poster link with {imdb_id} in it (see PosterPattern), or empty when off. Wins over [cleanPosters]. */
+    var posterPattern by mutableStateOf("")
 
     /** The gloss multiplier for [glossStrength]. */
     val glossAmount: Float get() = when (glossStrength) { 0 -> 0.55f; 2 -> 1.65f; else -> 1f }

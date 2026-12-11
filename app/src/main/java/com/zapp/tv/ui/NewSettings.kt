@@ -35,6 +35,9 @@ object NewSettings {
         Entry("Poster spacing", "HomeLayout"),
         Entry("Size of every row", "HomeLayout"),
         Entry("Next episode without known credits", "Playback", "Episodes and endings"),
+        // 0.99.40
+        Entry("Poster URL", "Appearance", "Card style"),
+        Entry("Poster URL link", "Appearance", "Card style"),
         // 0.99.36: card options, each look's own.
         Entry("Film grain", "Appearance", "Card style"),
         Entry("Clean posters", "Appearance", "Card style"),

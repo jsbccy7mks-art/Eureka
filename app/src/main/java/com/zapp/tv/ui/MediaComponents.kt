@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.zapp.tv.addons.CatalogRef
 import com.zapp.tv.addons.MetaPreview
+import com.zapp.tv.data.PosterPattern
 import com.zapp.tv.data.WatchProgress
 
 val PosterWidth = 122.dp
@@ -264,8 +265,7 @@ fun PosterCard(
             } else {
                 // Clean posters: the plain one for every IMDb title (add-ons' can carry ratings or labels),
                 // the add-on's own if that won't load.
-                val clean = cleanPoster(meta.id, meta.posterShape)
-                Artwork(clean ?: meta.poster, meta.name, fallback = if (clean != null) meta.poster else fallbackPoster(meta.id))
+                PosterArt(meta.id, meta.posterShape, meta.poster, meta.name)
             }
             CardMarks(meta.id)
             if (rank != null) {
@@ -292,11 +292,31 @@ fun PosterCard(
 }
 
 /**
- * The plain poster for an IMDb title (Cinemeta's image server, no ratings or labels printed on it),
- * when Clean posters is on and the card is poster-shaped; null to use the add-on's own.
+ * The pictures to try for a poster-shaped card, best first (the card moves on to the next one if a
+ * picture won't load):
+ *  - the Poster URL link (Better Posters by default) for a title with an IMDb number, when it's on;
+ *  - the plain poster (Cinemeta's image server, no ratings or labels printed on it), when Clean posters is on;
+ *  - the add-on's own poster, and the plain one as a last resort, since it always exists for IMDb titles.
+ * Wide cards use the add-on's own picture.
  */
-fun cleanPoster(id: String, shape: String?): String? =
-    if (FocusStyle.cleanPosters && shape != "landscape") fallbackPoster(id) else null
+fun posterPics(id: String, shape: String?, addon: String?): List<String?> {
+    val plain = fallbackPoster(id)
+    if (shape == "landscape") return listOf(addon, plain)
+    val custom = PosterPattern.expand(FocusStyle.posterPattern, id)
+    return when {
+        custom != null && FocusStyle.cleanPosters -> listOf(custom, plain, addon)
+        custom != null -> listOf(custom, addon, plain)
+        FocusStyle.cleanPosters -> listOf(plain, addon)
+        else -> listOf(addon, plain)
+    }
+}
+
+/** A title's poster, picked and backed up as [posterPics] says. */
+@Composable
+fun PosterArt(id: String, shape: String?, addon: String?, title: String) {
+    val pics = posterPics(id, shape, addon)
+    Artwork(pics.getOrNull(0), title, fallback = pics.getOrNull(1), lastResort = pics.getOrNull(2))
+}
 
 /** A poster that always exists for IMDb titles (Cinemeta's image server), used when one is missing or broken. */
 fun fallbackPoster(id: String): String? = id.substringBefore(':').takeIf { it.startsWith("tt") }?.let { "https://images.metahub.space/poster/medium/$it/img" }
@@ -307,11 +327,13 @@ fun fallbackPoster(id: String): String? = id.substringBefore(':').takeIf { it.st
  * Performance mode: no sweep and no fade, just the title until the picture arrives.
  */
 @Composable
-fun Artwork(url: String?, title: String, contentScale: ContentScale = ContentScale.Crop, fallback: String? = null) {
+fun Artwork(url: String?, title: String, contentScale: ContentScale = ContentScale.Crop, fallback: String? = null, lastResort: String? = null) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val src = url?.takeIf { it.isNotBlank() } ?: fallback
+        // The pictures to try in order, without repeats; if one won't load the next is used.
+        val chain = remember(url, fallback, lastResort) { listOfNotNull(url, fallback, lastResort).filter { it.isNotBlank() }.distinct() }
         // 0 loading, 1 showing, 2 no picture.
-        var state by remember(src) { mutableStateOf(if (src.isNullOrBlank()) 2 else 0) }
+        var state by remember(chain) { mutableStateOf(if (chain.isEmpty()) 2 else 0) }
+        var step by remember(chain) { androidx.compose.runtime.mutableIntStateOf(0) }
         val lite = FocusStyle.lite
         if (state == 2 || (state == 0 && lite)) {
             Text(
@@ -325,11 +347,9 @@ fun Artwork(url: String?, title: String, contentScale: ContentScale = ContentSca
             )
         }
         if (state == 0 && !lite) LoadingShimmer(Modifier.fillMaxSize())
-        if (!src.isNullOrBlank()) {
-            // If the picture won't load, try the fallback (a poster that always exists for IMDb titles).
-            var failed by remember(src) { mutableStateOf(false) }
+        val pic = chain.getOrNull(step)
+        if (pic != null) {
             val ctx = androidx.compose.ui.platform.LocalContext.current
-            val pic = if (failed && fallback != null && fallback != src) fallback else src
             AsyncImage(
                 // A short fade in (pictures already in memory just appear, so scrolling back is instant).
                 model = remember(pic, lite) { coil3.request.ImageRequest.Builder(ctx).data(pic).crossfade(if (lite) 0 else 220).build() },
@@ -337,7 +357,7 @@ fun Artwork(url: String?, title: String, contentScale: ContentScale = ContentSca
                 contentScale = contentScale,
                 onSuccess = { state = 1 },
                 onError = {
-                    if (!failed && fallback != null && fallback != src) failed = true else state = 2
+                    if (step < chain.lastIndex) step++ else state = 2
                 },
                 modifier = Modifier.fillMaxSize(),
             )

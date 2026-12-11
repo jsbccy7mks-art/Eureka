@@ -270,7 +270,7 @@ fun SettingsScreen(
                     SettingsSection.Phone -> PhoneSetupPane(vm, phoneTab)
                     SettingsSection.Sources -> SourcesPane(vm, onForm, onWatchPlaylist, onPhone = { openPhone("xtream") })
                     SettingsSection.Addons -> AddonsPane(vm, mvm) { openPhone("addon") }
-                    SettingsSection.Appearance -> AppearancePane(vm)
+                    SettingsSection.Appearance -> AppearancePane(vm) { openPhone(it) }
                     SettingsSection.Profiles -> ProfilesPane(mvm)
                     SettingsSection.Backup -> BackupPane(vm) { openPhone("backup") }
                     SettingsSection.HomeLayout -> HomeLayoutPane(mvm)
@@ -1624,7 +1624,7 @@ private fun AddAddonDialog(mvm: MediaViewModel, onClose: () -> Unit) {
 }
 
 @Composable
-private fun AppearancePane(vm: AppViewModel) {
+private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
     val s = vm.settings
     Column(Modifier.verticalScroll(rememberScrollState())) {
         val look = Look.byId(s.look)
@@ -1832,6 +1832,22 @@ private fun AppearancePane(vm: AppViewModel) {
             value = SettingValue.Toggle(s.cleanPosters),
             onClick = { s.cleanPosters = !s.cleanPosters },
         )
+        SettingRow(
+            title = "Poster URL",
+            body = "Every film and series with an IMDb number gets its poster from a link, Better Posters (btttr.cc) unless you change it. Anything without an IMDb number, or a poster that won't load, uses the normal one. (Every look.)",
+            value = SettingValue.Toggle(s.posterPatternOn),
+            onClick = { s.posterPatternOn = !s.posterPatternOn },
+        )
+        if (s.posterPatternOn) {
+            SettingRow(
+                title = "Poster URL link",
+                body = "Now from " + com.zapp.tv.data.PosterPattern.site(s.posterPattern) +
+                    (if (s.posterPattern == com.zapp.tv.data.PosterPattern.DEFAULT) " (the default)" else "") +
+                    ". Change it on your phone: paste a link with {imdb_id} where the number goes, or leave it empty to go back to the default.",
+                value = SettingValue.Action,
+                onClick = { onPhone("posters") },
+            )
+        }
         }
         SettingsGroup("Focus", ownLook + "outline, glow, zoom and spotlight on the card you're on") {
         SettingRow(

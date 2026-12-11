@@ -900,6 +900,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             .put("debrid", if (debrid.isNotEmpty()) st(true, "Connected: " + debrid.joinToString(", ")) else st(false, "Not connected"))
             .put("tmdb", if (zapp.tmdb.enabled) st(true, "Connected") else st(false, "Not connected"))
             .put("mdblist", if (zapp.mdblist.enabled) st(true, "Connected") else st(false, "Not connected"))
+            .put("posters", if (!settings.posterPatternOn) st(false, "Off on the TV (Settings, Appearance)") else st(true, "Posters come from " + com.zapp.tv.data.PosterPattern.site(settings.posterPattern) + if (settings.posterPattern == com.zapp.tv.data.PosterPattern.DEFAULT) " (the default)" else ""))
             .put("ai", if (zapp.askAi.enabled) st(true, "Connected: " + zapp.askAi.provider.label) else st(false, "Not connected"))
             .put("seekr", when {
                 !zapp.seekr.hasKey -> st(false, "Not connected")
@@ -1060,6 +1061,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                     refreshSports(force = true)
                     showToast("Football connected from your phone")
                     return@withContext "Connected. Sports now shows the Premier League and Championship. Choose more leagues on the TV under Sports, Leagues."
+                }
+                "posters" -> {
+                    val link = body.optString("posterUrl").trim()
+                    if (link.isBlank()) {
+                        settings.posterPattern = com.zapp.tv.data.PosterPattern.DEFAULT
+                        settings.posterPatternOn = true
+                        showToast("Poster link back to the default")
+                        return@withContext "Back to the default: Better Posters (btttr.cc)."
+                    }
+                    if (!com.zapp.tv.data.PosterPattern.valid(link)) fail("The link must start with https:// and have {imdb_id} in it, where the film's IMDb number goes.")
+                    settings.posterPattern = link
+                    settings.posterPatternOn = true
+                    showToast("Poster link saved from your phone")
+                    return@withContext "Saved. Posters now come from that link."
                 }
                 "sportsdb" -> {
                     val key = body.optString("sportsDbKey").trim()

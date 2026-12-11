@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.40
+
+- Poster URL: posters now come from a link with the title's IMDb number in it, Better Posters (btttr.cc, plain posters with no tags) by default. Settings, Appearance, Card style: switch it on or off, and change the link on your phone (Phone setup, Accounts, Posters): paste any link with {imdb_id} where the number goes, or leave it empty to go back to the default.
+- Titles without an IMDb number, and any poster that won't load, fall back to the plain poster (if Clean posters is on) and then the add-on's own.
+
 ## 0.99.39
 
 - Settings, System, "Updating another way": shows Axon's Downloader code (6896690) instead of the whole link.

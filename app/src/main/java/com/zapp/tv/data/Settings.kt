@@ -795,6 +795,25 @@ class Settings(context: Context) {
     var cleanPosters: Boolean
         get() = cleanPostersState.value
         set(value) { cleanPostersState.value = value; prefs.edit().putBoolean("cleanPosters", value).apply(); com.zapp.tv.ui.FocusStyle.cleanPosters = value }
+    private val posterPatternOnState = mutableStateOf(prefs.getBoolean("posterPatternOn", true))
+    /** Posters come from [posterPattern] (Better Posters by default) for every title with an IMDb number. */
+    var posterPatternOn: Boolean
+        get() = posterPatternOnState.value
+        set(value) {
+            posterPatternOnState.value = value
+            prefs.edit().putBoolean("posterPatternOn", value).apply()
+            com.zapp.tv.ui.FocusStyle.posterPattern = if (value) posterPattern else ""
+        }
+    private val posterPatternState = mutableStateOf(PosterPattern.orDefault(prefs.getString("posterPattern", null)))
+    /** The poster link, with {imdb_id} where the number goes. Empty or unusable means the default. */
+    var posterPattern: String
+        get() = posterPatternState.value
+        set(value) {
+            val v = PosterPattern.orDefault(value)
+            posterPatternState.value = v
+            prefs.edit().putString("posterPattern", v).apply()
+            com.zapp.tv.ui.FocusStyle.posterPattern = if (posterPatternOn) v else ""
+        }
     private val seasonalTouchesState = mutableStateOf(prefs.getBoolean("seasonalTouches", true))
     /** Snow, a warm glow and gold edges on the seasonal row (Christmas and other times of year). */
     var seasonalTouches: Boolean
@@ -826,6 +845,8 @@ class Settings(context: Context) {
         com.zapp.tv.ui.FocusStyle.cardGap = prefs.getInt("cardGap", 1)
         com.zapp.tv.ui.FocusStyle.glowLevel = prefs.getInt("glowLevel", 1)
         com.zapp.tv.ui.FocusStyle.cleanPosters = prefs.getBoolean("cleanPosters", true)
+        com.zapp.tv.ui.FocusStyle.posterPattern =
+            if (prefs.getBoolean("posterPatternOn", true)) PosterPattern.orDefault(prefs.getString("posterPattern", null)) else ""
     }
 
     private val lookIdState = mutableStateOf(prefs.getString("look", "axon") ?: "axon")

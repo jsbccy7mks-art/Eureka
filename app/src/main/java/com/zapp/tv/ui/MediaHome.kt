@@ -543,7 +543,7 @@ private fun StyledHero(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, 
                             .background(ZappColors.Panel)
                             .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(8.dp)),
                     ) {
-                        Artwork(cleanPoster(m.id, m.posterShape) ?: m.poster, m.name, fallback = m.poster)
+                        PosterArt(m.id, m.posterShape, m.poster, m.name)
                     }
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.width(300.dp)) {
