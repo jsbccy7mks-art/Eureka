@@ -2,6 +2,11 @@ package com.zapp.tv.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +55,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Lists every source the add-ons offer for a film or episode. With autoplay on, it starts the
  * first playable source (following your add-on order) as soon as the add-ons have answered.
  */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun SourcesOverlay(
     mvm: MediaViewModel,
@@ -122,6 +128,29 @@ fun SourcesOverlay(
         }
     }
     val hiddenCount = sorted.sumOf { it.streams.size } - all.size
+
+    // The add-on list on the left: every add-on's sources, or one add-on's only.
+    var only by remember(request.videoId) { mutableStateOf<String?>(null) }
+    val counts = remember(all) { all.groupingBy { it.addonName }.eachCount() }
+    LaunchedEffect(counts) { if (only != null && (counts[only] ?: 0) == 0) only = null }
+    val shown = remember(all, only) { only?.let { o -> all.filter { it.addonName == o } } ?: all }
+    val addonNames = remember(order, sorted) {
+        val asked = addons.filter { it.addon.enabled && it.manifest.supports("stream", request.meta.type, request.videoId) }.map { it.manifest.name }
+        asked + sorted.map { it.addonName }.filter { it.isNotBlank() && it !in asked }.distinct()
+    }
+    val listMemory = remember(request.videoId) { FocusMemory() }
+    val listState = rememberLazyListState()
+    // Another add-on chosen: its sources from the top, and Right goes to the first of them.
+    LaunchedEffect(only) {
+        listMemory.last = null
+        listState.scrollToItem(0)
+    }
+    val entryFocus = remember(request.videoId) { HashMap<String, FocusRequester>() }
+    fun entryFor(key: String) = entryFocus.getOrPut(key) { FocusRequester() }
+    val toList: () -> Unit = {
+        listMemory.last = null
+        firstFocus.tryRequest()
+    }
     fun canPlay(s: StreamItem) = (s.playable || (viaDebrid && s.infoHash != null)) && (s.url ?: s.infoHash) !in request.failed
     // After a version kept stopping to load: one clearly smaller (or lower quality), from the same
     // add-on first. None found: the list, with a note.
@@ -238,7 +267,8 @@ fun SourcesOverlay(
                         fontSize = TextSize.Small,
                     )
                 }
-                sorted.filter { it.error != null }.forEach {
+                val showAddons = !autoPlay && all.isNotEmpty()
+                sorted.filter { it.error != null && (!showAddons || it.addonName.isBlank()) }.forEach {
                     Spacer(Modifier.height(4.dp))
                     Text(if (it.addonName.isBlank()) it.error.orEmpty() else "${it.addonName}: ${it.error}", color = ZappColors.Faint, fontSize = TextSize.Small, maxLines = 2)
                 }
@@ -249,6 +279,39 @@ fun SourcesOverlay(
                 if (request.resumeMs > 0) {
                     Spacer(Modifier.height(12.dp))
                     Text("Resumes at ${formatClock(request.resumeMs)}", color = ZappColors.Signal, fontSize = TextSize.Small)
+                }
+                if (showAddons) {
+                    Spacer(Modifier.height(22.dp))
+                    // Left from the sources comes back to the add-on chosen; moving through the list
+                    // shows each add-on's sources as you go.
+                    Column(
+                        Modifier
+                            .weight(1f, fill = false)
+                            .focusProperties {
+                                enter = { entryFor(only ?: ALL_ADDONS).orDefault() }
+                                // Up at the top or Down at the bottom stays here (not off into the sources).
+                                exit = { d -> if (d == androidx.compose.ui.focus.FocusDirection.Up || d == androidx.compose.ui.focus.FocusDirection.Down) FocusRequester.Cancel else FocusRequester.Default }
+                            }
+                            .focusGroup()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        AddonEntry("All add-ons", all.size.toString(), null, only == null, true, entryFor(ALL_ADDONS), { only = null }, toList)
+                        addonNames.forEach { name ->
+                            val batch = sorted.firstOrNull { it.addonName == name }
+                            val n = counts[name] ?: 0
+                            AddonEntry(
+                                name,
+                                if (batch == null && !finished) "…" else n.toString(),
+                                batch?.error ?: if (batch == null && finished) "No answer" else null,
+                                only == name,
+                                n > 0,
+                                entryFor(name),
+                                { only = name },
+                                toList,
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.width(28.dp))
@@ -281,10 +344,15 @@ fun SourcesOverlay(
                         }
                     }
                 } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 30.dp)) {
-                        items(all.size) { i ->
-                            val s = all[i]
-                            val showHeader = i == 0 || all[i - 1].addonName != s.addonName
+                    LazyColumn(
+                        Modifier.focusProperties { enter = { if (listMemory.last == null) firstFocus.orDefault() else listMemory.target() } },
+                        state = listState,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(bottom = 30.dp),
+                    ) {
+                        items(shown.size) { i ->
+                            val s = shown[i]
+                            val showHeader = i == 0 || shown[i - 1].addonName != s.addonName
                             Column {
                                 if (showHeader) {
                                     Text(
@@ -300,6 +368,7 @@ fun SourcesOverlay(
                                     s, if (i == 0) firstFocus else null, if (s.playable) null else if (s.infoHash != null) debridName else null, isReady(s) == true,
                                     if (didntPlay) "Didn't play just now" else (if (settings.formatAware) com.zapp.tv.data.FormatCheck.note(s) else null) ?: stats.note(s),
                                     if (settings.trustedGroups) com.zapp.tv.data.ReleaseGroups.label(s) else null,
+                                    Modifier.rememberFocus(listMemory, s.addonName + "|" + (s.url ?: s.infoHash ?: s.name)),
                                 ) {
                                     // Picking one by hand is allowed even if it failed a moment ago.
                                     if (canPlay(s) || (didntPlay && (s.playable || (viaDebrid && s.infoHash != null)))) pick(s)
@@ -314,10 +383,11 @@ fun SourcesOverlay(
 }
 
 @Composable
-private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?, readyNow: Boolean, learned: String? = null, group: String? = null, onClick: () -> Unit) {
+private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?, readyNow: Boolean, learned: String? = null, group: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val note = when {
         s.playable -> null
-        s.infoHash != null && debrid != null -> if (readyNow) "Ready on $debrid" else "Through $debrid (may need downloading first)"
+        // Ready: the "Ready" tag says it (before, "Ready on TorBox" as well, which squeezed the row).
+        s.infoHash != null && debrid != null -> if (readyNow) null else "Through $debrid (may need downloading first)"
         s.infoHash != null -> "Torrent: connect a debrid service in Settings to play it"
         s.externalUrl != null -> "Opens a website, which Axon can't show"
         s.ytId != null -> "YouTube video"
@@ -325,7 +395,7 @@ private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?
     }
     FocusSurface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         focusRequester = requester,
         shape = RoundedCornerShape(12.dp),
         focusScale = 1.01f,
@@ -373,12 +443,15 @@ private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?
                 val tags = s.tags
                 if (tags.isNotEmpty() || note != null || readyNow || learned != null || group != null) {
                     Spacer(Modifier.height(5.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (readyNow) Tag("Ready")
-                        learned?.let { Tag(it, highlight = it == "Reliable") }
-                        group?.let { Tag(it, highlight = it == "Top release") }
-                        tags.forEach { Tag(it) }
-                        note?.let { Text(it, color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint, fontSize = TextSize.Small) }
+                    // One line, the same whether highlighted or not: tags that don't fit are left off
+                    // the end, and the note shortens (before, a long line squeezed the note to a letter
+                    // wide and the row grew down the screen).
+                    OneLine(gap = 6.dp, lastShrinks = note != null) {
+                        if (readyNow) Tag("Ready", onLight = focused)
+                        learned?.let { Tag(it, highlight = it == "Reliable", onLight = focused) }
+                        group?.let { Tag(it, highlight = it == "Top release", onLight = focused) }
+                        tags.forEach { Tag(it, onLight = focused) }
+                        note?.let { Text(it, color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }
@@ -386,6 +459,96 @@ private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?
                 Spacer(Modifier.width(12.dp))
                 Text(it, color = if (focused) ZappColors.OnFocusDim else ZappColors.Dim, fontSize = TextSize.Small, fontWeight = FontWeight.Medium)
             }
+        }
+    }
+}
+
+private const val ALL_ADDONS = "\u0000all"
+
+/** One add-on in the list on the left of the sources: its name, how many sources, any problem. */
+@Composable
+private fun AddonEntry(
+    name: String,
+    count: String,
+    problem: String?,
+    selected: Boolean,
+    canChoose: Boolean,
+    requester: FocusRequester,
+    onFocused: () -> Unit,
+    onClick: () -> Unit,
+) {
+    @Composable
+    fun Body(focused: Boolean) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    name,
+                    color = when {
+                        focused -> ZappColors.OnFocus
+                        !canChoose -> ZappColors.Faint
+                        selected -> ZappColors.Text
+                        else -> ZappColors.Dim
+                    },
+                    fontSize = TextSize.Small,
+                    fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                problem?.let {
+                    Text(it, color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(count, color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint, fontSize = TextSize.Small)
+        }
+    }
+    if (!canChoose) {
+        Body(false)
+        return
+    }
+    FocusSurface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        selected = selected,
+        focusRequester = requester,
+        onFocusChange = { if (it) onFocused() },
+        shape = RoundedCornerShape(10.dp),
+        focusScale = 1.02f,
+    ) { focused -> Body(focused) }
+}
+
+/**
+ * Lays its items out in one line, left to right, leaving off any that don't fit. With
+ * [lastShrinks], the last item (a note) keeps room for itself and is shortened to what's left.
+ */
+@Composable
+private fun OneLine(gap: androidx.compose.ui.unit.Dp, lastShrinks: Boolean, content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content) { items, c ->
+        val space = gap.roundToPx()
+        val max = if (c.hasBoundedWidth) c.maxWidth else Int.MAX_VALUE / 2
+        val shrink = if (lastShrinks) items.lastOrNull() else null
+        val fixed = if (shrink != null) items.dropLast(1) else items
+        val reserve = shrink?.let { minOf(it.maxIntrinsicWidth(c.maxHeight), 150.dp.roundToPx()) + space } ?: 0
+        val placed = ArrayList<Pair<androidx.compose.ui.layout.Placeable, Int>>()
+        var end = 0
+        for (m in fixed) {
+            val w = m.maxIntrinsicWidth(c.maxHeight)
+            val start = if (placed.isEmpty()) 0 else end + space
+            if (start + w + reserve > max) break
+            placed += m.measure(androidx.compose.ui.unit.Constraints(maxWidth = w, maxHeight = c.maxHeight)) to start
+            end = start + placed.last().first.width
+        }
+        if (shrink != null) {
+            val start = if (placed.isEmpty()) 0 else end + space
+            val room = max - start
+            if (room >= 24.dp.roundToPx()) {
+                placed += shrink.measure(androidx.compose.ui.unit.Constraints(maxWidth = room, maxHeight = c.maxHeight)) to start
+                end = start + placed.last().first.width
+            }
+        }
+        val height = placed.maxOfOrNull { it.first.height } ?: 0
+        layout(end.coerceIn(c.minWidth, max), height.coerceAtLeast(c.minHeight)) {
+            placed.forEach { (p, x) -> p.placeRelative(x, (height - p.height) / 2) }
         }
     }
 }

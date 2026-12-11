@@ -45,9 +45,9 @@ object DisplayMatch {
      * Before a film starts: switch the TV to suit it, then wait (up to [timeoutMs]) until the TV
      * has really settled on the new mode, so nothing plays during the switch.
      */
-    suspend fun switchAndWait(activity: Activity, fps: Float, videoHeight: Int, matchRate: Boolean, matchResolution: Boolean, timeoutMs: Long = 4_000): Boolean {
+    suspend fun switchAndWait(activity: Activity, fps: Float, videoHeight: Int, matchRate: Boolean, matchResolution: Boolean, double: Boolean = false, timeoutMs: Long = 4_000): Boolean {
         val target = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-            apply(activity, fps, videoHeight, matchRate, matchResolution)
+            apply(activity, fps, videoHeight, matchRate, matchResolution, double)
         } ?: return false
         var stable = 0
         val start = System.currentTimeMillis()
@@ -65,8 +65,13 @@ object DisplayMatch {
         return true
     }
 
-    /** Asks for the best mode; returns it if a change was asked for. */
-    fun apply(activity: Activity, fps: Float, videoHeight: Int, matchRate: Boolean, matchResolution: Boolean): Display.Mode? {
+    /**
+     * Asks for the best mode; returns it if a change was asked for. [double]: a film at 30 frames a
+     * second or under goes on twice its rate where the TV has it (50 Hz for 25, 59.94 for 29.97,
+     * 47.95 for 23.976): each frame is shown exactly twice, so it is just as smooth, and many TVs
+     * handle those rates better than a true 24, 25 or 30 Hz.
+     */
+    fun apply(activity: Activity, fps: Float, videoHeight: Int, matchRate: Boolean, matchResolution: Boolean, double: Boolean = false): Display.Mode? {
         if (!matchRate && !matchResolution) return null
         val d = display(activity) ?: return null
         val modes = d.supportedModes ?: return null
@@ -92,7 +97,7 @@ object DisplayMatch {
             // 25 on 50); the exact rate if there is one, otherwise the lowest clean multiple. Exact
             // means exact: 23.976 Hz for a 23.976 film, not 24 Hz (0.024 Hz out: a frame shown twice
             // every 42 seconds), which is only the fallback when the TV has no 23.976.
-            sizes.minByOrNull { m -> rateScore(m.refreshRate, fps) }?.takeIf { m ->
+            sizes.minByOrNull { m -> rateScore(m.refreshRate, fps, double) }?.takeIf { m ->
                 val k = (m.refreshRate / fps).roundToInt().coerceAtLeast(1)
                 abs(m.refreshRate - fps * k) < 0.05f
             }
@@ -109,15 +114,21 @@ object DisplayMatch {
         return chosen
     }
 
-    /** How well a refresh rate suits a frame rate: lower is better (exact, then near, then a whole multiple). */
-    internal fun rateScore(refresh: Float, fps: Float): Float {
+    /**
+     * How well a refresh rate suits a frame rate: lower is better (exact, then near, then a whole
+     * multiple). Among equally good ones the lowest multiple wins, or with [double] (films at 30
+     * frames a second or under) twice the rate.
+     */
+    internal fun rateScore(refresh: Float, fps: Float, double: Boolean = false): Float {
         val k = (refresh / fps).roundToInt().coerceAtLeast(1)
         val miss = abs(refresh - fps * k)
-        return when {
+        val fit = when {
             miss < 0.01f -> 0f
             miss < 0.05f -> 10f + miss
             else -> 1000f + miss
-        } + k * 0.01f
+        }
+        val multiple = if (double && fps < 31f) (if (k == 2) 0f else 0.02f + k * 0.01f) else k * 0.01f
+        return fit + multiple
     }
 
     /** Back to how the TV was. */

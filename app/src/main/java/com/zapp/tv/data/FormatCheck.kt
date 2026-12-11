@@ -277,7 +277,8 @@ object FormatCheck {
             screenDv && !dvDecoder -> 3
             else -> 0
         }
-        if (s.hdrMode != hdr && !(hdr == 1 && s.hdrMode == 2)) {
+        // Prefer Dolby Vision and Prefer HDR are Auto with a preference, so they suit wherever Auto does.
+        if (s.hdrMode != hdr && !(hdr == 1 && s.hdrMode == 2) && !(hdr == 0 && s.hdrMode >= 4)) {
             add(
                 Suggestion(
                     "HDR", PictureFilter.label(s.hdrMode), PictureFilter.label(hdr),

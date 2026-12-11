@@ -193,7 +193,7 @@ fun VodPlayer(
             val wasPlaying = player.playWhenReady
             matchScope.launch {
                 player.playWhenReady = false
-                DisplayMatch.switchAndWait(a, DisplayMatch.videoFps ?: f.frameRate, f.height, mvm.settings.matchFrameRate, mvm.settings.matchResolution)
+                DisplayMatch.switchAndWait(a, DisplayMatch.videoFps ?: f.frameRate, f.height, mvm.settings.matchFrameRate, mvm.settings.matchResolution, mvm.settings.doubleRates)
                 player.playWhenReady = wasPlaying
             }
         }

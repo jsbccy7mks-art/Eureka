@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.99.32
+
+**Smoother frame-rate matching**
+- New setting under Match frame rate: Double rates (on). Films at 25 or 30 frames a second go on
+  50 or 60 Hz, each frame shown twice: just as smooth, and many TVs handle it better than a true
+  25 or 30 Hz. Films at 24 use 48 Hz if the TV has it, otherwise 23.976 or 24 as before.
+
+**Fixed**
+- Leaving a Dolby Vision or HDR film: the TV now drops out of Dolby Vision first, and the refresh
+  rate is put back about two seconds later. Before, both could happen at once, which once left a
+  TV on a blank screen until it was restarted.
+- Dolby Vision is also let go of when a version stops working, when Axon is sent to the
+  background, and when you pick a series from the suggestions at the end of a film.
+- Sources: the highlighted source no longer grows huge. Tags stay on one line (any that don't fit
+  are left off the end), "Ready on TorBox" is gone where the Ready tag already says it, and tags
+  are readable on the highlighted row.
+- The starting screen no longer says "Matching your TV to the film…".
+
+**New**
+- HDR setting: Prefer Dolby Vision and Prefer HDR. They put those versions above normal ones of
+  the same quality. Ready links still come first, a lower quality never jumps above a higher one,
+  and versions the box can't play or that often fail aren't lifted.
+- Sources: a list of your add-ons on the left. Press Left to reach it; moving up and down shows
+  each add-on's sources (with how many), and Right goes back to them. "All add-ons" is first.
+
 ## 0.99.31
 
 **Fixed**

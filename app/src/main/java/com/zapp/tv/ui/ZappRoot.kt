@@ -187,7 +187,11 @@ fun ZappRoot(vm: AppViewModel) {
     // count), so going straight on never blanks the screen twice.
     LaunchedEffect(filmOn) {
         if (filmOn) return@LaunchedEffect
-        kotlinx.coroutines.delay(300)
+        // Leaving Dolby Vision or HDR: the TV first drops back to its normal picture, and only a
+        // couple of seconds later is the refresh rate put back, so it never gets both at once (one
+        // TV was left on a blank screen, needing a restart, when the two came together).
+        val sinceHdr = System.currentTimeMillis() - playback.letGoOfHdrAt
+        kotlinx.coroutines.delay(if (sinceHdr in 0..3_000) (2_000 - sinceHdr).coerceAtLeast(300) else 300)
         (context as? Activity)?.let { if (mvm.settings.frameRateMode == 2 || mvm.settings.matchResolution) DisplayMatch.reset(it) }
     }
     // Belt and braces: the moment a film or channel opens, every trailer and tune behind it is silenced.
@@ -285,15 +289,19 @@ fun ZappRoot(vm: AppViewModel) {
 
     /** Backing out while a film is starting: everything about that start stops. */
     fun cancelStart() {
+        val wasStarting = starting
         startGen[0]++
         startJob?.cancel()
         startJob = null
         starting = false
         mvm.cancelResolve()
         mvm.showStarting(null)
-        // The TV may have been switched to the film's frame rate already: back to how it was.
+        // The TV may have been switched to the film's frame rate already: back to how it was. Only
+        // straight away while it's still starting (no picture yet). A film already on screen is put
+        // back once you're in the menus, a couple of seconds after its Dolby Vision or HDR picture
+        // is let go of (see filmOn): both at once once left a TV on a blank screen.
         if (DisplayMatch.matchedVideo != null) {
-            (context as? Activity)?.let { if (mvm.settings.frameRateMode == 2 || mvm.settings.matchResolution) DisplayMatch.reset(it) }
+            if (wasStarting) (context as? Activity)?.let { if (mvm.settings.frameRateMode == 2 || mvm.settings.matchResolution) DisplayMatch.reset(it) }
             DisplayMatch.matchedVideo = null
         }
     }
@@ -312,7 +320,8 @@ fun ZappRoot(vm: AppViewModel) {
         starting = false
         mvm.showStarting(null)
         vodOpen = false
-        playback.stop()
+        // Back to the sources list: a Dolby Vision or HDR picture is let go of, not left on.
+        playback.stopAndLetGoOfPicture()
         currentStream = null
         if (!mvm.settings.autoRetry || tries >= MAX_TRIES) {
             playRequest = req.copy(resumeMs = at, autoPlay = false, failed = failed, attempt = tries,
@@ -377,13 +386,14 @@ fun ZappRoot(vm: AppViewModel) {
             val activity = context as? Activity
             if (activity != null && mvm.settings.frameRateMode != 0 && info.url.startsWith("http")) {
                 val known = com.zapp.tv.data.FrameRateProbe.cached(info.url)
-                if (known == null) mvm.showStarting("Matching your TV to the film…")
+                // No words of its own on the starting screen (just held there while the TV switches).
+                if (known == null) mvm.showStarting("")
                 val shape = known ?: com.zapp.tv.data.FrameRateProbe.probe(info.url, info.headers, timeoutMs = 8_000)
                 if (shape != null) {
                     DisplayMatch.videoFps = shape.fps
                     DisplayMatch.videoFpsMeasured = shape.measured
-                    mvm.showStarting("Matching your TV to the film…")
-                    DisplayMatch.switchAndWait(activity, shape.fps, shape.height, true, mvm.settings.matchResolution)
+                    mvm.showStarting("")
+                    DisplayMatch.switchAndWait(activity, shape.fps, shape.height, true, mvm.settings.matchResolution, mvm.settings.doubleRates)
                     DisplayMatch.matchedVideo = info.videoId
                 }
                 mvm.showStarting(null)
@@ -406,7 +416,7 @@ fun ZappRoot(vm: AppViewModel) {
             // Always cleared, however the start ended (before, one that failed half way blocked every
             // film after it until the app was restarted).
             starting = false
-            if (gen != startGen[0] || mvm.resolving == "Matching your TV to the film…") mvm.showStarting(null)
+            if (gen != startGen[0] || mvm.resolving == "") mvm.showStarting(null)
           }
         }
     }
@@ -518,7 +528,7 @@ fun ZappRoot(vm: AppViewModel) {
                     val d = playback.player.duration
                     if (d > 0) mvm.saveProgress(m, playback.player.currentPosition, d)
                 }
-                playback.stop()
+                playback.stopAndLetGoOfPicture()
                 playerOpen = false
                 vodOpen = false
                 playRequest = null
@@ -1081,7 +1091,8 @@ fun ZappRoot(vm: AppViewModel) {
                 },
                 onPlaySuggestion = { m ->
                     vodOpen = false
-                    playback.stop()
+                    // A film plays straight away; a series opens its page first, so the picture is let go of.
+                    if (m.type == "movie") playback.stop() else playback.stopAndLetGoOfPicture()
                     if (m.type == "movie") {
                         playRequest = PlayRequest(m, null, emptyList(), 0, mvm.settings.autoPlayFirst)
                     } else {

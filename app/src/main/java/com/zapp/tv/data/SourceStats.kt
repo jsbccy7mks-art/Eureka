@@ -72,6 +72,9 @@ class SourceStats(context: Context) {
         return b
     }
 
+    /** Marked "Often fails" in the sources list. */
+    fun oftenFails(s: StreamItem): Boolean = (of(s)?.reliability ?: 1.0) < 0.4
+
     /** "Reliable" / "Often fails" for the sources list, once there's enough to go on. */
     fun note(s: StreamItem): String? {
         val st = of(s) ?: return null

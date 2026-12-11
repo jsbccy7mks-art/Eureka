@@ -172,7 +172,7 @@ fun StartingScreen(background: String?, title: String, subtitle: String? = null,
             }
             Spacer(Modifier.height(18.dp))
             RotatingLine()
-            status?.let {
+            status?.takeIf { it.isNotBlank() }?.let {
                 Spacer(Modifier.height(14.dp))
                 Text(it, color = ZappColors.Faint, fontSize = TextSize.Label, maxLines = 1)
             }

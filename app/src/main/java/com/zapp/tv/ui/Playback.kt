@@ -940,8 +940,15 @@ class Playback(
     fun stopAndLetGoOfPicture() {
         val hdr = playingHdr()
         stop()
-        if (hdr) rebuildPlayer()
+        if (hdr) {
+            rebuildPlayer()
+            letGoOfHdrAt = System.currentTimeMillis()
+        }
     }
+
+    /** When a Dolby Vision or HDR picture was last let go of (the TV's picture changes soon after). */
+    var letGoOfHdrAt = 0L
+        private set
 
     private fun rebuildPlayer() {
         val old = player

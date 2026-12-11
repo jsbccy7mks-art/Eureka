@@ -651,6 +651,15 @@ class Settings(context: Context) {
         get() = frameRateMode != 0
         set(value) { frameRateMode = if (value) 2 else 0 }
 
+    private val doubleRatesState = mutableStateOf(prefs.getBoolean("doubleRates", true))
+    /** Frame rate matching: 25 and 30 fps films on 50 and 60 Hz (each frame twice), 24 on 48 where offered. */
+    var doubleRates: Boolean
+        get() = doubleRatesState.value
+        set(value) {
+            doubleRatesState.value = value
+            prefs.edit().putBoolean("doubleRates", value).apply()
+        }
+
     private val matchResolutionState = mutableStateOf(prefs.getBoolean("matchResolution", false))
     /** Switch the TV to the video's resolution while playing. */
     var matchResolution: Boolean
@@ -882,7 +891,8 @@ class Settings(context: Context) {
     private val hdrModeState = intState("hdrMode", 0)
     /**
      * HDR sources: 0 Auto (by what the TV and box can show), 1 Prefer SDR (normal versions first),
-     * 2 SDR only (HDR and Dolby Vision hidden), 3 No Dolby Vision (hidden; HDR10 kept).
+     * 2 SDR only (HDR and Dolby Vision hidden), 3 No Dolby Vision (hidden; HDR10 kept),
+     * 4 Prefer Dolby Vision (then HDR), 5 Prefer HDR (then Dolby Vision); 4 and 5 hide as Auto does.
      */
     var hdrMode: Int
         get() = hdrModeState.intValue

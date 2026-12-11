@@ -36,17 +36,46 @@ object PictureFilter {
         }
     }
 
-    /** A sorting nudge: below zero puts a source after the others (the ready ones still lead). */
+    /**
+     * A sorting nudge: below zero puts a source after the others (the ready ones still lead).
+     * Prefer Dolby Vision / Prefer HDR lift those versions above normal ones of the same quality
+     * (more than a trusted release or a good record, less than a step in quality).
+     */
     fun bonus(context: Context, mode: Int, s: StreamItem): Int {
         val k = s.pictureKind
         if (k == 0) return 0
-        val avoid = when (mode) {
-            1 -> true
-            0 -> if (k >= 2) !screenHasDolbyVision(context) && !screenHasHdr(context) else !screenHasHdr(context)
-            else -> false
-        }
-        return if (avoid) -5_000 else 0
+        return bonusFor(mode, k, screenHasDolbyVision(context), screenHasHdr(context))
     }
 
-    fun label(mode: Int): String = listOf("Auto", "Prefer SDR", "SDR only", "No Dolby Vision")[mode.coerceIn(0, 3)]
+    /** [bonus] for a picture kind (0 SDR, 1 HDR, 2 Dolby Vision with HDR, 3 Dolby Vision only) and screen. */
+    internal fun bonusFor(mode: Int, k: Int, screenDv: Boolean, screenHdr: Boolean): Int {
+        if (k == 0) return 0
+        val avoid = when (mode) {
+            1 -> true
+            0, 4, 5 -> if (k >= 2) !screenDv && !screenHdr else !screenHdr
+            else -> false
+        }
+        if (avoid) return -5_000
+        val dv = k >= 2
+        return when (mode) {
+            4 -> if (dv) FIRST else SECOND
+            5 -> if (dv) SECOND else FIRST
+            else -> 0
+        }
+    }
+
+    const val FIRST = 500
+    const val SECOND = 250
+
+    /** Every choice, in the order the setting lists them (the number is what's saved). */
+    val choices = listOf(0, 4, 5, 1, 2, 3)
+
+    fun label(mode: Int): String = when (mode) {
+        1 -> "Prefer SDR"
+        2 -> "SDR only"
+        3 -> "No Dolby Vision"
+        4 -> "Prefer Dolby Vision"
+        5 -> "Prefer HDR"
+        else -> "Auto"
+    }
 }

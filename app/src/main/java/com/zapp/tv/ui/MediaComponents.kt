@@ -767,14 +767,33 @@ fun MetaFacts(year: String?, rating: String?, runtime: String?, genres: List<Str
 }
 
 @Composable
-fun Tag(text: String, highlight: Boolean = false) {
+fun Tag(text: String, highlight: Boolean = false, onLight: Boolean = false) {
+    // [onLight]: on a highlighted (light) row, darker colours so the tag still shows.
     Box(
         Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(if (highlight) Color(0x33FFC94A) else ZappColors.GlassHigh)
+            .background(
+                when {
+                    onLight && highlight -> Color(0x40D99A00)
+                    onLight -> Color(0x1F0B0F1A)
+                    highlight -> Color(0x33FFC94A)
+                    else -> ZappColors.GlassHigh
+                },
+            )
             .padding(horizontal = 8.dp, vertical = 3.dp),
     ) {
-        Text(text, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, color = if (highlight) ZappColors.Star else ZappColors.Text, maxLines = 1)
+        Text(
+            text,
+            fontSize = TextSize.Small,
+            fontWeight = FontWeight.SemiBold,
+            color = when {
+                onLight && highlight -> Color(0xFF7A5200)
+                onLight -> ZappColors.OnFocus
+                highlight -> ZappColors.Star
+                else -> ZappColors.Text
+            },
+            maxLines = 1,
+        )
     }
 }
 

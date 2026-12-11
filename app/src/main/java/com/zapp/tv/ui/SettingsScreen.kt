@@ -560,10 +560,10 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
             )
             SettingRow(
                 title = "HDR",
-                body = "Auto hides Dolby Vision your TV can't show and puts HDR last if your TV has none. Prefer SDR lists normal versions first. SDR only hides HDR and Dolby Vision. No Dolby Vision hides only Dolby Vision.",
+                body = "Auto hides Dolby Vision your TV can't show and puts HDR last if your TV has none. Prefer Dolby Vision or Prefer HDR puts those versions above normal ones of the same quality. Prefer SDR lists normal versions first. SDR only hides HDR and Dolby Vision. No Dolby Vision hides only Dolby Vision.",
                 value = SettingValue.Choice(com.zapp.tv.data.PictureFilter.label(s.hdrMode)),
-                options = (0..3).map { com.zapp.tv.data.PictureFilter.label(it) },
-                onSelect = { s.hdrMode = it },
+                options = com.zapp.tv.data.PictureFilter.choices.map { com.zapp.tv.data.PictureFilter.label(it) },
+                onSelect = { s.hdrMode = com.zapp.tv.data.PictureFilter.choices[it] },
             )
             SettingRow(
                 title = "Remember source",
@@ -638,6 +638,14 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 options = listOf("Off", "On", "On, switch back after"),
                 onSelect = { s.frameRateMode = it },
             )
+            if (s.frameRateMode != 0) {
+                SettingRow(
+                    title = "Double rates",
+                    body = "Films at 25 or 30 frames a second go on 50 or 60 Hz, showing each frame twice: just as smooth, and many TVs handle it better. Films at 24 use 48 Hz if your TV has it. Turn off for the exact rate.",
+                    value = SettingValue.Toggle(s.doubleRates),
+                    onClick = { s.doubleRates = !s.doubleRates },
+                )
+            }
             SettingRow(
                 title = "Match resolution",
                 body = "Also switches to the video's resolution. Off lets your TV upscale, which is often better and quicker.",
