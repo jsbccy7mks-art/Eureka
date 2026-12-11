@@ -858,7 +858,9 @@ fun CatalogRow(
         val numbered = top10 && !landscape
         val extra = (if (numbered) width * (1f + TOP_TEN_SPACE) else width) + 24.dp
         // With numbers beside posters, focus lands on the poster, so line the poster up (keeps "1" in view).
-        RowScrolling(RowInset + extra + if (numbered) width * TOP_TEN_SPACE else 0.dp) {
+        // Home: one card further along before the row slides.
+        val step = (if (numbered) width * (1f + TOP_TEN_SPACE) else width) + FocusStyle.rowGap(size)
+        RowScrolling(RowInset + extra + if (numbered) width * TOP_TEN_SPACE else 0.dp, further = step) {
             LazyRow(
                 state = listState,
                 modifier = Modifier

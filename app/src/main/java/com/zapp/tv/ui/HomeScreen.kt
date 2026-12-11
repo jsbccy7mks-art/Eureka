@@ -393,7 +393,7 @@ fun HomeScreen(
                     RowHeader(shelfTitle)
                     val w = cardWidth(row.size, true)
                     val extra = w + 24.dp
-                    RowScrolling(RowInset + extra) {
+                    RowScrolling(RowInset + extra, further = w + 12.dp) {
                         androidx.compose.foundation.lazy.LazyRow(
                             modifier = Modifier.extendLeft(extra).fadeLeftOf(extra + RowInset),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -756,7 +756,7 @@ private fun ContinueRow(
     Column {
         RowHeader(title)
         val extra = cardWidth(size, true) + 24.dp
-        RowScrolling(RowInset + extra) {
+        RowScrolling(RowInset + extra, further = cardWidth(size, true) + 12.dp) {
             LazyRow(
                 state = listState,
                 modifier = Modifier
@@ -869,6 +869,8 @@ internal fun MetaRow(
     upNext: Map<String, MediaViewModel.UpNextItem>? = null,
     /** A "See all" card at the end of the row. */
     onSeeAll: (() -> Unit)? = null,
+    /** Home's rows go one card further before they slide; Discover's slide at the middle. */
+    slideLater: Boolean = true,
 ) {
     val memory = rememberFocusMemory()
     val width = cardWidth(size, landscape)
@@ -877,7 +879,7 @@ internal fun MetaRow(
     Column {
         RowHeader(title)
         val extra = width + 24.dp
-        RowScrolling(RowInset + extra) {
+        RowScrolling(RowInset + extra, further = if (slideLater) width + FocusStyle.rowGap(size) else 0.dp) {
             LazyRow(
                 state = listState,
                 modifier = Modifier

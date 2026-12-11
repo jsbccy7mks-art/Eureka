@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.34
+
+- Home: rows go one card further before they start sliding left (catalogs, Top 10, Continue watching, collections).
+- Billboard header: "OK Details" is gone and the synopsis gets four lines instead of two.
+
 ## 0.99.33
 
 - Dolby Vision profile 7 (Blu-ray remuxes) is converted to profile 8.1 as it plays, the way dovi_tool does it: the enhancement layer is dropped and each frame's Dolby Vision data is rewritten. Works for both minimal and full enhancement layer films, in MKV and MP4.

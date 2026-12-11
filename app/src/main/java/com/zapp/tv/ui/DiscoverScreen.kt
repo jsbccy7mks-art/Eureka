@@ -374,6 +374,7 @@ private fun DiscoverRowView(
         onFocusItem = { m -> onFocus(HeroItem(m, row.title)) },
         onOpen = onOpen,
         onLongPress = {},
+        slideLater = false,
     )
 }
 

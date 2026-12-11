@@ -60,17 +60,20 @@ fun PivotScrolling(pivot: Dp, stillAtTop: (() -> Boolean)? = null, content: @Com
 }
 
 /**
- * Rows: focus walks freely across the cards on screen until it's about halfway along; from there
- * the row slides and focus stays at that point, so a couple of upcoming cards are always in view.
- * Going back, focus walks back to the first card's place before the row slides the other way.
- * At either end the row stops, so focus walks the rest of the way to the first or last card.
+ * Rows: focus walks freely across the cards on screen until it's about halfway along (plus
+ * [furtherPx] more); from there the row slides and focus stays at that point, so upcoming
+ * cards are always in view. Going back, focus walks back to the first card's place before the row
+ * slides the other way. At either end the row stops, so focus walks the rest of the way to the
+ * first or last card.
  */
-private class RowSpec(private val startPx: Float, private val middle: Float) : BringIntoViewSpec {
+private class RowSpec(private val startPx: Float, private val middle: Float, private val furtherPx: Float) : BringIntoViewSpec {
     override val scrollAnimationSpec: AnimationSpec<Float>
         get() = if (Motion.held) tween(durationMillis = 130, easing = androidx.compose.animation.core.LinearEasing) else tween(durationMillis = 160, easing = TvEasing)
 
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
-        val farthest = maxOf(startPx, containerSize * middle - size / 2f)
+        // Never so far along that less than half of the next card shows.
+        val further = minOf(furtherPx, containerSize - size * 1.5f - (containerSize * middle - size / 2f))
+        val farthest = maxOf(startPx, containerSize * middle - size / 2f + further.coerceAtLeast(0f))
         return when {
             offset < startPx -> offset - startPx
             offset > farthest -> offset - farthest
@@ -79,11 +82,16 @@ private class RowSpec(private val startPx: Float, private val middle: Float) : B
     }
 }
 
-/** For horizontal rows; [start] is where the first card sits (the row's start padding). */
+/**
+ * For horizontal rows; [start] is where the first card sits (the row's start padding). Home's rows
+ * pass one card's step (card and gap) as [further], so focus goes one card further before they slide.
+ */
 @Composable
-fun RowScrolling(start: Dp, middle: Float = 0.5f, content: @Composable () -> Unit) {
-    val px = with(LocalDensity.current) { start.toPx() }
-    val spec = remember(px, middle) { RowSpec(px, middle) }
+fun RowScrolling(start: Dp, middle: Float = 0.5f, further: Dp = 0.dp, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val px = with(density) { start.toPx() }
+    val furtherPx = with(density) { further.toPx() }
+    val spec = remember(px, middle, furtherPx) { RowSpec(px, middle, furtherPx) }
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
 }
 

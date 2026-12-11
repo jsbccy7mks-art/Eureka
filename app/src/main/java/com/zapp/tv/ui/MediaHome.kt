@@ -522,20 +522,12 @@ private fun StyledHero(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, 
                         color = ZappColors.Dim,
                         fontSize = TextSize.Small,
                         lineHeight = 17.5.sp,
-                        minLines = 2,
-                        maxLines = 2,
+                        // Four lines: the room the old "OK Details" hint took goes to the synopsis.
+                        minLines = 4,
+                        maxLines = 4,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.width(420.dp).riseIn(2),
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        Modifier.clip(RoundedCornerShape(50)).background(Color(0x26FFFFFF)).padding(horizontal = 12.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("OK", color = ZappColors.Text, fontSize = TextSize.Tag, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Details", color = ZappColors.Dim, fontSize = TextSize.Tag)
-                    }
                 }
                 HeroStyle.PosterStage -> Row(verticalAlignment = Alignment.Bottom) {
                     Box(
