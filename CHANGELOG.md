@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.54
+
+**Now Playing: the song's colour over the video, and lighter on the box.**
+
+- **Song-colour gradient.** The video behind Now Playing is no longer dimmed with plain black. It gets the song's artwork colour laid over it the way movie details tints its trailer: deepest at the top left, easing off across the picture, with a deeper band along the bottom behind the controls.
+- **Smoother.** While a video plays behind Now Playing, the slowly drifting colour background (hidden behind the video anyway) stops redrawing on every frame, which should help a weak box. It starts drifting again when there's no video.
+- Artist pages keep their black dimming for now.
+- Not tried on a real TV yet; it only builds here, and the smoothness gain is my best guess at the cause.
+
 ## 0.99.53
 
 **Music videos: sharper picture option and soft edges.**

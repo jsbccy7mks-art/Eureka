@@ -74,6 +74,28 @@ fun EdgeFade(modifier: Modifier = Modifier, color: Color = MusicPageDark, side: 
 }
 
 /**
+ * The dimming over a video behind a page. Given a [tint] (the song's colour, darkened) it is laid like
+ * movie details lays its shade: deepest at the top left, easing off across the picture, with a deeper
+ * band along the bottom for the controls; otherwise the plain black [shade].
+ */
+@Composable
+private fun BackdropShade(shade: Brush?, tint: Color?) {
+    if (tint != null) {
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.linearGradient(
+                    0f to tint.copy(alpha = 0.88f), 0.5f to tint.copy(alpha = 0.58f), 1f to tint.copy(alpha = 0.44f),
+                    start = Offset.Zero, end = Offset.Infinite,
+                ),
+            ),
+        )
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to tint.copy(alpha = 0f), 1f to tint.copy(alpha = 0.8f))))
+    } else if (shade != null) {
+        Box(Modifier.fillMaxSize().background(shade))
+    }
+}
+
+/**
  * What plays behind Now Playing: an Apple preview loop ([clipUrl], a plain short video file), else a
  * YouTube video ([id]; [follow] means it's the song's own, kept in time with it). [watchId] is the
  * song's own full video on YouTube, for the Watch button, when it has one.
@@ -102,6 +124,7 @@ fun ClipBackdrop(
     paused: Boolean = false,
     shade: Brush? = Brush.horizontalGradient(listOf(Color(0x99000000), Color(0xCC000000))),
     edge: Color? = MusicPageDark,
+    tint: Color? = null,
 ) {
     val context = LocalContext.current
     val player = remember(url) {
@@ -142,7 +165,7 @@ fun ClipBackdrop(
             onRelease = { view -> player.clearVideoTextureView(view) },
             modifier = Modifier.requiredSize(w, h),
         )
-        if (shade != null) Box(Modifier.fillMaxSize().background(shade))
+        BackdropShade(shade, tint)
         if (edge != null) EdgeFade(Modifier.fillMaxSize(), edge)
     }
 }
@@ -163,6 +186,7 @@ fun MusicVideoBackdrop(
     paused: Boolean = false,
     shade: Brush? = Brush.horizontalGradient(listOf(Color(0x99000000), Color(0xCC000000))),
     edge: Color? = MusicPageDark,
+    tint: Color? = null,
     /** Called when YouTube won't give (or won't play) this video, so the caller can show something else. */
     onUnavailable: () -> Unit = {},
 ) {
@@ -188,10 +212,10 @@ fun MusicVideoBackdrop(
                 s, Modifier.fillMaxSize(), sound = false, loop = true, startMs = start, paused = paused, videoOnly = true,
                 onPlayer = { player = it }, onPlaying = { shown = true }, onFailed = { unavailable() },
             )
-            if (shade != null || edge != null) {
+            if (shade != null || edge != null || tint != null) {
                 val a by animateFloatAsState(if (shown) 1f else 0f, tween(900), label = "dim")
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = a }) {
-                    if (shade != null) Box(Modifier.fillMaxSize().background(shade))
+                    BackdropShade(shade, tint)
                     if (edge != null) EdgeFade(Modifier.fillMaxSize(), edge)
                 }
             }

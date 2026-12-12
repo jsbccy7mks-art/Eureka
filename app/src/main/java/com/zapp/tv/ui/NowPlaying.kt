@@ -244,8 +244,13 @@ fun NowPlayingScreen(
     var controlsAwake by remember { mutableStateOf(false) }
     LaunchedEffect(music.showLyrics) { if (!music.showLyrics) controlsAwake = false }
     val wakeScope = androidx.compose.runtime.rememberCoroutineScope()
+    // The song's colour, darkened, laid over a video behind the page (as movie details tints its trailer).
+    val songTint = androidx.compose.ui.graphics.lerp(MusicPageDark, colors?.firstOrNull() ?: ZappColors.Brand1, 0.32f)
+    // With a video behind the page the colour wash is hidden, so it stops drifting: redrawing it on
+    // every frame behind a video is wasted work on a weak box.
+    val videoBehind = music.watching == null && (pick != null || music.stream?.video != null)
     Box(Modifier.fillMaxSize().trapFocus()) {
-        ColourWash(colors, music.playing)
+        ColourWash(colors, music.playing && !videoBehind)
         // The song's music video, silent behind everything, when the add-on has one; else YouTube
         // Music's video for it, or a looping clip of the artist.
         if (music.watching == null) {
@@ -253,7 +258,7 @@ fun NowPlayingScreen(
             pick?.let { p ->
                 androidx.compose.runtime.key(p.clipUrl, p.id) {
                     if (p.clipUrl != null) {
-                        ClipBackdrop(p.clipUrl, Modifier.fillMaxSize(), paused = !music.playing)
+                        ClipBackdrop(p.clipUrl, Modifier.fillMaxSize(), paused = !music.playing, tint = songTint)
                     } else if (p.id != null) {
                         // If YouTube won't give the video (it goes quiet now and then), Apple's preview of it stands in.
                         var unavailable by remember { mutableStateOf(false) }
@@ -261,12 +266,12 @@ fun NowPlayingScreen(
                             value = if (unavailable) runCatching { app.musicDiscovery.videoPreview(t.title, t.artist) }.getOrNull() else null
                         }
                         if (unavailable) {
-                            stand?.let { ClipBackdrop(it, Modifier.fillMaxSize(), paused = !music.playing) }
+                            stand?.let { ClipBackdrop(it, Modifier.fillMaxSize(), paused = !music.playing, tint = songTint) }
                         } else {
                             MusicVideoBackdrop(
                                 p.id, Modifier.fillMaxSize(), music = music, follow = p.follow,
                                 startMs = if (p.follow) 0L else 25_000L, paused = !music.playing,
-                                onUnavailable = { unavailable = true },
+                                tint = songTint, onUnavailable = { unavailable = true },
                             )
                         }
                     }
