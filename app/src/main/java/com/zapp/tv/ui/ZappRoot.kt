@@ -722,10 +722,11 @@ fun ZappRoot(vm: AppViewModel) {
                         .padding(start = if (LookState.look == Look.Showcase) 0.dp else RailWidth, top = if (LookState.look == Look.Showcase) TopBarHeight else 0.dp),
                 ) {
                     Column(Modifier.fillMaxSize()) {
-                    // What's playing in Music: a slim bar over Home and the Music page, with play/pause, next and
-                    // stop. It never takes focus by itself; Up from the top of the page reaches it.
+                    // What's playing in Music: a small bar, with play/pause, next and stop. In the other looks it
+                    // sits in the top right of Home and of the Music page's header; Showcase (whose Home has no
+                    // header of its own) keeps it as a slim bar above the page. It never takes focus by itself.
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = (dest == Dest.Home || dest == Dest.Music) && music.current != null && !music.fullScreen && detail == null && playRequest == null,
+                        visible = dest == Dest.Home && LookState.look == Look.Showcase && music.current != null && !music.fullScreen && detail == null && playRequest == null,
                         enter = fadeIn() + androidx.compose.animation.expandVertically(),
                         exit = fadeOut() + androidx.compose.animation.shrinkVertically(),
                     ) {
@@ -769,6 +770,7 @@ fun ZappRoot(vm: AppViewModel) {
                             onOpenCollections = { open(Dest.Collections) },
                             onPlayChannel = { c -> watchChannel(c) },
                             onRateAFew = { rateAFew = true },
+                            music = music,
                         )
                         Dest.Discover -> DiscoverScreen(mvm, pageTick, { openTitle(it) }) {
                             settingsSection = "Accounts"

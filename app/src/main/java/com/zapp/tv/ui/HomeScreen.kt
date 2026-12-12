@@ -114,6 +114,8 @@ fun HomeScreen(
     onOpenCollections: () -> Unit = {},
     onPlayChannel: (com.zapp.tv.data.Channel) -> Unit = {},
     onRateAFew: () -> Unit = {},
+    /** What's playing in Music: a small bar beside the clock while something is. */
+    music: MusicPlayer? = null,
 ) {
     val addons by mvm.addons.collectAsState()
     val continueAll by mvm.continueWatching.collectAsState()
@@ -767,7 +769,16 @@ fun HomeScreen(
             header = emptyHeader,
             scrollToTop = if (fresh) firstRowId else null,
             topTick = topTick,
-            topRight = { ClockAndAvatar(mvm) },
+            topRight = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val m = music
+                    if (m != null && m.current != null && !m.fullScreen) {
+                        MusicMiniBar(m, onDown = { NavShortcuts.down() }) { NavShortcuts.down() }
+                        Spacer(Modifier.width(18.dp))
+                    }
+                    ClockAndAvatar(mvm)
+                }
+            },
             rows = homeRows,
         )
     }

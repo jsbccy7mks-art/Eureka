@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.62
+
+**The mini player, moved and restyled.**
+
+- It now sits in the top right: on Home beside the clock, and on the Music page in the header row to the right of the tabs. It no longer takes a row of its own, so nothing on the page moves down.
+- No outline any more: a small flat bar in a dark shade of the song's colour, with the cover, the song, play or pause, next and stop.
+- On Home, Left from the Search button reaches it, and Down goes to the first row. On Music, Right from the last tab reaches it.
+- Showcase (which has no header on Home) keeps the slim bar above the page, in the new colour.
+- Not tried on a real TV yet; it only builds here.
+
 ## 0.99.61
 
 **Now Playing, redesigned.**

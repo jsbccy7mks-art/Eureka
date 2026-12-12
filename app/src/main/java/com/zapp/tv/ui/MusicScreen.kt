@@ -263,7 +263,12 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                     ) { if (it == "now") music.fullScreen = true else section = it }
                 }
                 Spacer(Modifier.weight(1f))
-                if (searching) ZappLoader(16.dp)
+                if (searching) {
+                    ZappLoader(16.dp)
+                    Spacer(Modifier.width(12.dp))
+                }
+                // What's playing, in the top right: cover, song, play/pause, next, stop.
+                if (music.current != null && !music.fullScreen) MusicMiniBar(music) { tabsFocus.tryRequest() }
             }
             Text(
                 (listOfNotNull(com.zapp.tv.data.YouTubeMusic.NAME.takeIf { vm.ytMusic.enabled }) + addons.map { it.name }).let { from ->
