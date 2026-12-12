@@ -207,7 +207,7 @@ fun LiveScreen(
                 val count = withTimeoutOrNull(4_000) { snapshotFlow { rows.itemCount }.first { it > 0 } }
                 val lastUrl = vm.lastChannelUrl
                 val at = if (lastUrl != null) vm.indexInScope(lastUrl) else -1
-                val row = (if (at >= 0) rows.peek(at) else null) ?: if (count != null) rows.peek(0) else null
+                val row = rows.peekOrNull(at) ?: if (count != null) rows.peekOrNull(0) else null
                 if (row != null) {
                     delay(650)
                     if (playback.channel == null && !channelsFocused) playback.play(row.channel)
@@ -223,7 +223,7 @@ fun LiveScreen(
             pendingFocusUrl = url
         } else {
             val count = withTimeoutOrNull(4_000) { snapshotFlow { rows.itemCount }.first { it > 0 } }
-            val first = if (count != null) rows.peek(0) else null
+            val first = if (count != null) rows.peekOrNull(0) else null
             if (first != null) {
                 pendingFocusUrl = first.channel.streamUrl
             } else {

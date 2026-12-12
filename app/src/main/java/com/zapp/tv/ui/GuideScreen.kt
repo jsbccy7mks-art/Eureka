@@ -148,7 +148,7 @@ fun GuideScreen(
         if (index < 0) index = 0
         listState.scrollToItem((index - 2).coerceAtLeast(0))
         val row = withTimeoutOrNull(4_000) {
-            snapshotFlow { if (rows.itemCount > index) rows.peek(index) else null }.first { it != null }
+            snapshotFlow { rows.peekOrNull(index) }.first { it != null }
         } ?: return@LaunchedEffect
         val t = System.currentTimeMillis()
         if (t < windowStart || t >= windowStart + WINDOW) windowStart = floorSlot(t)

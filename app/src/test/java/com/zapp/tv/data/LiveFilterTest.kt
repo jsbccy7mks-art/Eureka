@@ -13,7 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** Live TV lists across playlists, by country and by smart category, read from a real (in-memory) database. */
+/** Live TV lists across playlists and by country, read from a real (in-memory) database. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class LiveFilterTest {
@@ -30,18 +30,13 @@ class LiveFilterTest {
         assertEquals(Long.MAX_VALUE, every.toPlaylist)
         assertFalse(every.canReorder)
 
-        val sport = Scope(1, -100L)
-        assertNull(sport.dbCategoryId)
-        assertEquals("sport", sport.smart?.genre)
-        assertFalse(sport.special)
-        assertFalse(sport.canReorder)
-
-        assertEquals(42L, Scope(1, 42L).dbCategoryId)
+        assertFalse(Scope(1, 42L).special)
+        assertTrue(Scope(1, 42L).canReorder)
         assertFalse(Scope(1, FAVORITES).canReorder)
     }
 
     @Test
-    fun listsAcrossPlaylistsByCountryAndBySubject() = runBlocking {
+    fun listsAcrossPlaylistsAndByCountry() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         val dao = db.channelDao()
@@ -55,11 +50,10 @@ class LiveFilterTest {
         )
 
         fun channel(playlist: Long, number: Int, name: String, group: String?, category: Long?): Channel {
-            val t = ChannelTags.of(name, group)
             return Channel(
                 playlistId = playlist, categoryId = category, number = number, name = name, logo = null,
                 streamUrl = "http://$playlist/$number", epgId = null,
-                tagCountry = t.country, tagGenre = t.genre, tagQuality = t.quality, tagVersion = ChannelTags.VERSION,
+                tagCountry = ChannelTags.country(name, group), tagVersion = ChannelTags.VERSION,
             )
         }
         dao.insertAll(
@@ -75,32 +69,41 @@ class LiveFilterTest {
         val sort = ChannelSort.NUMBER
 
         // One playlist keeps to its own channels.
-        assertEquals(3, dao.order(a, a, null, null, null, 0, sort).size)
-        assertEquals(2, dao.order(b, b, null, null, null, 0, sort).size)
-        assertEquals(1, dao.order(a, a, cats[0], null, null, 0, sort).size)
+        assertEquals(3, dao.order(a, a, null, null, sort).size)
+        assertEquals(2, dao.order(b, b, null, null, sort).size)
+        assertEquals(1, dao.order(a, a, cats[0], null, sort).size)
 
         // Every playlist: one after the other, each in its own order.
-        val every = dao.order(0, top, null, null, null, 0, sort).map { it.streamUrl }
+        val every = dao.order(0, top, null, null, sort).map { it.streamUrl }
         assertEquals(listOf("http://$a/1", "http://$a/2", "http://$a/3", "http://$b/1", "http://$b/2"), every)
 
         // Only one country, in either.
-        assertEquals(3, dao.order(0, top, null, "UK", null, 0, sort).size)
-        assertEquals(2, dao.order(a, a, null, "UK", null, 0, sort).size)
-        assertEquals(1, dao.order(0, top, null, "DE", null, 0, sort).size)
+        assertEquals(3, dao.order(0, top, null, "UK", sort).size)
+        assertEquals(2, dao.order(a, a, null, "UK", sort).size)
+        assertEquals(1, dao.order(0, top, null, "DE", sort).size)
 
-        // Smart categories: by subject, by picture, and both with a country.
-        assertEquals(2, dao.order(0, top, null, null, "sport", 0, sort).size)
-        assertEquals(1, dao.order(0, top, null, "UK", "sport", 0, sort).size)
-        assertEquals(1, dao.order(0, top, null, null, "news", 0, sort).size)
-        assertEquals(3, dao.order(0, top, null, null, null, ChannelTags.Q_HD, sort).size)
-        assertEquals(1, dao.order(0, top, null, null, null, ChannelTags.Q_4K, sort).size)
+        // One playlist in number order has a list of its own (it reads straight from the index);
+        // it has to give exactly what the general one does.
+        for (playlist in listOf(a, b)) for (category in listOf(null, cats[0], cats[1])) for (country in listOf(null, "UK", "US")) {
+            assertEquals(
+                dao.order(playlist, playlist, category, country, ChannelSort.NUMBER).map { it.id },
+                dao.orderByNumber(playlist, category, country).map { it.id },
+            )
+        }
+
+        // A hidden category's channels are left out of All channels, in both kinds of list.
+        db.livePrefDao().put(listOf(LivePref(playlistId = a, kind = "cat", ref = "other", hidden = true)))
+        assertEquals(1, dao.order(a, a, null, null, sort).size)
+        assertEquals(1, dao.orderByNumber(a, null, null).size)
+        assertEquals(1, dao.observeShownCount(a, a, null).first())
+        // ...but still there when you open that category.
+        assertEquals(2, dao.orderByNumber(a, cats[1], null).size)
+        db.livePrefDao().put(listOf(LivePref(playlistId = a, kind = "cat", ref = "other", hidden = false)))
 
         // Counts for the lists beside them.
-        val tags = dao.observeTagCounts(0, top, null).first()
-        assertEquals(5, tags.sumOf { it.total })
-        assertEquals(2, Smart.count(Smart.of(-100)!!, tags))
-        assertEquals(3, Smart.count(Smart.of(-111)!!, tags))
-        assertEquals(3, dao.observeTagCounts(0, top, "UK").first().sumOf { it.total })
+        assertEquals(5, dao.observeShownCount(0, top, null).first())
+        assertEquals(3, dao.observeShownCount(0, top, "UK").first())
+        assertEquals(3, dao.observeShownCount(a, a, null).first())
 
         val countries = dao.observeCountryCounts(0, top).first().associate { it.country to it.total }
         assertEquals(mapOf<String?, Int>("UK" to 3, "US" to 1, "DE" to 1), countries)
@@ -116,10 +119,10 @@ class LiveFilterTest {
         val waiting = dao.untagged(ChannelTags.VERSION, 10)
         assertEquals(1, waiting.size)
         assertEquals("UK | Sports", waiting[0].groupName)
-        val t = ChannelTags.of(waiting[0].name, waiting[0].groupName)
-        dao.setTags(waiting[0].id, t.country, t.genre, t.quality, ChannelTags.VERSION)
+        val t = ChannelTags.country(waiting[0].name, waiting[0].groupName)
+        dao.setCountry(waiting[0].id, t, ChannelTags.VERSION)
         assertTrue(dao.untagged(ChannelTags.VERSION, 10).isEmpty())
-        assertEquals(4, dao.order(0, top, null, "UK", null, 0, sort).size)
+        assertEquals(4, dao.order(0, top, null, "UK", sort).size)
 
         db.close()
     }

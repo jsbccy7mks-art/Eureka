@@ -15,8 +15,6 @@ import com.zapp.tv.data.Channel
 import com.zapp.tv.data.ChannelSort
 import com.zapp.tv.data.ChannelTags
 import com.zapp.tv.data.CountryCount
-import com.zapp.tv.data.Smart
-import com.zapp.tv.data.TagCount
 import com.zapp.tv.data.CategoryView
 import com.zapp.tv.data.ChannelRow
 import com.zapp.tv.data.FAVORITES
@@ -61,12 +59,6 @@ data class CategoryItem(val id: Long?, val name: String, val count: Int, val ref
 
 /** The "Hidden categories" line at the bottom of the category list. */
 const val HIDDEN_CATEGORIES = -4L
-
-/** Small headings in the category list ("Smart", "Categories"): not lines you can open. */
-const val SMART_LABEL = -6L
-const val CATEGORIES_LABEL = -7L
-
-val CategoryItem.isLabel: Boolean get() = id == SMART_LABEL || id == CATEGORIES_LABEL
 
 /** A line in the Country list: [code] is null for every country. */
 data class CountryOption(val code: String?, val label: String, val count: Int)
@@ -413,8 +405,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     }
 
     /**
-     * The category list: your own lists, All channels, the smart categories (by subject and picture,
-     * made up from the channels' tags) and then the playlist's own categories. For all playlists at once
+     * The category list: your own lists, All channels and then the playlist's own categories. For all playlists at once
      * there are no provider categories. With a Country filter, counts are of that country's channels and
      * empty categories are left out.
      */
@@ -425,26 +416,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             if (pid == null) {
                 flowOf(emptyList<CategoryItem>())
             } else if (pid == ALL_PLAYLISTS) {
-                combine(repo.tagCounts(pid, country), repo.favoriteCount(pid), repo.catchupCount(pid, country)) { tags, favs, catchups ->
+                combine(repo.shownCount(pid, country), repo.favoriteCount(pid), repo.catchupCount(pid, country)) { shown, favs, catchups ->
                     buildList {
                         add(CategoryItem(RECENT, "Recently watched", -1))
                         add(CategoryItem(FAVORITES, "Favourites", favs))
                         if (catchups > 0) add(CategoryItem(com.zapp.tv.data.CATCHUP, "Catch-up", catchups))
-                        add(CategoryItem(null, "All channels", tags.sumOf { it.total }))
-                        addAll(smartItems(tags))
+                        add(CategoryItem(null, "All channels", shown))
                     }
                 }
             } else {
                 combine(
                     combine(repo.categoryViews(pid), repo.categoryCounts(pid, country)) { cats, counts -> cats to counts },
-                    combine(repo.favoriteCount(pid), repo.catchupCount(pid, country), repo.tagCounts(pid, country)) { favs, catchups, tags -> Triple(favs, catchups, tags) },
-                ) { (cats, counts), (favs, catchups, tags) ->
+                    combine(repo.favoriteCount(pid), repo.catchupCount(pid, country)) { favs, catchups -> favs to catchups },
+                ) { (cats, counts), (favs, catchups) ->
                     val byCategory = counts.associate { it.categoryId to it.total }
                     val (hidden, shown) = cats.partition { it.hidden }
                     fun item(v: CategoryView) = CategoryItem(v.category.id, v.category.name, byCategory[v.category.id] ?: 0, v.category.remoteId, v.hidden)
                     // With a country chosen, categories with none of its channels are left out.
                     val own = shown.map { item(it) }.filter { country == null || it.count > 0 }
-                    val smart = smartItems(tags)
                     buildList {
                         add(CategoryItem(RECENT, "Recently watched", -1))
                         add(CategoryItem(FAVORITES, "Favourites", favs))
@@ -452,8 +441,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                         if (catchups > 0) add(CategoryItem(com.zapp.tv.data.CATCHUP, "Catch-up", catchups))
                         // All channels leaves out hidden categories, so its count does too.
                         add(CategoryItem(null, "All channels", shown.sumOf { byCategory[it.category.id] ?: 0 } + (byCategory[null] ?: 0)))
-                        addAll(smart)
-                        if (smart.isNotEmpty() && own.isNotEmpty()) add(CategoryItem(CATEGORIES_LABEL, "Categories", -1))
                         addAll(own)
                         if (hidden.isNotEmpty()) {
                             add(CategoryItem(HIDDEN_CATEGORIES, "Hidden categories", hidden.size))
@@ -464,12 +451,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             }
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    /** "Smart" and the smart categories that have channels (none at all when nothing could be told apart). */
-    private fun smartItems(tags: List<TagCount>): List<CategoryItem> {
-        val items = Smart.all.mapNotNull { d -> Smart.count(d, tags).takeIf { it > 0 }?.let { CategoryItem(d.id, d.name, it) } }
-        return if (items.isEmpty()) emptyList() else listOf(CategoryItem(SMART_LABEL, "Smart", -1)) + items
-    }
 
     /** Last channel watched or focused, so lists can return to it. */
     var lastChannelUrl: String? = null

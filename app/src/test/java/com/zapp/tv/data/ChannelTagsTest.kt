@@ -4,11 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Channels are sorted by country, subject and picture from their names and group titles. */
+/** A channel's country is read from its name and group title. */
 class ChannelTagsTest {
-    private fun country(name: String, group: String? = null) = ChannelTags.of(name, group).country
-    private fun genre(name: String, group: String? = null) = ChannelTags.of(name, group).genre
-    private fun quality(name: String, group: String? = null) = ChannelTags.of(name, group).quality
+    private fun country(name: String, group: String? = null) = ChannelTags.country(name, group)
 
     @Test
     fun wordsKeepLettersAndDigitsApart() {
@@ -88,88 +86,5 @@ class ChannelTagsTest {
         assertEquals("UK", country("ITV2"))
         assertEquals("UK", country("Channel 4 HD"))
         assertEquals("UK", country("E4"))
-    }
-
-    @Test
-    fun genreFromTheName() {
-        assertEquals("sport", genre("Sky Sports Main Event"))
-        assertEquals("sport", genre("Sky Sports News"))
-        assertEquals("sport", genre("Eurosport 1"))
-        assertEquals("sport", genre("TNT Sports 2"))
-        assertEquals("sport", genre("UFC 310 PPV"))
-        assertEquals("news", genre("BBC News"))
-        assertEquals("news", genre("CNN International"))
-        assertEquals("news", genre("France 24"))
-        assertEquals("movies", genre("Sky Cinema Action"))
-        assertEquals("movies", genre("Film4"))
-        assertEquals("kids", genre("CBeebies"))
-        assertEquals("kids", genre("Cartoon Network"))
-        assertEquals("kids", genre("Disney Junior"))
-        assertEquals("docs", genre("National Geographic"))
-        assertEquals("docs", genre("Discovery Channel"))
-        assertEquals("docs", genre("History 2"))
-        assertEquals("music", genre("MTV Hits"))
-        assertEquals("music", genre("Kerrang!"))
-        assertEquals("music", genre("VH1"))
-    }
-
-    @Test
-    fun genreIsNotReadFromInsideOtherWords() {
-        assertNull(genre("Transport Today"))
-        assertNull(genre("Quiz Night"))
-        assertNull(genre("Dave"))
-        assertNull(genre("ITV1"))
-    }
-
-    @Test
-    fun genreFromTheGroupOnlyWhenItNamesOneThing() {
-        assertEquals("sport", genre("Main Event", "UK | Sports"))
-        assertEquals("kids", genre("Pop", "Kids"))
-        assertNull(genre("Dave", "Movies & Sport"))
-        assertNull(genre("Dave", "Entertainment"))
-        // The name still wins over a group that says something else.
-        assertEquals("news", genre("Sky News", "UK | Sports"))
-    }
-
-    @Test
-    fun qualityFromTheName() {
-        assertEquals(ChannelTags.Q_4K, quality("UK| BBC One 4K"))
-        assertEquals(ChannelTags.Q_4K, quality("Sky Sports UHD"))
-        assertEquals(ChannelTags.Q_FHD, quality("ITV1 FHD"))
-        assertEquals(ChannelTags.Q_FHD, quality("ITV1 1080p"))
-        assertEquals(ChannelTags.Q_HD, quality("BBC One HD"))
-        assertEquals(ChannelTags.Q_HD, quality("BBC One ᴴᴰ"))
-        assertEquals(ChannelTags.Q_FHD, quality("BBC One ᶠᴴᴰ"))
-        assertEquals(ChannelTags.Q_4K, quality("BBC One ᵁᴴᴰ"))
-        assertEquals(ChannelTags.Q_SD, quality("BBC One SD"))
-        assertEquals(ChannelTags.Q_UNKNOWN, quality("BBC One"))
-        // Not inside other words.
-        assertEquals(ChannelTags.Q_UNKNOWN, quality("Shdow TV"))
-    }
-
-    @Test
-    fun qualityFromTheGroupWhenTheNameIsSilent() {
-        assertEquals(ChannelTags.Q_4K, quality("BBC One", "UK | 4K"))
-        assertEquals(ChannelTags.Q_HD, quality("BBC One", "UK | HD Channels"))
-        assertEquals(ChannelTags.Q_SD, quality("BBC One SD", "UK | HD Channels"))
-    }
-
-    @Test
-    fun smartCategoriesCount() {
-        val counts = listOf(
-            TagCount("sport", ChannelTags.Q_HD, 10),
-            TagCount("sport", ChannelTags.Q_UNKNOWN, 5),
-            TagCount("news", ChannelTags.Q_4K, 2),
-            TagCount(null, ChannelTags.Q_FHD, 7),
-        )
-        val sport = Smart.of(-100)!!
-        val hd = Smart.of(-111)!!
-        val k4 = Smart.of(-110)!!
-        assertEquals(15, Smart.count(sport, counts))
-        assertEquals(19, Smart.count(hd, counts))
-        assertEquals(2, Smart.count(k4, counts))
-        assertNull(Smart.of(-2))
-        assertNull(Smart.of(null))
-        assertNull(Smart.of(5))
     }
 }

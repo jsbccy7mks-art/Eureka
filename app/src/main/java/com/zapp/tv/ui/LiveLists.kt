@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
+import androidx.paging.compose.LazyPagingItems
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +51,13 @@ private val OkKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
 
 /** A list line's key: categories by id, with All channels (no id) as -1. */
 private fun CategoryItem.key(): Long = id ?: -1L
+
+/**
+ * The row at [index], or null when there is none (yet). The list can reload and be empty between asking
+ * how many rows there are and looking one up, and a plain peek then throws.
+ */
+internal fun <T : Any> LazyPagingItems<T>.peekOrNull(index: Int): T? =
+    if (index < 0) null else try { peek(index) } catch (e: IndexOutOfBoundsException) { null }
 
 /**
  * The category list: Live TV's left column, and the guide's category panel. Recently watched,
@@ -118,17 +126,6 @@ fun CategoryList(
         contentPadding = PaddingValues(vertical = 4.dp),
     ) {
         items(shown, key = { it.key() }) { item ->
-            // A small heading ("Smart", "Categories"): nothing to open.
-            if (item.isLabel) {
-                Text(
-                    text = item.name,
-                    color = ZappColors.Faint,
-                    fontSize = TextSize.Label,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 2.dp),
-                )
-                return@items
-            }
             val requester = remember { FocusRequester() }
             if (refocus == item.key()) {
                 LaunchedEffect(Unit) {

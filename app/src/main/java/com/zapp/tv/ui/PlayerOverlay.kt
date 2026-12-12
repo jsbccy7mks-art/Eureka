@@ -1109,7 +1109,7 @@ private fun ChannelListPanel(
     LaunchedEffect(Unit) {
         val index = vm.indexInScope(current.streamUrl)
         if (index >= 0) listState.scrollToItem((index - 3).coerceAtLeast(0))
-        pendingUrl = if (index >= 0) current.streamUrl else rows.peek(0)?.channel?.streamUrl
+        pendingUrl = if (index >= 0) current.streamUrl else rows.peekOrNull(0)?.channel?.streamUrl
     }
 
     Column(

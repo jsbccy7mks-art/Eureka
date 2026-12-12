@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.45
+
+- Fixed a crash when opening Live TV: if the channel list reloaded at the wrong moment while Axon was picking the channel to focus, it closed with "Illegal attempt to access index 0". It now just waits for the list. The same lookup in the guide and the Live player's channel list is safe too.
+- Smart categories are gone (Sport, News, Movies, Kids, Documentaries, Music, 4K, HD and up). The Playlist and Country lists stay. Axon no longer works out subjects or picture quality for channels, which also makes importing a big playlist lighter.
+- Big playlists, Live TV: a playlist's channels in number order (the normal list) now come straight from an index instead of being sorted every time, which matters most with tens of thousands of channels (in a 120,000-channel test the far end of the list went from about 360 ms to about 30 ms, and the first page from about 40 ms to 1 ms). The count and zapping lists use it too.
+- Big playlists, around the app: the guide is read at background priority so it competes less with the screen, and it no longer reads titles, descriptions and pictures for programmes that are days away or belong to channels you don't have. The database is set to keep lists readable while a guide or playlist update is writing (some TV boxes were being put in a mode where every write held the lists up).
+
 ## 0.99.44
 
 - Live TV: a Playlist list and a Country list above the categories. Playlist is one of yours, or All playlists to browse every channel together (one playlist after the other). Country is All countries or only one, such as UK only: Axon reads where a channel is from by its name and group ("UK| BBC One", "[UK] Sky Sports", a group called United Kingdom) and by well-known UK channels. The Country list shows what it found, the UK first, with counts, and appears once there is something to choose. The categories, their counts, the channel list, the guide and zapping all follow what you chose. Favourites and Recently watched are your own lists and always show everything.

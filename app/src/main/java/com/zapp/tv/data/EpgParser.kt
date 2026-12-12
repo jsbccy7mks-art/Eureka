@@ -11,6 +11,9 @@ object EpgParser {
         input: InputStream,
         onChannel: (id: String, names: List<String>) -> Unit,
         onProgramme: (channel: String, start: Long, stop: Long, title: String, description: String?, icon: String?) -> Unit,
+        // Asked at the start of each programme: false skips its title, description and picture without
+        // reading them (most of a big guide is days away or for channels you don't have).
+        wanted: (channel: String, start: Long, stop: Long) -> Boolean = { _, _, _ -> true },
     ) {
         val parser = Xml.newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
@@ -27,6 +30,7 @@ object EpgParser {
         val names = ArrayList<String>()
 
         var inProgramme = false
+        var skipProgramme = false
         var progChannel: String? = null
         var progStart = 0L
         var progStop = 0L
@@ -55,18 +59,20 @@ object EpgParser {
                         progChannel = parser.getAttributeValue(null, "channel")
                         progStart = parseTime(parser.getAttributeValue(null, "start")) ?: 0L
                         progStop = parseTime(parser.getAttributeValue(null, "stop")) ?: 0L
+                        val ch = progChannel
+                        skipProgramme = ch == null || progStart <= 0 || progStop <= progStart || !wanted(ch, progStart, progStop)
                         title = null
                         desc = null
                         icon = null
                     }
-                    "icon" -> if (inProgramme && icon == null) {
+                    "icon" -> if (inProgramme && !skipProgramme && icon == null) {
                         icon = parser.getAttributeValue(null, "src")?.trim()?.takeIf { it.startsWith("http") }
                     }
-                    "title" -> if (inProgramme && title == null) {
+                    "title" -> if (inProgramme && !skipProgramme && title == null) {
                         target = 2
                         text.setLength(0)
                     }
-                    "desc" -> if (inProgramme && desc == null) {
+                    "desc" -> if (inProgramme && !skipProgramme && desc == null) {
                         target = 3
                         text.setLength(0)
                     }
@@ -94,10 +100,11 @@ object EpgParser {
                     }
                     "programme" -> {
                         val ch = progChannel
-                        if (inProgramme && ch != null && progStart > 0 && progStop > progStart) {
+                        if (inProgramme && !skipProgramme && ch != null && progStart > 0 && progStop > progStart) {
                             onProgramme(ch, progStart, progStop, title.orEmpty(), desc?.takeIf { it.isNotBlank() }, icon)
                         }
                         inProgramme = false
+                        skipProgramme = false
                     }
                 }
             }

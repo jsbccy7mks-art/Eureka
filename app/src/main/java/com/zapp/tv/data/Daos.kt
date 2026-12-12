@@ -42,9 +42,6 @@ data class ChannelRow(
 /** A channel's place in a list (for zapping, and for moving channels in your own order). */
 data class ChannelOrder(val id: Long, val streamUrl: String, val number: Int, val position: Double?)
 
-/** Channels by what they're about and how sharp they are (for the smart categories' counts). */
-data class TagCount(val genre: String?, val quality: Int, val total: Int)
-
 /** Channels by country (for the Country list). */
 data class CountryCount(val country: String?, val total: Int)
 
@@ -75,10 +72,8 @@ private const val HIDDEN_CATEGORY_IDS =
     "SELECT k.id FROM categories k INNER JOIN live_prefs h ON h.playlistId = k.playlistId AND h.kind = 'cat' " +
         "AND h.ref = k.remoteId WHERE k.playlistId BETWEEN :fromPlaylist AND :toPlaylist AND h.hidden = 1"
 
-// The Country filter and the smart categories: :country the country to keep (null: any), :genre the
-// subject (null: any), :minQuality the least sharp picture to keep (0: any).
-private const val TAGGED =
-    "AND (:country IS NULL OR c.tagCountry = :country) AND (:genre IS NULL OR c.tagGenre = :genre) AND c.tagQuality >= :minQuality "
+// The Country filter: :country the country to keep (null: any).
+private const val TAGGED = "AND (:country IS NULL OR c.tagCountry = :country) "
 
 // Channels in a category (or all of them), without hidden channels. All channels also leaves out hidden
 // categories; a hidden category opened on its own still lists its channels. One playlist is
@@ -86,6 +81,16 @@ private const val TAGGED =
 private const val IN_SCOPE =
     "c.playlistId BETWEEN :fromPlaylist AND :toPlaylist AND (:categoryId IS NULL OR c.categoryId = :categoryId) AND " + SHOWN +
         "AND (:categoryId IS NOT NULL OR c.categoryId IS NULL OR c.categoryId NOT IN (" + HIDDEN_CATEGORY_IDS + ")) " + TAGGED
+
+// The same for one playlist, with the playlist as a plain equality: with channels in number order (the usual
+// order) the list then comes straight from the (playlist, number) index instead of being sorted every time.
+private const val HIDDEN_CATEGORY_IDS_ONE =
+    "SELECT k.id FROM categories k INNER JOIN live_prefs h ON h.playlistId = k.playlistId AND h.kind = 'cat' " +
+        "AND h.ref = k.remoteId WHERE k.playlistId = :playlistId AND h.hidden = 1"
+
+private const val IN_ONE_PLAYLIST =
+    "c.playlistId = :playlistId AND (:categoryId IS NULL OR c.categoryId = :categoryId) AND " + SHOWN +
+        "AND (:categoryId IS NOT NULL OR c.categoryId IS NULL OR c.categoryId NOT IN (" + HIDDEN_CATEGORY_IDS_ONE + ")) " + TAGGED
 
 // :sort 0 by number, 1 by name, 2 your own order (moved channels take the place you gave them).
 // The id last keeps the order exact, so pages of a long list never overlap.
@@ -150,7 +155,15 @@ interface ChannelDao {
             "EXISTS(SELECT 1 FROM favorites f WHERE f.playlistId = c.playlistId AND f.streamUrl = c.streamUrl) AS isFavorite " +
             "FROM channels c " + CHANNEL_PREFS + "WHERE " + IN_SCOPE + CHANNEL_ORDER,
     )
-    fun pagedRows(fromPlaylist: Long, toPlaylist: Long, categoryId: Long?, country: String?, genre: String?, minQuality: Int, now: Long, sort: Int): PagingSource<Int, ChannelRow>
+    fun pagedRows(fromPlaylist: Long, toPlaylist: Long, categoryId: Long?, country: String?, now: Long, sort: Int): PagingSource<Int, ChannelRow>
+
+    /** One playlist's channels in number order, straight from the index (the usual list, fast even for a huge playlist). */
+    @Query(
+        "SELECT c.*, " + NOW_COLUMNS + ", " +
+            "EXISTS(SELECT 1 FROM favorites f WHERE f.playlistId = c.playlistId AND f.streamUrl = c.streamUrl) AS isFavorite " +
+            "FROM channels c " + CHANNEL_PREFS + "WHERE " + IN_ONE_PLAYLIST + "ORDER BY c.number, c.id",
+    )
+    fun pagedRowsByNumber(playlistId: Long, categoryId: Long?, country: String?, now: Long): PagingSource<Int, ChannelRow>
 
     /** Only channels with a programme on right now (guide "On now" filter). */
     @Query(
@@ -160,7 +173,7 @@ interface ChannelDao {
             "AND c.epgId IS NOT NULL AND EXISTS(SELECT 1 FROM programmes p WHERE p.playlistId = c.playlistId " +
             "AND p.channelEpgId = c.epgId AND p.start <= :now AND p.stop > :now) " + CHANNEL_ORDER,
     )
-    fun pagedOnNowRows(fromPlaylist: Long, toPlaylist: Long, categoryId: Long?, country: String?, genre: String?, minQuality: Int, now: Long, sort: Int): PagingSource<Int, ChannelRow>
+    fun pagedOnNowRows(fromPlaylist: Long, toPlaylist: Long, categoryId: Long?, country: String?, now: Long, sort: Int): PagingSource<Int, ChannelRow>
 
     /** Channel search across every playlist; the current playlist comes first. */
     @Query(
@@ -267,7 +280,11 @@ interface ChannelDao {
 
     /** Every channel in a list, in the order it's shown (for zapping and moving channels). */
     @Query("SELECT c.id, c.streamUrl, c.number, o.position FROM channels c " + CHANNEL_PREFS + "WHERE " + IN_SCOPE + CHANNEL_ORDER)
-    suspend fun order(fromPlaylist: Long, toPlaylist: Long, categoryId: Long?, country: String?, genre: String?, minQuality: Int, sort: Int): List<ChannelOrder>
+    suspend fun order(fromPlaylist: Long, toPlaylist: Long, categoryId: Long?, country: String?, sort: Int): List<ChannelOrder>
+
+    /** [order] for one playlist in number order. */
+    @Query("SELECT c.id, c.streamUrl, c.number, o.position FROM channels c " + CHANNEL_PREFS + "WHERE " + IN_ONE_PLAYLIST + "ORDER BY c.number, c.id")
+    suspend fun orderByNumber(playlistId: Long, categoryId: Long?, country: String?): List<ChannelOrder>
 
     /** Channels you've hidden in a playlist, for Settings. */
     @Query(
@@ -298,13 +315,13 @@ interface ChannelDao {
     )
     fun observeCategoryCounts(playlistId: Long, country: String?): Flow<List<CategoryCount>>
 
-    /** Channels by subject and picture, for the smart categories' counts (hidden ones and hidden categories left out). */
+    /** How many channels All channels shows (hidden channels and hidden categories left out). */
     @Query(
-        "SELECT c.tagGenre AS genre, c.tagQuality AS quality, COUNT(*) AS total FROM channels c " + CHANNEL_PREFS +
+        "SELECT COUNT(*) FROM channels c " + CHANNEL_PREFS +
             "WHERE c.playlistId BETWEEN :fromPlaylist AND :toPlaylist AND " + SHOWN + "AND (:country IS NULL OR c.tagCountry = :country) " +
-            "AND (c.categoryId IS NULL OR c.categoryId NOT IN (" + HIDDEN_CATEGORY_IDS + ")) GROUP BY c.tagGenre, c.tagQuality",
+            "AND (c.categoryId IS NULL OR c.categoryId NOT IN (" + HIDDEN_CATEGORY_IDS + "))",
     )
-    fun observeTagCounts(fromPlaylist: Long, toPlaylist: Long, country: String?): Flow<List<TagCount>>
+    fun observeShownCount(fromPlaylist: Long, toPlaylist: Long, country: String?): Flow<Int>
 
     /** Channels by country, for the Country list. */
     @Query(
@@ -320,8 +337,8 @@ interface ChannelDao {
     )
     suspend fun untagged(version: Int, limit: Int): List<UntaggedChannel>
 
-    @Query("UPDATE channels SET tagCountry = :country, tagGenre = :genre, tagQuality = :quality, tagVersion = :version WHERE id = :id")
-    suspend fun setTags(id: Long, country: String?, genre: String?, quality: Int, version: Int)
+    @Query("UPDATE channels SET tagCountry = :country, tagVersion = :version WHERE id = :id")
+    suspend fun setCountry(id: Long, country: String?, version: Int)
 
     @Query("SELECT DISTINCT epgId FROM channels WHERE playlistId = :playlistId AND epgId IS NOT NULL AND epgId != ''")
     suspend fun epgIds(playlistId: Long): List<String>

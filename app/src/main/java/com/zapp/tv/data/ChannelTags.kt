@@ -1,27 +1,15 @@
 package com.zapp.tv.data
 
 /**
- * Sorts a channel by what its name and group title say: which country it's for, what it's about
- * and how sharp the picture is. Providers mark these in their own ways ("UK| BBC One HD",
- * "[UK] Sky Sports", a group called "United Kingdom"), so this reads the common ones and leaves a
- * channel untagged when it can't tell, rather than guessing.
+ * Works out which country a channel is for from what its name and group title say. Providers mark
+ * it in their own ways ("UK| BBC One HD", "[UK] Sky Sports", a group called "United Kingdom"), so
+ * this reads the common ones and leaves a channel untagged when it can't tell, rather than guessing.
  *
  * Plain Kotlin, so the rules can be tested without a phone.
  */
 object ChannelTags {
     /** Raised whenever the rules change, so channels already stored are looked at again. */
     const val VERSION = 1
-
-    const val Q_UNKNOWN = 0
-    const val Q_SD = 1
-    const val Q_HD = 2
-    const val Q_FHD = 3
-    const val Q_4K = 4
-
-    data class Tags(val country: String?, val genre: String?, val quality: Int)
-
-    fun of(name: String, group: String?): Tags =
-        Tags(country = country(name, group), genre = genre(name, group), quality = quality(name, group))
 
     // ------------------------------------------------------------------ text helpers
 
@@ -164,115 +152,5 @@ object ChannelTags {
         group?.takeIf { it.isNotBlank() }?.let { g -> countryOfGroup(g)?.let { return it } }
         val p = padded(name)
         return if (hasAny(p, ukBrands)) "UK" else null
-    }
-
-    // ------------------------------------------------------------------ genre
-
-    private class Genre(val key: String, phrases: List<String>) {
-        val phrases: List<String> = phrases.map { padded(it) }
-    }
-
-    // In this order, so "Sky Sports News" is sport and "Disney Movies" is for kids.
-    private val genres = listOf(
-        Genre(
-            "sport",
-            listOf(
-                "sport", "sports", "football", "soccer", "premier league", "la liga", "laliga", "bundesliga", "serie a", "ligue 1",
-                "champions league", "europa league", "nba", "nfl", "nhl", "mlb", "ufc", "wwe", "boxing", "mma", "f 1", "formula 1",
-                "motogp", "motorsport", "motorsports", "golf", "tennis", "cricket", "rugby", "darts", "snooker", "racing", "eurosport",
-                "supersport", "sportsnet", "espn", "bein", "dazn", "olympic", "olympics", "setanta", "fight", "fights", "ppv",
-            ),
-        ),
-        Genre(
-            "kids",
-            listOf(
-                "kids", "kid", "children", "cbbc", "cbeebies", "citv", "cartoon", "cartoons", "cartoon network", "cartoonito",
-                "nickelodeon", "nick", "nick jr", "nicktoons", "disney channel", "disney junior", "disney jr", "disney xd",
-                "boomerang", "tiny pop", "milkshake", "baby tv", "babytv", "pbs kids", "duck tv", "jim jam",
-            ),
-        ),
-        Genre(
-            "news",
-            listOf(
-                "news", "cnn", "jazeera", "msnbc", "euronews", "france 24", "dw", "cnbc", "bloomberg", "weather", "newsmax",
-            ),
-        ),
-        Genre("movies", listOf("movie", "movies", "cinema", "cine", "film", "films", "tcm", "cinemax", "starz")),
-        Genre(
-            "docs",
-            listOf(
-                "documentary", "documentaries", "docs", "discovery", "national geographic", "nat geo", "natgeo", "history",
-                "animal planet", "smithsonian", "love nature", "curiosity", "crime investigation", "science",
-            ),
-        ),
-        Genre("music", listOf("music", "mtv", "vh 1", "vevo", "box hits", "the box", "kerrang", "trace", "stingray", "mezzo", "radio", "karaoke")),
-    )
-
-    private fun genresIn(text: String): List<String> {
-        val p = padded(text)
-        return genres.filter { g -> hasAny(p, g.phrases) }.map { it.key }
-    }
-
-    /**
-     * What a channel is about: sport, news, movies, kids, docs or music. The name decides; the group
-     * only does when it names exactly one of these (a group of "Entertainment and Movies" says nothing).
-     */
-    fun genre(name: String, group: String?): String? {
-        genresIn(name).firstOrNull()?.let { return it }
-        val g = group?.takeIf { it.isNotBlank() } ?: return null
-        return genresIn(g).singleOrNull()
-    }
-
-    // ------------------------------------------------------------------ quality
-
-    private val is4k = Regex("(?<![a-z0-9])(4k|uhd|2160p?)(?![a-z0-9])")
-    private val isFhd = Regex("(?<![a-z0-9])(fhd|1080[pi]?|full ?hd)(?![a-z0-9])")
-    private val isHd = Regex("(?<![a-z0-9])(hd|720p?)(?![a-z0-9])")
-    private val isSd = Regex("(?<![a-z0-9])(sd|576[pi]?|480p?)(?![a-z0-9])")
-
-    private fun qualityOf(text: String): Int {
-        val t = text.lowercase()
-        return when {
-            is4k.containsMatchIn(t) || t.contains("ᵁᴴᴰ") || t.contains("⁴ᴷ") -> Q_4K
-            isFhd.containsMatchIn(t) || t.contains("ᶠᴴᴰ") -> Q_FHD
-            isHd.containsMatchIn(t) || t.contains("ᴴᴰ") -> Q_HD
-            isSd.containsMatchIn(t) || t.contains("ˢᴰ") -> Q_SD
-            else -> Q_UNKNOWN
-        }
-    }
-
-    /** How sharp the picture is, 0 (not said) to 4 (4K). The name wins over the group. */
-    fun quality(name: String, group: String?): Int {
-        val n = qualityOf(name)
-        if (n != Q_UNKNOWN) return n
-        return group?.let { qualityOf(it) } ?: Q_UNKNOWN
-    }
-}
-
-/**
- * Categories Axon makes up from the tags, by what a channel is about or how sharp it is. Their ids
- * sit below every real category's (and below the favourites, recent and catch-up ones).
- */
-object Smart {
-    class Def(val id: Long, val name: String, val genre: String? = null, val minQuality: Int = 0)
-
-    const val FIRST = -100L
-
-    val all: List<Def> = listOf(
-        Def(-100, "Sport", genre = "sport"),
-        Def(-101, "News", genre = "news"),
-        Def(-102, "Movies", genre = "movies"),
-        Def(-103, "Kids", genre = "kids"),
-        Def(-104, "Documentaries", genre = "docs"),
-        Def(-105, "Music", genre = "music"),
-        Def(-110, "4K", minQuality = ChannelTags.Q_4K),
-        Def(-111, "HD and up", minQuality = ChannelTags.Q_HD),
-    )
-
-    fun of(id: Long?): Def? = if (id == null || id > FIRST) null else all.firstOrNull { it.id == id }
-
-    /** How many channels are in a smart category, from counts of channels by genre and quality. */
-    fun count(def: Def, counts: List<TagCount>): Int = counts.sumOf {
-        if ((def.genre == null || it.genre == def.genre) && it.quality >= def.minQuality) it.total else 0
     }
 }

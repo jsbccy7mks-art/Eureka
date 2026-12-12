@@ -56,20 +56,20 @@ data class Scope(val playlistId: Long, val categoryId: Long?, val country: Strin
     val catchup: Boolean get() = categoryId == CATCHUP
     /** A list Axon makes up (not one of the provider's categories): can't be reordered. */
     val special: Boolean get() = favorites || recent || catchup
-    /** A made-up category by subject or picture ("Sport", "4K"); null for the provider's own. */
-    val smart: Smart.Def? get() = Smart.of(categoryId)
     /** Every playlist at once. */
     val all: Boolean get() = playlistId == ALL_PLAYLISTS
-    /** The provider category to ask the database for (a smart one isn't a provider category). */
-    val dbCategoryId: Long? get() = if (smart != null) null else categoryId
     val fromPlaylist: Long get() = firstPlaylistOf(playlistId)
     val toPlaylist: Long get() = lastPlaylistOf(playlistId)
     /** Moving channels about only makes sense inside one playlist's own list. */
-    val canReorder: Boolean get() = !special && smart == null && !all
+    val canReorder: Boolean get() = !special && !all
 }
 
+/** Channels in number order in one playlist come straight from an index; the other orders are sorted. */
+private fun Scope.byNumber(sort: Int): Boolean = sort == ChannelSort.NUMBER && !all
+
 private suspend fun ChannelDao.orderIn(scope: Scope, sort: Int): List<ChannelOrder> =
-    order(scope.fromPlaylist, scope.toPlaylist, scope.dbCategoryId, scope.country, scope.smart?.genre, scope.smart?.minQuality ?: 0, sort)
+    if (scope.byNumber(sort)) orderByNumber(scope.playlistId, scope.categoryId, scope.country)
+    else order(scope.fromPlaylist, scope.toPlaylist, scope.categoryId, scope.country, sort)
 
 /** A replay link and the moment it actually starts from (some providers only take whole minutes). */
 data class CatchupLink(val urls: List<String>, val start: Long)
@@ -114,9 +114,9 @@ class PlaylistRepository(
     fun catchupCount(playlistId: Long, country: String? = null): Flow<Int> =
         db.channelDao().observeCatchupCount(firstPlaylistOf(playlistId), lastPlaylistOf(playlistId), country)
 
-    /** Channels by subject and picture in a playlist (or all of them), for the smart categories. */
-    fun tagCounts(playlistId: Long, country: String? = null): Flow<List<TagCount>> =
-        db.channelDao().observeTagCounts(firstPlaylistOf(playlistId), lastPlaylistOf(playlistId), country)
+    /** How many channels All channels shows in a playlist (or all of them). */
+    fun shownCount(playlistId: Long, country: String? = null): Flow<Int> =
+        db.channelDao().observeShownCount(firstPlaylistOf(playlistId), lastPlaylistOf(playlistId), country)
 
     /** Channels by country in a playlist (or all of them), for the Country list. */
     fun countryCounts(playlistId: Long): Flow<List<CountryCount>> =
@@ -142,10 +142,8 @@ class PlaylistRepository(
                 scope.favorites -> dao.pagedFavoriteRows(scope.fromPlaylist, scope.toPlaylist, now)
                 scope.recent -> dao.pagedRecentRows(scope.fromPlaylist, scope.toPlaylist, now)
                 scope.catchup -> dao.pagedCatchupRows(scope.fromPlaylist, scope.toPlaylist, scope.country, now)
-                else -> dao.pagedRows(
-                    scope.fromPlaylist, scope.toPlaylist, scope.dbCategoryId, scope.country,
-                    scope.smart?.genre, scope.smart?.minQuality ?: 0, now, sort,
-                )
+                scope.byNumber(sort) -> dao.pagedRowsByNumber(scope.playlistId, scope.categoryId, scope.country, now)
+                else -> dao.pagedRows(scope.fromPlaylist, scope.toPlaylist, scope.categoryId, scope.country, now, sort)
             }
             activeSource = source
             source
@@ -361,10 +359,7 @@ class PlaylistRepository(
         return Pager(
             PagingConfig(pageSize = 50, prefetchDistance = 50, initialLoadSize = 100, enablePlaceholders = true, jumpThreshold = 150),
         ) {
-            db.channelDao().pagedOnNowRows(
-                scope.fromPlaylist, scope.toPlaylist, scope.dbCategoryId, scope.country,
-                scope.smart?.genre, scope.smart?.minQuality ?: 0, System.currentTimeMillis(), sort,
-            )
+            db.channelDao().pagedOnNowRows(scope.fromPlaylist, scope.toPlaylist, scope.categoryId, scope.country, System.currentTimeMillis(), sort)
         }.flow
     }
 
@@ -601,11 +596,9 @@ class PlaylistRepository(
 
     // ------------------------------------------------------------------ channel tags
 
-    /** This channel with its country, subject and picture worked out from its name and group. */
-    private fun Channel.tagged(group: String?): Channel {
-        val t = ChannelTags.of(name, group)
-        return copy(tagCountry = t.country, tagGenre = t.genre, tagQuality = t.quality, tagVersion = ChannelTags.VERSION)
-    }
+    /** This channel with its country worked out from its name and group. */
+    private fun Channel.tagged(group: String?): Channel =
+        copy(tagCountry = ChannelTags.country(name, group), tagVersion = ChannelTags.VERSION)
 
     /**
      * Reads the name and group of channels stored before the tags existed (or under older rules) and
@@ -618,8 +611,7 @@ class PlaylistRepository(
             if (batch.isEmpty()) break
             db.withTransaction {
                 for (c in batch) {
-                    val t = ChannelTags.of(c.name, c.groupName)
-                    dao.setTags(c.id, t.country, t.genre, t.quality, ChannelTags.VERSION)
+                    dao.setCountry(c.id, ChannelTags.country(c.name, c.groupName), ChannelTags.VERSION)
                 }
             }
         }
@@ -885,6 +877,10 @@ class PlaylistRepository(
                 batch.clear()
             }
 
+            // Reading a big guide is long, heavy work: at background priority so the screen keeps up (it
+            // doesn't wait on anything in here, so the whole of it runs on this one thread).
+            val priority = android.os.Process.getThreadPriority(0)
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
             try {
                 val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
                 http.newCall(request).execute().use { response ->
@@ -910,6 +906,7 @@ class PlaylistRepository(
                                     if (matched) canonical[id.lowercase()] = id
                                 }
                             },
+                            wanted = { channel, start, stop -> stop > from && start < to && canonical.containsKey(channel.lowercase()) },
                             onProgramme = { channel, start, stop, title, description, icon ->
                                 val target = if (stop > from && start < to) canonical[channel.lowercase()] else null
                                 if (target != null) {
@@ -934,6 +931,8 @@ class PlaylistRepository(
             } catch (e: Exception) {
                 programmeDao.clearStaging(playlistId)
                 throw e
+            } finally {
+                android.os.Process.setThreadPriority(priority)
             }
 
             if (total == 0) {
