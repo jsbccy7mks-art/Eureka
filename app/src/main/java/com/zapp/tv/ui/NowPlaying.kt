@@ -190,35 +190,45 @@ fun NowPlayingScreen(
     }
     val coverScale by animateFloatAsState(if (music.playing || music.preparing != null) 1f else 0.86f, spring(dampingRatio = 0.62f, stiffness = 220f), label = "cover")
 
-    // The song's music video behind the page, when the add-on gave none. First Apple's short preview
-    // of it (a light loop); else its full video on YouTube (kept in time with the song); else, with
-    // artist clips on, a clip of the artist that loops on its own. The song's own full video on
-    // YouTube is looked for as well, for the Watch button.
+    // The song's music video behind the page, when the add-on gave none. With quality on Light:
+    // Apple's short preview of it (a light loop); else its full video on YouTube (kept in time with
+    // the song). With Sharp or Sharpest the YouTube video comes first and Apple's preview is the
+    // fallback. Last, with artist clips on, a clip of the artist that loops on its own. The song's own
+    // full video on YouTube is looked for as well, for the Watch button.
     val app = LocalContext.current.applicationContext as com.zapp.tv.ZappApp
     val videoMode = app.settings.musicVideos
+    val sharp = app.settings.musicVideoQuality >= 1
     val wantVideo = videoMode >= 1 && music.stream?.video == null
-    val pick by androidx.compose.runtime.produceState<MusicVideoPick?>(null, t.id, wantVideo, videoMode) {
+    val pick by androidx.compose.runtime.produceState<MusicVideoPick?>(null, t.id, wantVideo, videoMode, sharp) {
         value = null
         if (!wantVideo) return@produceState
         // A moment after the song starts, so the music isn't made to wait for the picture.
         delay(800)
-        val clip = runCatching { app.musicDiscovery.videoPreview(t.title, t.artist) }.getOrNull()
-        if (clip != null) value = MusicVideoPick(clipUrl = clip)
+        var clip: String? = null
+        if (!sharp) {
+            clip = runCatching { app.musicDiscovery.videoPreview(t.title, t.artist) }.getOrNull()
+            if (clip != null) value = MusicVideoPick(clipUrl = clip)
+        }
         val own = runCatching { app.ytMusic.videoOf(t) }.getOrNull()
+        if (sharp && own == null) clip = runCatching { app.musicDiscovery.videoPreview(t.title, t.artist) }.getOrNull()
         value = when {
+            own != null && sharp -> MusicVideoPick(id = own, follow = true, watchId = own)
             clip != null -> MusicVideoPick(clipUrl = clip, watchId = own)
             own != null -> MusicVideoPick(id = own, follow = true, watchId = own)
             videoMode >= 2 && t.artist.isNotBlank() -> {
                 val aClip = runCatching { app.musicDiscovery.artistPreviews(t.artist) }.getOrNull()?.firstOrNull()?.url
-                if (aClip != null) {
-                    MusicVideoPick(clipUrl = aClip, forSong = false)
-                } else {
-                    runCatching { app.ytMusic.artistClips(t.artist) }.getOrNull()?.firstOrNull()?.let { MusicVideoPick(id = it.id, forSong = false) }
+                val yClip = runCatching { app.ytMusic.artistClips(t.artist) }.getOrNull()?.firstOrNull()?.id
+                when {
+                    sharp && yClip != null -> MusicVideoPick(id = yClip, forSong = false)
+                    aClip != null -> MusicVideoPick(clipUrl = aClip, forSong = false)
+                    yClip != null -> MusicVideoPick(id = yClip, forSong = false)
+                    else -> null
                 }
             }
             else -> null
         }
     }
+
     // After a video watched full screen closes, focus comes back to its button.
     var wasWatching by remember { mutableStateOf(false) }
     LaunchedEffect(music.watching) {
@@ -245,10 +255,20 @@ fun NowPlayingScreen(
                     if (p.clipUrl != null) {
                         ClipBackdrop(p.clipUrl, Modifier.fillMaxSize(), paused = !music.playing)
                     } else if (p.id != null) {
-                        MusicVideoBackdrop(
-                            p.id, Modifier.fillMaxSize(), music = music, follow = p.follow,
-                            startMs = if (p.follow) 0L else 25_000L, paused = !music.playing,
-                        )
+                        // If YouTube won't give the video (it goes quiet now and then), Apple's preview of it stands in.
+                        var unavailable by remember { mutableStateOf(false) }
+                        val stand by androidx.compose.runtime.produceState<String?>(null, unavailable) {
+                            value = if (unavailable) runCatching { app.musicDiscovery.videoPreview(t.title, t.artist) }.getOrNull() else null
+                        }
+                        if (unavailable) {
+                            stand?.let { ClipBackdrop(it, Modifier.fillMaxSize(), paused = !music.playing) }
+                        } else {
+                            MusicVideoBackdrop(
+                                p.id, Modifier.fillMaxSize(), music = music, follow = p.follow,
+                                startMs = if (p.follow) 0L else 25_000L, paused = !music.playing,
+                                onUnavailable = { unavailable = true },
+                            )
+                        }
                     }
                 }
             }

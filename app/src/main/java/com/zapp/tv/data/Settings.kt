@@ -494,6 +494,15 @@ class Settings(context: Context) {
             prefs.edit().putInt("musicVideos", value).apply()
         }
 
+    private val musicVideoQualityState = mutableIntStateOf(prefs.getInt("musicVideoQuality", 0))
+    /** Picture quality of music videos behind Music: 0 light (Apple previews, small YouTube), 1 sharp (YouTube 720p), 2 sharpest (YouTube 1080p). */
+    var musicVideoQuality: Int
+        get() = musicVideoQualityState.intValue
+        set(value) {
+            musicVideoQualityState.intValue = value
+            prefs.edit().putInt("musicVideoQuality", value).apply()
+        }
+
     private val warmStreamState = mutableStateOf(prefs.getBoolean("warmStream", true))
     /** With a link prepared, load the first few seconds of the video too, so Play shows the picture at once. */
     var warmStream: Boolean

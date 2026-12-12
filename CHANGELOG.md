@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.53
+
+**Music videos: sharper picture option and soft edges.**
+
+- **Settings, Music video quality** (drop-down, under Music videos): *Light* (as before: Apple's small preview clips, small YouTube), *Sharp* (the song's real video from YouTube at 720p) or *Sharpest* (1080p). With Sharp or Sharpest the YouTube video comes first on Now Playing and artist pages, and Apple's preview is the fallback. Light stays the default, since the box is weak; switch back if Music stutters.
+- **If YouTube won't give a song's video** (it goes quiet now and then), Apple's preview of it is shown instead of nothing.
+- **Soft edges.** The video behind Now Playing and artist pages now melts into the page at its edges, instead of stopping in a hard line. The dimming behind the text is the same as before.
+- Not tried on a real TV yet; it only builds here.
+
 ## 0.99.52
 
 **Music videos: Apple's previews behind songs, a fix for black screens, and a better test.**

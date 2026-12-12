@@ -1126,6 +1126,14 @@ private fun YouTubeMusicRows(vm: AppViewModel, onPhone: () -> Unit) {
                 options = modes,
                 onSelect = { s.musicVideos = it },
             )
+            val qualities = listOf("Light (Apple previews)", "Sharp (YouTube, 720p)", "Sharpest (YouTube, 1080p)")
+            SettingRow(
+                title = "Music video quality",
+                body = "Light plays Apple's small preview clips, which are easy on a weak box but soft on a big screen. Sharp and Sharpest play the song's real video from YouTube behind the page at 720p or 1080p (Apple's clip is used when YouTube has none). If Music stutters or the box gets hot, go back to Light.",
+                value = SettingValue.Choice(qualities[s.musicVideoQuality.coerceIn(0, 2)]),
+                options = qualities,
+                onSelect = { s.musicVideoQuality = it },
+            )
             when {
                 y.signedIn -> SettingRow(
                     title = "Signed in to YouTube",

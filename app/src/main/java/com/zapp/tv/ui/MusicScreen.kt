@@ -976,8 +976,13 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
         settled = true
     }
     val clipOn = vm.settings.musicVideos >= 2 && settled
-    val appleClip = if (clipOn) previews.firstOrNull() else null
-    val clip = if (clipOn && appleClip == null) found.firstOrNull() else null
+    // Light: Apple's preview, else YouTube's clip. Sharp and Sharpest (Settings): the other way round.
+    val sharp = vm.settings.musicVideoQuality >= 1
+    val apple0 = if (clipOn) previews.firstOrNull() else null
+    val yt0 = if (clipOn) found.firstOrNull() else null
+    val useYt = if (sharp) yt0 != null else apple0 == null
+    val appleClip = if (useYt) null else apple0
+    val clip = if (useYt) yt0 else null
     Box(Modifier.fillMaxSize()) {
     info?.banner?.let { banner ->
         // Faded out at every edge, so it melts into the page rather than stopping in a line.
@@ -1002,6 +1007,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
             ClipBackdrop(
                 c.url, Modifier.fillMaxSize(), paused = music.watching != null,
                 shade = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xA6000000), Color(0xCC000000))),
+                edge = ZappColors.Bg,
             )
         }
     }
@@ -1009,6 +1015,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
         MusicVideoBackdrop(
             c.id, Modifier.fillMaxSize(), startMs = 25_000L, paused = music.watching != null,
             shade = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xA6000000), Color(0xCC000000))),
+            edge = ZappColors.Bg,
         )
     }
     Loaded<MusicArtistPage>({ MusicTestHooks.artist?.let { it.copy(artist = artist) } ?: vm.musicAddons.artist(artist) }, artist) { page ->

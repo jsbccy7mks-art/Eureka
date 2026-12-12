@@ -16,6 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.Player
@@ -23,8 +26,52 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.zapp.tv.ZappApp
 import kotlinx.coroutines.delay
 
-/** The picture size for music videos behind a page: small, since it's dimmed and silent (and the box may be weak). */
-fun musicVideoCap(): Int = if (TrailerDevice.small) 360 else 480
+/**
+ * The picture size of a YouTube music video behind a page. "Light" (0) is small, since it's dimmed and
+ * silent (and the box may be weak); "Sharp" (1) and "Sharpest" (2) are chosen in Settings, so they
+ * ask for 720p and 1080p whatever the box.
+ */
+fun musicVideoCap(quality: Int = 0): Int = when (quality) {
+    0 -> if (TrailerDevice.small) 360 else 480
+    1 -> 720
+    else -> 1080
+}
+
+/** The dark of the Now Playing page, which the edges of a video melt into. */
+val MusicPageDark = Color(0xFF07080C)
+
+/**
+ * Soft edges: the page's own colour fading in over the outer edges of whatever is behind it, so a
+ * video melts into the page instead of stopping in a hard line. Plain drawing on top (no blending),
+ * so it's safe over a video.
+ */
+@Composable
+fun EdgeFade(modifier: Modifier = Modifier, color: Color = MusicPageDark, side: Float = 0.08f, vertical: Float = 0.14f) {
+    Box(
+        modifier.drawBehind {
+            val w = size.width
+            val h = size.height
+            val sw = w * side
+            val vh = h * vertical
+            fun ramp(): Array<Pair<Float, Color>> = arrayOf(
+                0f to color,
+                0.35f to color.copy(alpha = 0.62f),
+                0.7f to color.copy(alpha = 0.2f),
+                1f to color.copy(alpha = 0f),
+            )
+            val rev = arrayOf<Pair<Float, Color>>(
+                0f to color.copy(alpha = 0f),
+                0.3f to color.copy(alpha = 0.2f),
+                0.65f to color.copy(alpha = 0.62f),
+                1f to color,
+            )
+            drawRect(Brush.horizontalGradient(*ramp(), startX = 0f, endX = sw), size = Size(sw, h))
+            drawRect(Brush.horizontalGradient(*rev, startX = w - sw, endX = w), topLeft = Offset(w - sw, 0f), size = Size(sw, h))
+            drawRect(Brush.verticalGradient(*ramp(), startY = 0f, endY = vh), size = Size(w, vh))
+            drawRect(Brush.verticalGradient(*rev, startY = h - vh, endY = h), topLeft = Offset(0f, h - vh), size = Size(w, vh))
+        },
+    )
+}
 
 /**
  * What plays behind Now Playing: an Apple preview loop ([clipUrl], a plain short video file), else a
@@ -54,6 +101,7 @@ fun ClipBackdrop(
     modifier: Modifier = Modifier,
     paused: Boolean = false,
     shade: Brush? = Brush.horizontalGradient(listOf(Color(0x99000000), Color(0xCC000000))),
+    edge: Color? = MusicPageDark,
 ) {
     val context = LocalContext.current
     val player = remember(url) {
@@ -95,6 +143,7 @@ fun ClipBackdrop(
             modifier = Modifier.requiredSize(w, h),
         )
         if (shade != null) Box(Modifier.fillMaxSize().background(shade))
+        if (edge != null) EdgeFade(Modifier.fillMaxSize(), edge)
     }
 }
 
@@ -113,11 +162,21 @@ fun MusicVideoBackdrop(
     startMs: Long = 0L,
     paused: Boolean = false,
     shade: Brush? = Brush.horizontalGradient(listOf(Color(0x99000000), Color(0xCC000000))),
+    edge: Color? = MusicPageDark,
+    /** Called when YouTube won't give (or won't play) this video, so the caller can show something else. */
+    onUnavailable: () -> Unit = {},
 ) {
-    val yt = (LocalContext.current.applicationContext as ZappApp).youtube
-    val cap = musicVideoCap()
+    val app = LocalContext.current.applicationContext as ZappApp
+    val yt = app.youtube
+    val cap = musicVideoCap(app.settings.musicVideoQuality)
     var source by remember(videoId, cap) { mutableStateOf(yt.cached(videoId, cap)) }
-    LaunchedEffect(videoId, cap) { if (source == null) source = yt.resolve(videoId, cap) }
+    val unavailable by androidx.compose.runtime.rememberUpdatedState(onUnavailable)
+    LaunchedEffect(videoId, cap) {
+        if (source == null) {
+            source = yt.resolve(videoId, cap)
+            if (source == null) unavailable()
+        }
+    }
     var player by remember(videoId) { mutableStateOf<ExoPlayer?>(null) }
     var shown by remember(videoId) { mutableStateOf(false) }
     val s = source
@@ -127,11 +186,14 @@ fun MusicVideoBackdrop(
         Box(modifier) {
             NativeVideo(
                 s, Modifier.fillMaxSize(), sound = false, loop = true, startMs = start, paused = paused, videoOnly = true,
-                onPlayer = { player = it }, onPlaying = { shown = true },
+                onPlayer = { player = it }, onPlaying = { shown = true }, onFailed = { unavailable() },
             )
-            if (shade != null) {
+            if (shade != null || edge != null) {
                 val a by animateFloatAsState(if (shown) 1f else 0f, tween(900), label = "dim")
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = a }.background(shade))
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = a }) {
+                    if (shade != null) Box(Modifier.fillMaxSize().background(shade))
+                    if (edge != null) EdgeFade(Modifier.fillMaxSize(), edge)
+                }
             }
         }
         // Stay within a moment of the song (a different cut of it is fine: it just re-joins now and then).
