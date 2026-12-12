@@ -1006,7 +1006,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
         androidx.compose.runtime.key(c.url) {
             ClipBackdrop(
                 c.url, Modifier.fillMaxSize(), paused = music.watching != null,
-                shade = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xA6000000), Color(0xCC000000))),
+                shade = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xD6000000), Color(0xEB000000))),
                 edge = ZappColors.Bg,
             )
         }
@@ -1014,7 +1014,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
     clip?.let { c ->
         MusicVideoBackdrop(
             c.id, Modifier.fillMaxSize(), startMs = 25_000L, paused = music.watching != null,
-            shade = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xA6000000), Color(0xCC000000))),
+            shade = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xD6000000), Color(0xEB000000))),
             edge = ZappColors.Bg,
         )
     }
@@ -1052,11 +1052,11 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                     TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.playOrOpen(page.topTracks, i) }
                 }
             }
-            val videos = page.videos.ifEmpty { found }.ifEmpty {
-                previews.map { c ->
-                    MusicTrack("clip:" + c.url, c.title, c.artist, null, null, c.art, null, c.url, com.zapp.tv.data.MusicDiscovery.CLIP)
-                }
+            val appleVideos = previews.map { c ->
+                MusicTrack("clip:" + c.url, c.title, c.artist, null, null, c.art, null, c.url, com.zapp.tv.data.MusicDiscovery.CLIP)
             }
+            // While YouTube is refusing Axon (a bot check), its videos can't play, so Apple's come first.
+            val videos = if (vm.youtube.blocked && appleVideos.isNotEmpty()) appleVideos else page.videos.ifEmpty { found }.ifEmpty { appleVideos }
             if (videos.isNotEmpty()) {
                 item(key = "videos") {
                     Column(Modifier.showWholeOnFocus().padding(top = 18.dp)) {

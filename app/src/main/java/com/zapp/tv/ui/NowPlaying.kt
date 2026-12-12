@@ -179,12 +179,14 @@ fun NowPlayingScreen(
         // button instead (OK turns them off; Down brings the controls back).
         if (music.showLyrics) lyricsFocus.tryRequest() else playFocus.tryRequest()
     }
-    var position by remember { mutableLongStateOf(0L) }
-    var duration by remember { mutableLongStateOf(0L) }
+    // Held as state objects, and only read inside the seek bar, the clock and the lyrics: reading them
+    // here would redraw this whole screen four times a second, behind a video.
+    val position = remember { mutableLongStateOf(0L) }
+    val duration = remember { mutableLongStateOf(0L) }
     LaunchedEffect(t.id) {
         while (true) {
-            position = music.player.currentPosition
-            duration = music.player.duration.takeIf { it > 0 } ?: (t.durationSec?.times(1000L) ?: 0L)
+            position.longValue = music.player.currentPosition
+            duration.longValue = music.player.duration.takeIf { it > 0 } ?: (t.durationSec?.times(1000L) ?: 0L)
             delay(250)
         }
     }
@@ -197,7 +199,8 @@ fun NowPlayingScreen(
     // full video on YouTube is looked for as well, for the Watch button.
     val app = LocalContext.current.applicationContext as com.zapp.tv.ZappApp
     val videoMode = app.settings.musicVideos
-    val sharp = app.settings.musicVideoQuality >= 1
+    // Sharp and Sharpest need YouTube to answer; while it is refusing, Apple's preview comes first.
+    val sharp = app.settings.musicVideoQuality >= 1 && !app.youtube.blocked
     val wantVideo = videoMode >= 1 && music.stream?.video == null
     val pick by androidx.compose.runtime.produceState<MusicVideoPick?>(null, t.id, wantVideo, videoMode, sharp) {
         value = null
@@ -413,20 +416,7 @@ fun NowPlayingScreen(
                 Spacer(Modifier.height(if (music.showLyrics) 14.dp else 26.dp))
                 SeekBar(music, position, duration)
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.widthIn(max = 720.dp)) {
-                    Text(clock(position), fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.6f))
-                    Spacer(Modifier.width(16.dp))
-                    Text(
-                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                        modifier = Modifier.weight(1f),
-                        text =
-                        music.preparing ?: music.error ?: (if (duration > 0) "-" + clock(duration - position) else ""),
-                        fontSize = TextSize.Small,
-                        color = if (music.error != null && music.preparing == null) ZappColors.Error else Color.White.copy(alpha = 0.6f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                TimeRow(music, position, duration)
                 Spacer(Modifier.height(18.dp))
                 Row(Modifier.widthIn(max = 720.dp).fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.graphicsLayer { scaleX = -1f }) {
@@ -600,10 +590,13 @@ private fun LyricsButton(on: Boolean, onClick: () -> Unit) {
 
 /** Lyrics that keep time with the song: the line being sung bright, the rest soft, gliding up. */
 @Composable
-private fun LyricsView(lyrics: com.zapp.tv.data.Lyrics?, position: Long, modifier: Modifier) {
+private fun LyricsView(lyrics: com.zapp.tv.data.Lyrics?, position: androidx.compose.runtime.LongState, modifier: Modifier) {
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     val lines = lyrics?.lines.orEmpty()
-    val current = if (lines.isEmpty()) -1 else lines.indexOfLast { it.first <= position + 250 }
+    // Only when the line being sung changes does this redraw, not on every tick of the clock.
+    val current by androidx.compose.runtime.remember(lines) {
+        androidx.compose.runtime.derivedStateOf { if (lines.isEmpty()) -1 else lines.indexOfLast { it.first <= position.longValue + 250 } }
+    }
     LaunchedEffect(current) {
         if (current >= 0) state.animateScrollToItem((current - 1).coerceAtLeast(0))
     }
@@ -701,7 +694,7 @@ private fun BackgroundVideo(music: MusicPlayer, v: com.zapp.tv.data.MusicVideo) 
             modifier = Modifier.fillMaxSize(),
         )
         // Darker on the right where the words are, lighter over the left.
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0x99000000), Color(0xCC000000)))))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xD0000000), Color(0xE8000000)))))
     }
 }
 
@@ -720,11 +713,34 @@ private fun QualityTag(text: String) {
     )
 }
 
+/** The time played and left (or what's being prepared, or the error), under the seek bar. */
+@Composable
+private fun TimeRow(music: MusicPlayer, positionState: androidx.compose.runtime.LongState, durationState: androidx.compose.runtime.LongState) {
+    val position = positionState.longValue
+    val duration = durationState.longValue
+    Row(Modifier.widthIn(max = 720.dp)) {
+        Text(clock(position), fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.6f))
+        Spacer(Modifier.width(16.dp))
+        Text(
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            modifier = Modifier.weight(1f),
+            text =
+            music.preparing ?: music.error ?: (if (duration > 0) "-" + clock(duration - position) else ""),
+            fontSize = TextSize.Small,
+            color = if (music.error != null && music.preparing == null) ZappColors.Error else Color.White.copy(alpha = 0.6f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 /** The seek bar: thin at rest, thicker while it has focus; Left and Right move 10 seconds. */
 @Composable
-private fun SeekBar(music: MusicPlayer, position: Long, duration: Long) {
+private fun SeekBar(music: MusicPlayer, positionState: androidx.compose.runtime.LongState, durationState: androidx.compose.runtime.LongState) {
     var focused by remember { mutableStateOf(false) }
     val thickness by animateFloatAsState(if (focused) 10f else 5f, tween(160), label = "seek")
+    val position = positionState.longValue
+    val duration = durationState.longValue
     val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     Box(
         Modifier

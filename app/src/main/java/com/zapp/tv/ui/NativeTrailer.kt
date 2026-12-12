@@ -292,6 +292,8 @@ fun FullTrailer(
     directUrl: String? = null,
     /** A plain video file to fall back to when YouTube's won't play. */
     fallbackUrl: String? = null,
+    /** Looks a plain video file up when YouTube's won't play and there's no [fallbackUrl] (null if there is none). */
+    fallbackLookup: (suspend () -> String?)? = null,
     /** False for music videos: YouTube's web player refuses most of them, so say so instead of showing it. */
     webFallback: Boolean = true,
     /** If no picture has appeared after this long (ms), give up on this source and try the next. 0 = never. */
@@ -311,11 +313,14 @@ fun FullTrailer(
     var gotFrame by remember(key) { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     suspend fun backup() {
-        if (!fromFallback && fallbackUrl != null) {
+        if (!fromFallback) {
             fromFallback = true
-            gotFrame = false
-            source = YtSource(fallbackUrl, null, false, 0, Long.MAX_VALUE)
-            return
+            val url = fallbackUrl ?: fallbackLookup?.let { runCatching { it() }.getOrNull() }
+            if (url != null) {
+                gotFrame = false
+                source = YtSource(url, null, false, 0, Long.MAX_VALUE)
+                return
+            }
         }
         if (!fromImdb && imdbId != null) {
             fromImdb = true

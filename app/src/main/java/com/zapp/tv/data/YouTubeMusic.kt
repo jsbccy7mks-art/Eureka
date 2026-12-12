@@ -326,6 +326,9 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
             lines += "4. Picture of ${if (video != null) "the song's video" else "an artist video"} ($v), 1080p: " + youtube.explain(v, 1080)
         }
         lines += "YouTube Music in Music: " + if (enabled) "on." else "off (videos don't need it)."
+        if (youtube.blocked || youtube.lastReport.contains("LOGIN_REQUIRED")) {
+            lines += "So: YouTube is refusing Axon's video requests from this network right now (a \"confirm you're not a bot\" check). Apple's previews are used instead; the picture quality setting only matters when YouTube answers."
+        }
         lines.joinToString("\n")
     }
 

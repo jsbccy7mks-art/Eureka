@@ -1129,7 +1129,8 @@ private fun YouTubeMusicRows(vm: AppViewModel, onPhone: () -> Unit) {
             val qualities = listOf("Light (Apple previews)", "Sharp (YouTube, 720p)", "Sharpest (YouTube, 1080p)")
             SettingRow(
                 title = "Music video quality",
-                body = "Light plays Apple's small preview clips, which are easy on a weak box but soft on a big screen. Sharp and Sharpest play the song's real video from YouTube behind the page at 720p or 1080p (Apple's clip is used when YouTube has none). If Music stutters or the box gets hot, go back to Light.",
+                body = (if (vm.youtube.blocked) "YouTube is refusing Axon's video requests from this network right now (a \"confirm you're not a bot\" check), so Apple's previews are used whatever this says. " else "") +
+                    "Light plays Apple's small preview clips, which are easy on a weak box but soft on a big screen. Sharp and Sharpest play the song's real video from YouTube behind the page at 720p or 1080p (Apple's clip is used when YouTube has none). If Music stutters or the box gets hot, go back to Light.",
                 value = SettingValue.Choice(qualities[s.musicVideoQuality.coerceIn(0, 2)]),
                 options = qualities,
                 onSelect = { s.musicVideoQuality = it },

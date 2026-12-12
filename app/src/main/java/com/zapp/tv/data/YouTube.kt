@@ -45,7 +45,15 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
     @Volatile private var quietUntil = 0L
 
     /** One way of asking: how a particular YouTube app introduces itself. */
-    private class Caller(val name: String, val id: Int, val version: String, val userAgent: String, val extra: Map<String, Any>)
+    private class Caller(
+        val name: String, val id: Int, val version: String, val userAgent: String, val extra: Map<String, Any>,
+        /** Asking as an embedded player on this page (YouTube's embeds are checked less strictly). */
+        val embedUrl: String? = null,
+        /** Only the HLS stream is used from its answer (its separate files need a token). */
+        val hlsOnly: Boolean = false,
+        /** The name YouTube knows this app by, when it isn't [name]. */
+        val clientName: String? = null,
+    )
 
     private val callers = listOf(
         Caller(
@@ -54,6 +62,38 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
             mapOf("deviceMake" to "Oculus", "deviceModel" to "Quest 3", "androidSdkVersion" to 32, "osName" to "Android", "osVersion" to "12L"),
         ),
     )
+
+    /**
+     * Other ways of asking, tried only when the first is refused (YouTube sometimes asks it to "confirm
+     * you're not a bot", for a network or for a while). They may be refused too; then the web player
+     * or IMDb stands in as before.
+     */
+    private val backupCallers = listOf(
+        Caller(
+            "ANDROID_TESTSUITE", 30, "1.9",
+            "com.google.android.youtube/1.9 (Linux; U; Android 11) gzip",
+            mapOf("androidSdkVersion" to 30, "osName" to "Android", "osVersion" to "11"),
+        ),
+        Caller(
+            "TV_EMBEDDED", 85, "2.0",
+            "Mozilla/5.0 (PlayStation; PlayStation 4/12.00) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Safari/605.1.15",
+            emptyMap(),
+            embedUrl = "https://www.youtube.com/",
+            clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+        ),
+        Caller(
+            "IOS", 5, "20.10.4",
+            "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            mapOf("deviceMake" to "Apple", "deviceModel" to "iPhone16,2", "osName" to "iPhone", "osVersion" to "18.3.2.22D82"),
+            hlsOnly = true,
+        ),
+    )
+
+    /** YouTube is refusing Axon's stream requests just now (a "confirm you're not a bot" check, or too many requests). */
+    val blocked: Boolean get() = System.currentTimeMillis() < quietUntil
+
+    /** Set when a backup way of asking worked and the first didn't: that one is asked first for a while. */
+    @Volatile private var backupFirstUntil = 0L
 
     fun cached(videoId: String, maxHeight: Int): YtSource? =
         cache["$videoId|$maxHeight|false"]?.takeIf { it.expires > System.currentTimeMillis() + 60_000 }
@@ -91,22 +131,16 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
         }
     }
 
-    /** Asks as each app at once and takes the first good answer (in the callers' order of preference). */
-    private fun find(id: String, maxHeight: Int, audioOnly: Boolean): YtSource? {
-        val started = System.currentTimeMillis()
-        val notes = java.util.Collections.synchronizedList(ArrayList<String>())
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(callers.size)
+    /** Asks each app of one round at once and takes the first good answer (in the round's order of preference). */
+    private fun askRound(round: List<Caller>, id: String, maxHeight: Int, audioOnly: Boolean, notes: MutableList<String>, started: Long, refused: java.util.concurrent.atomic.AtomicInteger): YtSource? {
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(round.size)
         try {
-            val jobs = callers.map { c ->
+            val jobs = round.map { c ->
                 pool.submit(java.util.concurrent.Callable<YtSource?> {
                     val o = ask(c, id)
                     if (o == null) { notes.add("${c.name}: no answer"); return@Callable null }
                     val st = o.optJSONObject("playabilityStatus")
-                    if (st?.optString("status") == "LOGIN_REQUIRED") {
-                        // "Confirm you're not a bot": leave YouTube alone for ten minutes (IMDb
-                        // stands in) rather than asking again and again.
-                        quietUntil = System.currentTimeMillis() + 10 * 60_000L
-                    }
+                    if (st?.optString("status") == "LOGIN_REQUIRED") refused.incrementAndGet()
                     if (st?.optString("status") != "OK") {
                         notes.add("${c.name}: ${st?.optString("status")} ${st?.optString("reason").orEmpty()}".trim())
                         return@Callable null
@@ -115,21 +149,42 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
                     if (sd == null) { notes.add("${c.name}: no streams"); return@Callable null }
                     val expires = System.currentTimeMillis() + (sd.optString("expiresInSeconds").toLongOrNull() ?: 18_000L) * 1000L - 10 * 60_000L
                     // The iPhone answer's separate files need an extra token to download; its HLS stream doesn't.
-                    pick(sd, maxHeight, audioOnly, expires, hlsOnly = c.name == "IOS", notes = notes, who = c.name).also { if (it == null) notes.add("${c.name}: nothing playable") }
+                    pick(sd, maxHeight, audioOnly, expires, hlsOnly = c.hlsOnly, notes = notes, who = c.name).also { if (it == null) notes.add("${c.name}: nothing playable") }
                 })
             }
             for ((i, j) in jobs.withIndex()) {
                 val s = runCatching { j.get(9, TimeUnit.SECONDS) }.getOrNull() ?: continue
                 val secs = "%.1f".format(java.util.Locale.UK, (System.currentTimeMillis() - started) / 1000.0)
-                lastReport = "Axon's player: " + (if (s.hls) "HLS stream" else if (audioOnly) "audio" else "${s.height}p video and audio") + " from ${callers[i].name} in $secs s." +
+                lastReport = "Axon's player: " + (if (s.hls) "HLS stream" else if (audioOnly) "audio" else "${s.height}p video and audio") + " from ${round[i].name} in $secs s." +
                     (if (notes.isNotEmpty()) " (" + notes.joinToString("; ") + ")" else "")
                 return s
             }
-            lastReport = "Couldn't get the streams (the web player is used instead). " + notes.joinToString("; ")
             return null
         } finally {
             pool.shutdownNow()
         }
+    }
+
+    private fun find(id: String, maxHeight: Int, audioOnly: Boolean): YtSource? {
+        val started = System.currentTimeMillis()
+        val notes = java.util.Collections.synchronizedList(ArrayList<String>())
+        val refused = java.util.concurrent.atomic.AtomicInteger()
+        val backupFirst = System.currentTimeMillis() < backupFirstUntil
+        val rounds = if (backupFirst) listOf(backupCallers, callers) else listOf(callers, backupCallers)
+        for (round in rounds) {
+            val s = askRound(round, id, maxHeight, audioOnly, notes, started, refused)
+            if (s != null) {
+                // A backup that works where the first is refused is asked first for the next half hour.
+                if (round === backupCallers && !backupFirst) backupFirstUntil = System.currentTimeMillis() + 30 * 60_000L
+                if (round === callers && backupFirst) backupFirstUntil = 0L
+                return s
+            }
+        }
+        // "Confirm you're not a bot", from every way of asking: leave YouTube alone for ten minutes
+        // (IMDb stands in) rather than asking again and again.
+        if (refused.get() > 0) quietUntil = System.currentTimeMillis() + 10 * 60_000L
+        lastReport = "Couldn't get the streams (the web player is used instead). " + notes.joinToString("; ")
+        return null
     }
 
     /** Looks [videoId] up afresh and says what happened and whether the files download (for Settings tests). */
@@ -220,10 +275,12 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
     }
 
     private fun ask(c: Caller, id: String): JSONObject? {
-        val clientInfo = JSONObject().put("clientName", c.name).put("clientVersion", c.version).put("hl", "en").put("gl", "GB")
+        val clientInfo = JSONObject().put("clientName", c.clientName ?: c.name).put("clientVersion", c.version).put("hl", "en").put("gl", "GB")
         c.extra.forEach { (k, v) -> clientInfo.put(k, v) }
+        val ctx = JSONObject().put("client", clientInfo)
+        c.embedUrl?.let { ctx.put("thirdParty", JSONObject().put("embedUrl", it)) }
         val body = JSONObject()
-            .put("context", JSONObject().put("client", clientInfo))
+            .put("context", ctx)
             .put("videoId", id)
             .put("contentCheckOk", true)
             .put("racyCheckOk", true)

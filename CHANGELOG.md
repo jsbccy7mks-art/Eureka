@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.99.56
+
+**Music videos: YouTube refusals handled, much dimmer, and lighter on the box.**
+
+- **YouTube is refusing Axon** (your test showed "confirm you're not a bot", which is YouTube blocking the request, probably by network). Axon now notices. While it lasts, Apple's previews come first: in the Videos row on artist pages, behind Now Playing, and on the Watch button. A YouTube video that can't play falls back to an Apple preview (of that video, or else of the artist) instead of a message.
+- **Settings says so.** Music video quality shows when YouTube is refusing, and the end of Test music videos says it plainly.
+- **Other ways of asking YouTube.** When the first way is refused, three more are tried one after another (experimental: they may be refused too). If one works, it is asked first for half an hour. The ten-minute pause only starts when all of them are refused.
+- **Dimmed a lot more.** Videos behind Now Playing and artist pages are now about 75 to 90% dark (they were 60 to 80%).
+- **Lighter overlay.** The song-colour gradient, the dimming and the soft edges are painted once into one small picture and drawn as a single layer, instead of several see-through layers over the video.
+- **Less redrawing on Now Playing.** The clock and progress bar update on their own, and the lyrics only redraw when the line changes, rather than the whole screen redrawing four times a second.
+- Not tried on a real TV yet; it only builds here. The extra YouTube routes and the smoothness gain are best guesses.
+
 ## 0.99.55
 
 **Two player fixes.**

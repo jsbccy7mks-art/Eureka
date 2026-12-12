@@ -16,10 +16,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -41,57 +46,67 @@ fun musicVideoCap(quality: Int = 0): Int = when (quality) {
 val MusicPageDark = Color(0xFF07080C)
 
 /**
- * Soft edges: the page's own colour fading in over the outer edges of whatever is behind it, so a
- * video melts into the page instead of stopping in a hard line. Plain drawing on top (no blending),
- * so it's safe over a video.
+ * Everything laid over a video behind a page, painted once into one small picture and drawn as a single
+ * layer (several see-through layers over a playing video are costly on a weak box):
+ * - with a [tint] (the song's colour, darkened), movie details' shade: deepest at the top left,
+ *   easing off across the picture, with a deeper band along the bottom for the controls;
+ * - otherwise the plain black [shade];
+ * - and, with an [edge] colour, the page's own colour fading in over the outer edges, so the video
+ *   melts into the page instead of stopping in a hard line.
+ * The gradients are smooth, so a quarter-size picture stretched to fit looks the same.
  */
 @Composable
-fun EdgeFade(modifier: Modifier = Modifier, color: Color = MusicPageDark, side: Float = 0.08f, vertical: Float = 0.14f) {
+private fun BackdropOverlay(shade: Brush?, tint: Color?, edge: Color?, modifier: Modifier = Modifier) {
     Box(
-        modifier.drawBehind {
-            val w = size.width
-            val h = size.height
-            val sw = w * side
-            val vh = h * vertical
-            fun ramp(): Array<Pair<Float, Color>> = arrayOf(
-                0f to color,
-                0.35f to color.copy(alpha = 0.62f),
-                0.7f to color.copy(alpha = 0.2f),
-                1f to color.copy(alpha = 0f),
-            )
-            val rev = arrayOf<Pair<Float, Color>>(
-                0f to color.copy(alpha = 0f),
-                0.3f to color.copy(alpha = 0.2f),
-                0.65f to color.copy(alpha = 0.62f),
-                1f to color,
-            )
-            drawRect(Brush.horizontalGradient(*ramp(), startX = 0f, endX = sw), size = Size(sw, h))
-            drawRect(Brush.horizontalGradient(*rev, startX = w - sw, endX = w), topLeft = Offset(w - sw, 0f), size = Size(sw, h))
-            drawRect(Brush.verticalGradient(*ramp(), startY = 0f, endY = vh), size = Size(w, vh))
-            drawRect(Brush.verticalGradient(*rev, startY = h - vh, endY = h), topLeft = Offset(0f, h - vh), size = Size(w, vh))
+        modifier.drawWithCache {
+            val w = size.width.toInt().coerceAtLeast(1)
+            val h = size.height.toInt().coerceAtLeast(1)
+            val sw = (w / 4).coerceAtLeast(2)
+            val sh = (h / 4).coerceAtLeast(2)
+            val bitmap = ImageBitmap(sw, sh)
+            CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(bitmap), Size(sw.toFloat(), sh.toFloat())) {
+                paintBackdrop(shade, tint, edge)
+            }
+            onDrawBehind {
+                drawImage(bitmap, dstSize = IntSize(w, h), filterQuality = FilterQuality.Low)
+            }
         },
     )
 }
 
-/**
- * The dimming over a video behind a page. Given a [tint] (the song's colour, darkened) it is laid like
- * movie details lays its shade: deepest at the top left, easing off across the picture, with a deeper
- * band along the bottom for the controls; otherwise the plain black [shade].
- */
-@Composable
-private fun BackdropShade(shade: Brush?, tint: Color?) {
+private fun DrawScope.paintBackdrop(shade: Brush?, tint: Color?, edge: Color?) {
     if (tint != null) {
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.linearGradient(
-                    0f to tint.copy(alpha = 0.88f), 0.5f to tint.copy(alpha = 0.58f), 1f to tint.copy(alpha = 0.44f),
-                    start = Offset.Zero, end = Offset.Infinite,
-                ),
+        drawRect(
+            Brush.linearGradient(
+                0f to tint.copy(alpha = 0.94f), 0.5f to tint.copy(alpha = 0.84f), 1f to tint.copy(alpha = 0.76f),
+                start = Offset.Zero, end = Offset.Infinite,
             ),
         )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to tint.copy(alpha = 0f), 1f to tint.copy(alpha = 0.8f))))
+        drawRect(Brush.verticalGradient(0.6f to tint.copy(alpha = 0f), 1f to tint.copy(alpha = 0.9f)))
     } else if (shade != null) {
-        Box(Modifier.fillMaxSize().background(shade))
+        drawRect(shade)
+    }
+    if (edge != null) {
+        val w = size.width
+        val h = size.height
+        val sw = w * 0.08f
+        val vh = h * 0.14f
+        val toClear = arrayOf(
+            0f to edge,
+            0.35f to edge.copy(alpha = 0.62f),
+            0.7f to edge.copy(alpha = 0.2f),
+            1f to edge.copy(alpha = 0f),
+        )
+        val fromClear = arrayOf(
+            0f to edge.copy(alpha = 0f),
+            0.3f to edge.copy(alpha = 0.2f),
+            0.65f to edge.copy(alpha = 0.62f),
+            1f to edge,
+        )
+        drawRect(Brush.horizontalGradient(*toClear, startX = 0f, endX = sw), size = Size(sw, h))
+        drawRect(Brush.horizontalGradient(*fromClear, startX = w - sw, endX = w), topLeft = Offset(w - sw, 0f), size = Size(sw, h))
+        drawRect(Brush.verticalGradient(*toClear, startY = 0f, endY = vh), size = Size(w, vh))
+        drawRect(Brush.verticalGradient(*fromClear, startY = h - vh, endY = h), topLeft = Offset(0f, h - vh), size = Size(w, vh))
     }
 }
 
@@ -122,7 +137,7 @@ fun ClipBackdrop(
     url: String,
     modifier: Modifier = Modifier,
     paused: Boolean = false,
-    shade: Brush? = Brush.horizontalGradient(listOf(Color(0x99000000), Color(0xCC000000))),
+    shade: Brush? = Brush.horizontalGradient(listOf(Color(0xD0000000), Color(0xE8000000))),
     edge: Color? = MusicPageDark,
     tint: Color? = null,
 ) {
@@ -165,8 +180,7 @@ fun ClipBackdrop(
             onRelease = { view -> player.clearVideoTextureView(view) },
             modifier = Modifier.requiredSize(w, h),
         )
-        BackdropShade(shade, tint)
-        if (edge != null) EdgeFade(Modifier.fillMaxSize(), edge)
+        BackdropOverlay(shade, tint, edge, Modifier.fillMaxSize())
     }
 }
 
@@ -184,7 +198,7 @@ fun MusicVideoBackdrop(
     follow: Boolean = false,
     startMs: Long = 0L,
     paused: Boolean = false,
-    shade: Brush? = Brush.horizontalGradient(listOf(Color(0x99000000), Color(0xCC000000))),
+    shade: Brush? = Brush.horizontalGradient(listOf(Color(0xD0000000), Color(0xE8000000))),
     edge: Color? = MusicPageDark,
     tint: Color? = null,
     /** Called when YouTube won't give (or won't play) this video, so the caller can show something else. */
@@ -214,10 +228,7 @@ fun MusicVideoBackdrop(
             )
             if (shade != null || edge != null || tint != null) {
                 val a by animateFloatAsState(if (shown) 1f else 0f, tween(900), label = "dim")
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = a }) {
-                    BackdropShade(shade, tint)
-                    if (edge != null) EdgeFade(Modifier.fillMaxSize(), edge)
-                }
+                BackdropOverlay(shade, tint, edge, Modifier.fillMaxSize().graphicsLayer { alpha = a })
             }
         }
         // Stay within a moment of the song (a different cut of it is fine: it just re-joins now and then).

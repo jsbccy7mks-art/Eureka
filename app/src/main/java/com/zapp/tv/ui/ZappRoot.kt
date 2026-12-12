@@ -858,10 +858,16 @@ fun ZappRoot(vm: AppViewModel) {
             // An Apple preview is a plain file; a YouTube video falls back to the preview if it won't play,
             // and is never handed to YouTube's web player (it refuses most music videos).
             val apple = v.addonId == com.zapp.tv.data.MusicDiscovery.CLIP
+            val lookup: suspend () -> String? = {
+                vm.musicDiscovery.videoPreview(v.title, v.artist)
+                    ?: vm.musicDiscovery.artistPreviews(v.artist).firstOrNull()?.url
+            }
             FullTrailer(
                 v.id, label = "Music video", maxHeight = 1080,
                 directUrl = if (apple) v.streamUrl else null,
                 fallbackUrl = if (apple) null else v.streamUrl,
+                // YouTube refusing (a bot check) leaves Apple's preview of this video, or else of the artist's.
+                fallbackLookup = if (apple) null else lookup,
                 webFallback = false, stallMs = 20_000L,
             ) { music.closeVideo() }
         }
