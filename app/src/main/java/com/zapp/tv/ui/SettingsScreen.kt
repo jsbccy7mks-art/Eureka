@@ -3087,7 +3087,7 @@ internal fun TextResultDialog(title: String, text: String, onClose: () -> Unit) 
  * on the right where its value is. The current one is ticked and focused; OK picks, Back closes.
  */
 @Composable
-internal fun ChoiceDropdown(options: List<String>, selected: Int, onSelect: (Int) -> Unit, onClose: () -> Unit, swatches: List<Color>? = null) {
+internal fun ChoiceDropdown(options: List<String>, selected: Int, onSelect: (Int) -> Unit, onClose: () -> Unit, swatches: List<Color>? = null, alignStart: Boolean = false) {
     val requesters = remember(options) { options.map { FocusRequester() } }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (selected - 2).coerceAtLeast(0))
     LaunchedEffect(Unit) {
@@ -3095,7 +3095,7 @@ internal fun ChoiceDropdown(options: List<String>, selected: Int, onSelect: (Int
         requesters.getOrNull(selected.coerceAtLeast(0))?.tryRequest()
     }
     val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.roundToPx() }
-    val position = remember(gap) {
+    val position = remember(gap, alignStart) {
         object : androidx.compose.ui.window.PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: androidx.compose.ui.unit.IntRect,
@@ -3103,7 +3103,7 @@ internal fun ChoiceDropdown(options: List<String>, selected: Int, onSelect: (Int
                 layoutDirection: androidx.compose.ui.unit.LayoutDirection,
                 popupContentSize: androidx.compose.ui.unit.IntSize,
             ): androidx.compose.ui.unit.IntOffset {
-                val x = (anchorBounds.right - popupContentSize.width).coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+                val x = (if (alignStart) anchorBounds.left else anchorBounds.right - popupContentSize.width).coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
                 val below = anchorBounds.bottom + gap
                 val y = if (below + popupContentSize.height <= windowSize.height) below
                 else (anchorBounds.top - gap - popupContentSize.height).coerceAtLeast(0)

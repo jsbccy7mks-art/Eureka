@@ -209,6 +209,24 @@ fun HomeScreen(
         }
     }
 
+    // The Showcase look puts a featured title across the top of Home: today's pick from the first
+    // catalogue (a different one each day), or the first of a kids profile's rows.
+    val showcase = LookState.look == Look.Showcase
+    val heroFocus = remember { FocusRequester() }
+    val firstCatalogRef = if (showcase && !kids) rows.firstNotNullOfOrNull { r -> catalogs.firstOrNull { it.key == r.id } } else null
+    val catalogPick by produceState<MetaPreview?>(null, firstCatalogRef?.key) {
+        val ref = firstCatalogRef ?: return@produceState
+        val list = mvm.cachedPage(ref) ?: runCatching { mvm.page(ref, 0) }.getOrNull().orEmpty()
+        val pool = list.filter { it.background != null }.ifEmpty { list }.take(6)
+        value = if (pool.isEmpty()) null else pool[(java.time.LocalDate.now().toEpochDay() % pool.size).toInt()]
+    }
+    val kidsPick = if (showcase && kids) kidsRows.values.firstNotNullOfOrNull { it.items.firstOrNull() } else null
+    var heroMeta by remember { mutableStateOf<MetaPreview?>(null) }
+    // Once chosen it stays, so the header doesn't change under you as the rest of Home fills in.
+    val heroCandidate = kidsPick ?: catalogPick
+    LaunchedEffect(heroCandidate?.id) { if (heroMeta == null && heroCandidate != null) heroMeta = heroCandidate }
+    val hasHero = showcase && heroMeta != null
+
     // Focus moves are kept out of this screen's own drawing (read only where they're used), so moving
     // one card along doesn't rebuild every row on Home.
     val focusedState = remember { mutableStateOf<HeroItem?>(null) }
@@ -265,7 +283,7 @@ fun HomeScreen(
     var moves by movesState
     val fresh by remember { androidx.compose.runtime.derivedStateOf { movesState.intValue <= 1 } }
     val firstRowId = rows.firstOrNull()?.id
-    LaunchedEffect(focusTick, firstRowId, OverlayFocus.open) {
+    LaunchedEffect(focusTick, firstRowId, OverlayFocus.open, hasHero) {
         val tickChanged = focusTick != handledTick
         handledTick = focusTick
         // A See all grid is open: it looks after its own focus.
@@ -275,6 +293,8 @@ fun HomeScreen(
         }
         val first = rows.firstOrNull()
         val start = when {
+            // Showcase: the header's Play button.
+            hasHero -> HomeFocus(HERO_ROW, "")
             first == null -> null
             first.id == CONTINUE_ROW -> HomeFocus(first.id, continueItems.firstOrNull()?.videoId.orEmpty())
             else -> HomeFocus(first.id, "")
@@ -286,31 +306,30 @@ fun HomeScreen(
             else -> null
         }
         if (OverlayFocus.open) return@LaunchedEffect
-        if (target != null) pending = target else if (rows.isEmpty()) emptyFocus.tryRequest()
+        if (target != null && target.rowKey == HERO_ROW) {
+            // The header isn't a row: it takes focus itself (once it has been drawn).
+            pending = null
+            delay(80)
+            heroFocus.tryRequest()
+        } else if (target != null) pending = target else if (rows.isEmpty()) emptyFocus.tryRequest()
     }
 
     // Back from further down first returns to the top row; Back again goes to the sidebar.
     var topTick by remember { mutableIntStateOf(0) }
     val firstRowKey = rows.firstOrNull()?.id
-    val atTop by remember(firstRowKey) { androidx.compose.runtime.derivedStateOf { lastFocusState.value == null || lastFocusState.value?.rowKey == firstRowKey } }
+    // (With the Showcase header, the header is the top.)
+    val topKey = if (hasHero) HERO_ROW else firstRowKey
+    val atTop by remember(topKey) { androidx.compose.runtime.derivedStateOf { lastFocusState.value == null || lastFocusState.value?.rowKey == topKey } }
     androidx.activity.compose.BackHandler(enabled = !atTop && rows.isNotEmpty()) {
         val first = rows.firstOrNull() ?: return@BackHandler
         topTick++
-        pending = if (first.id == CONTINUE_ROW) HomeFocus(first.id, continueItems.firstOrNull()?.videoId.orEmpty()) else HomeFocus(first.id, "")
+        // (With the Showcase header, the layout scrolls to the top and the header takes focus: topTick.)
+        if (!hasHero) {
+            pending = if (first.id == CONTINUE_ROW) HomeFocus(first.id, continueItems.firstOrNull()?.videoId.orEmpty()) else HomeFocus(first.id, "")
+        }
     }
 
-    ImmersiveLayout(
-        mvm = mvm,
-        focused = { focusedState.value },
-        header = when {
-            rows.isNotEmpty() -> null
-            kids -> ({ KidsEmptyHero(mvm.tmdb.enabled) })
-            else -> ({ EmptyHero(emptyFocus, onOpenAddons) })
-        },
-        scrollToTop = if (fresh) firstRowId else null,
-        topTick = topTick,
-        topRight = { ClockAndAvatar(mvm) },
-    ) {
+    val homeRows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         items(rows, key = { it.id }) { row ->
             if (row.id == CONTINUE_ROW) {
                 ContinueRow(
@@ -630,6 +649,40 @@ fun HomeScreen(
             }
         }
     }
+    val emptyHeader: (@androidx.compose.runtime.Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = when {
+        rows.isNotEmpty() -> null
+        kids -> ({ KidsEmptyHero(mvm.tmdb.enabled) })
+        else -> ({ EmptyHero(emptyFocus, onOpenAddons) })
+    }
+    if (showcase) {
+        ShowcaseLayout(
+            mvm = mvm,
+            featured = heroMeta,
+            heroFocus = heroFocus,
+            focused = { focusedState.value },
+            focusRow = { lastFocusState.value?.rowKey },
+            rowKeys = rows.map { it.id },
+            topTick = topTick,
+            onHeroFocus = { m ->
+                focused = HeroItem(m, "Featured")
+                lastFocus = HomeFocus(HERO_ROW, "")
+                moves++
+            },
+            onOpen = onOpenTitle,
+            header = emptyHeader,
+            rows = homeRows,
+        )
+    } else {
+        ImmersiveLayout(
+            mvm = mvm,
+            focused = { focusedState.value },
+            header = emptyHeader,
+            scrollToTop = if (fresh) firstRowId else null,
+            topTick = topTick,
+            topRight = { ClockAndAvatar(mvm) },
+            rows = homeRows,
+        )
+    }
 
     // See all, for a kids row: everything in it, in a grid that keeps loading as you go down.
     seeAll?.let { (id, title) ->
@@ -872,6 +925,26 @@ internal fun MetaRow(
     /** Home's rows go one card further before they slide; Discover's slide at the middle. */
     slideLater: Boolean = true,
 ) {
+    // Home in the Showcase look: the card you're on opens up (poster rows; the wide ones stay as they are).
+    val showcase = LocalShowcase.current
+    if (showcase != null && !landscape && upNext == null) {
+        ShowcaseRow(
+            mvm = showcase,
+            title = title,
+            subtitle = null,
+            items = items,
+            posterWidth = cardWidth(size, false),
+            gap = FocusStyle.rowGap(size),
+            pendingId = pendingId,
+            onPendingDone = onPendingDone,
+            onFocusItem = onFocusItem,
+            onOpen = onOpen,
+            onLongPress = onLongPress,
+            onSeeAll = if (items.size >= 3) onSeeAll else null,
+            badges = badges,
+        )
+        return
+    }
     val memory = rememberFocusMemory()
     val width = cardWidth(size, landscape)
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()

@@ -113,7 +113,8 @@ enum class Look(val id: String, val label: String, val blurb: String, val defaul
     Axon("axon", "Axon (today's style)", "Your colour theme and appearance settings, as they are.", HeroStyle.Classic, DetailStyle.Classic),
     Cinema("cinema", "Cinema", "True black with a colour of your choice, film-poster lettering and a billboard header.", HeroStyle.Billboard, DetailStyle.Billboard),
     Bold("bold", "Bold streaming", "Pure black, big bold type, one red accent and a billboard header.", HeroStyle.Billboard, DetailStyle.Billboard),
-    Adaptive("adaptive", "Adaptive art", "The page glows in the colours of the title you're on, with a poster stage header.", HeroStyle.PosterStage, DetailStyle.Poster);
+    Adaptive("adaptive", "Adaptive art", "The page glows in the colours of the title you're on, with a poster stage header.", HeroStyle.PosterStage, DetailStyle.Poster),
+    Showcase("showcase", "Showcase", "A bar across the top instead of the sidebar, a wide header, and cards that open up to show the title's synopsis and trailer.", HeroStyle.Billboard, DetailStyle.Billboard);
 
     companion object {
         fun byId(id: String?): Look = entries.firstOrNull { it.id == id } ?: Axon
@@ -168,7 +169,7 @@ object LookState {
     val Gold: Color get() = cinemaTone.signal
 
     /** How round corners are: 1 is Axon's; Cinema is sharp, Bold tighter, Adaptive art softer. */
-    val corners: Float get() = when (look) { Look.Axon -> 1f; Look.Cinema -> 0.3f; Look.Bold -> 0.55f; Look.Adaptive -> 1.3f }
+    val corners: Float get() = when (look) { Look.Axon -> 1f; Look.Cinema -> 0.3f; Look.Bold -> 0.55f; Look.Adaptive -> 1.3f; Look.Showcase -> 1.2f }
 
     /** Thickness of progress lines: Cinema fine, Bold heavy. */
     val lineThickness: Dp get() = when (look) { Look.Cinema -> 2.dp; Look.Bold -> 4.dp; else -> 3.dp }
@@ -182,6 +183,8 @@ object LookState {
         Look.Cinema -> Gold
         Look.Bold -> ZappColors.Brand1
         Look.Adaptive -> ArtTint.color?.let { lerp(it, Color.White, 0.3f) }
+        // Showcase's outline is plain white, like the cards you're on in the big streaming apps.
+        Look.Showcase -> Color.White
         Look.Axon -> null
     }
 
@@ -219,6 +222,13 @@ object LookState {
                 FocusStyle.artGlow = true
                 FocusStyle.titleFont = 1
                 FocusStyle.glowLevel = 2
+            }
+            Look.Showcase -> {
+                // Your own colour theme stays; the page is black with the title's colour washing down from the top.
+                FocusStyle.trueBlack = true
+                FocusStyle.artGlow = true
+                FocusStyle.titleFont = 1
+                FocusStyle.glowLevel = 1
             }
         }
     }
@@ -260,6 +270,11 @@ fun DrawScope.drawLookGlow(look: Look, s: Float, c1: Color, c2: Color) {
                     radius = w * 0.75f,
                 ),
             )
+        }
+        Look.Showcase -> {
+            // The title's colour at the top, melting down to black, as the wide header's glow.
+            val a = LookState.tame(c1)
+            drawRect(Brush.verticalGradient(0f to a.copy(alpha = 0.46f * s), 0.4f to a.copy(alpha = 0.16f * s), 0.8f to Color.Transparent))
         }
         Look.Adaptive -> {
             val a = LookState.tame(c1)

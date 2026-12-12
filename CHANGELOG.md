@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.46
+
+- New look: Showcase (Settings, Appearance, Look). The sidebar becomes a bar across the top: your profile, Search, then Home, Live TV and Music, and More, a drop-down with Discover, Picks, Library, Collections and Settings. The bar takes the colour of the title you're on. Up from the top of a page reaches it, Down goes back to the page, and Back goes to it too.
+- Showcase Home opens with a wide rounded header: a featured title (a different one each day, from your first catalogue) with its logo, year, rating, genres and synopsis, and Play and More info buttons, with the first row peeking in underneath. For now both buttons open the title's page, where you pick a source.
+- Showcase rows: the card you're on opens up into a wide card at the front of its row (the others stay posters), showing the title's backdrop and logo. After the usual wait (your Trailers settings) its trailer plays inside the card, never cropped or zoomed. Under the row, the title's year, runtime, genres, rating and synopsis. Rows glide so the one you're on sits just under the bar. Top 10 rows, wide rows, Continue watching and Sports keep their usual cards for now.
+- Other looks are unchanged.
+
 ## 0.99.45
 
 - Fixed a crash when opening Live TV: if the channel list reloaded at the wrong moment while Axon was picking the channel to focus, it closed with "Illegal attempt to access index 0". It now just waits for the list. The same lookup in the guide and the Live player's channel list is safe too.

@@ -625,7 +625,10 @@ fun ZappRoot(vm: AppViewModel) {
                 }
                 // Switching profile: the remote waits until the new Home is ready.
                 if (switchingTo != null) return@onPreviewKeyEvent true
-                if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionLeft) {
+                // (With the top bar in place of the sidebar, it's Up that heads for it.)
+                if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                    (e.key == androidx.compose.ui.input.key.Key.DirectionLeft || (LookState.look == Look.Showcase && e.key == androidx.compose.ui.input.key.Key.DirectionUp))
+                ) {
                     railIntentAt = System.currentTimeMillis()
                 }
                 if (e.key == androidx.compose.ui.input.key.Key.DirectionLeft || e.key == androidx.compose.ui.input.key.Key.DirectionRight ||
@@ -691,7 +694,8 @@ fun ZappRoot(vm: AppViewModel) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .padding(start = RailWidth),
+                        // Showcase: the bar is across the top, so the pages sit under it, not beside a rail.
+                        .padding(start = if (LookState.look == Look.Showcase) 0.dp else RailWidth, top = if (LookState.look == Look.Showcase) TopBarHeight else 0.dp),
                 ) {
                     // Each profile gets its pages built fresh (nothing carried over from the last one).
                     androidx.compose.runtime.key(mvm.settings.profileId) {
@@ -792,11 +796,30 @@ fun ZappRoot(vm: AppViewModel) {
                         railTick++
                     }
                 }
+                val navLocked = (railTick >= 0 && System.currentTimeMillis() < railLockUntil) || detail != null || playRequest != null || collectionOpen != null || rateAFew || WhatsNewState.notes != null
+                val navDests = Dest.entries.filter { (!kids || (it != Dest.Live && it != Dest.Music)) && (it != Dest.Collections || (mvm.tmdb.enabled && mvm.settings.libraryCollections)) }
+                val navProfile = mvm.currentProfile?.takeIf { profiles.size > 1 || it.kids }
+                if (LookState.look == Look.Showcase) {
+                    TopNav(
+                        locked = navLocked,
+                        dests = navDests,
+                        profile = navProfile,
+                        onProfiles = { choosingProfile = true },
+                        current = dest,
+                        updateReady = vm.update is UpdateState.Available,
+                        railFocus = railFocus,
+                        onOpenChange = { railFocused = it },
+                        intended = { System.currentTimeMillis() - railIntentAt < 700 },
+                        onStray = { requestContentFocus(0) },
+                        onDown = { NavShortcuts.down() },
+                        onSelect = { open(it) },
+                    )
+                } else {
                 Sidebar(
-                    locked = (railTick >= 0 && System.currentTimeMillis() < railLockUntil) || detail != null || playRequest != null || collectionOpen != null || rateAFew || WhatsNewState.notes != null,
+                    locked = navLocked,
                     onRight = { requestContentFocus(0) },
-                    dests = Dest.entries.filter { (!kids || (it != Dest.Live && it != Dest.Music)) && (it != Dest.Collections || (mvm.tmdb.enabled && mvm.settings.libraryCollections)) },
-                    profile = mvm.currentProfile?.takeIf { profiles.size > 1 || it.kids },
+                    dests = navDests,
+                    profile = navProfile,
                     onProfiles = { choosingProfile = true },
                     current = dest,
                     updateReady = vm.update is UpdateState.Available,
@@ -813,6 +836,7 @@ fun ZappRoot(vm: AppViewModel) {
                         music.fullScreen = true
                     },
                 )
+                }
             }
         }
 
@@ -1293,7 +1317,7 @@ private fun Sidebar(
         Look.Cinema -> LookState.Gold
         Look.Bold -> Color.White
         Look.Adaptive -> androidx.compose.ui.graphics.lerp(sideTint, Color.White, 0.35f)
-        Look.Axon -> ZappColors.Text
+        Look.Axon, Look.Showcase -> ZappColors.Text
     }
     // One highlight that glides from item to item (instead of each item lighting up on its own).
     // Each item says where it is; the one with focus is where the highlight heads.
@@ -1533,7 +1557,7 @@ private fun Sidebar(
                                 Modifier
                                     .padding(start = 3.dp)
                                     .width(when (look) { Look.Cinema -> 2.dp; Look.Bold -> 3.dp; else -> 3.dp })
-                                    .height(when (look) { Look.Cinema -> 16.dp; Look.Bold -> 18.dp; Look.Adaptive -> 18.dp; Look.Axon -> 16.dp })
+                                    .height(when (look) { Look.Cinema -> 16.dp; Look.Bold -> 18.dp; Look.Adaptive -> 18.dp; Look.Axon, Look.Showcase -> 16.dp })
                                     .clip(RoundedCornerShape(50))
                                     .background(
                                         if (selected && !focused) markBrush

@@ -883,6 +883,29 @@ fun CatalogRow(
 
     if (failed || (!loading && items.isEmpty())) return
 
+    // Home in the Showcase look: the card you're on opens up (poster rows; Top 10 and wide rows stay as they are).
+    val showcase = LocalShowcase.current
+    if (showcase != null && !landscape && !top10) {
+        val dislikedTitles = mvm.ratings.byId.filterValues { it.rating == com.zapp.tv.data.Rating.Dislike }.keys
+        val inOrder = if (dislikedTitles.isEmpty()) items.toList() else items.sortedBy { if (it.id in dislikedTitles) 1 else 0 }
+        ShowcaseRow(
+            mvm = mvm,
+            title = title,
+            subtitle = subtitle,
+            items = inOrder,
+            posterWidth = width,
+            gap = FocusStyle.rowGap(size),
+            pendingId = pendingId,
+            onPendingDone = onPendingDone,
+            onFocusItem = onFocusItem,
+            onOpen = onOpen,
+            onLongPress = onLongPress,
+            onNearEnd = { if (!loading && !exhausted) requestMore++ },
+            onSeeAll = if (items.size > 25) onSeeAll else null,
+        )
+        return
+    }
+
     Column {
         RowHeader(title, subtitle)
         val numbered = top10 && !landscape
