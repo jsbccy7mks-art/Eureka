@@ -51,8 +51,9 @@ val MusicPageDark = Color(0xFF07080C)
  * - with a [tint] (the song's colour, darkened), movie details' shade: deepest at the top left,
  *   easing off across the picture, with a deeper band along the bottom for the controls;
  * - otherwise the plain black [shade];
- * - and, with an [edge] colour, the page's own colour fading in over the outer edges, so the video
- *   melts into the page instead of stopping in a hard line.
+ * - and, with an [edge] colour, the page's own colour fading in from the left and the bottom only (the
+ *   top and right run off the screen), so the video melts into the page like a streaming app's header
+ *   and never looks like a box.
  * The gradients are smooth, so a quarter-size picture stretched to fit looks the same.
  */
 @Composable
@@ -75,7 +76,9 @@ private fun BackdropOverlay(shade: Brush?, tint: Color?, edge: Color?, modifier:
 }
 
 private fun DrawScope.paintBackdrop(shade: Brush?, tint: Color?, edge: Color?) {
+    val w = size.width
     if (tint != null) {
+        // The song's colour: deepest at the top left, easing off across the picture, deeper along the bottom.
         drawRect(
             Brush.linearGradient(
                 0f to tint.copy(alpha = 0.94f), 0.5f to tint.copy(alpha = 0.84f), 1f to tint.copy(alpha = 0.76f),
@@ -87,26 +90,15 @@ private fun DrawScope.paintBackdrop(shade: Brush?, tint: Color?, edge: Color?) {
         drawRect(shade)
     }
     if (edge != null) {
-        val w = size.width
-        val h = size.height
-        val sw = w * 0.08f
-        val vh = h * 0.14f
-        val toClear = arrayOf(
-            0f to edge,
-            0.35f to edge.copy(alpha = 0.62f),
-            0.7f to edge.copy(alpha = 0.2f),
-            1f to edge.copy(alpha = 0f),
+        // A hero, not a frame: the picture runs off the top and the right of the screen, and only the
+        // left (a short, light fade) and the bottom melt into the page.
+        drawRect(
+            Brush.horizontalGradient(
+                0f to edge.copy(alpha = 0.55f), 0.12f to edge.copy(alpha = 0.3f), 0.3f to edge.copy(alpha = 0.1f), 0.5f to edge.copy(alpha = 0f),
+                startX = 0f, endX = w,
+            ),
         )
-        val fromClear = arrayOf(
-            0f to edge.copy(alpha = 0f),
-            0.3f to edge.copy(alpha = 0.2f),
-            0.65f to edge.copy(alpha = 0.62f),
-            1f to edge,
-        )
-        drawRect(Brush.horizontalGradient(*toClear, startX = 0f, endX = sw), size = Size(sw, h))
-        drawRect(Brush.horizontalGradient(*fromClear, startX = w - sw, endX = w), topLeft = Offset(w - sw, 0f), size = Size(sw, h))
-        drawRect(Brush.verticalGradient(*toClear, startY = 0f, endY = vh), size = Size(w, vh))
-        drawRect(Brush.verticalGradient(*fromClear, startY = h - vh, endY = h), topLeft = Offset(0f, h - vh), size = Size(w, vh))
+        drawRect(Brush.verticalGradient(0.7f to edge.copy(alpha = 0f), 1f to edge.copy(alpha = 0.6f)))
     }
 }
 

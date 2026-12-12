@@ -69,6 +69,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Tells the Music page which cover has focus, so the page can take on its colours. */
+/** Cards on Music pages: a cover, a round artist, a music video. */
+private val CoverSize = 144.dp
+private val ArtistSize = 112.dp
+private val VideoWidth = 208.dp
+
 private val LocalArtFocus = androidx.compose.runtime.staticCompositionLocalOf<(String?) -> Unit> { {} }
 
 /** A page opened from search: an album, an artist or a playlist. */
@@ -167,10 +172,27 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
         val recent = vm.musicHistory.recent()
         val rows = java.util.concurrent.ConcurrentHashMap<String, com.zapp.tv.data.MusicRow>()
         value.forEach { rows[it.id] = it }
-        val order = listOf("mixes", "recent", "ytLiked", "ytPlaylists", "ukSongs", "ukAlbums", "more", "world", "releases", "similar")
+        // Yours first (mixes, what you play, what you like), then moods, then what's on in the charts.
+        val order = listOf("mixes", "recent", "because", "likes", "artists", "rediscover", "moods", "ytLiked", "ytPlaylists", "more", "similar", "ukSongs", "releases", "ukAlbums", "world")
         fun publish() { value = order.mapNotNull { rows[it] }.filter { it.tracks.isNotEmpty() || it.albums.isNotEmpty() || it.artists.isNotEmpty() || it.playlists.isNotEmpty() } }
+        val liked = vm.musicLibrary.likedSongs()
+        fun trackKey(t: MusicTrack) = t.title.lowercase() + "|" + t.artist.lowercase()
         if (recent.isNotEmpty()) rows["recent"] = com.zapp.tv.data.MusicRow("recent", "Recently played", tracks = recent.take(20))
-        d.mixes(recent).takeIf { it.isNotEmpty() }?.let { rows["mixes"] = com.zapp.tv.data.MusicRow("mixes", "Made for you", playlists = it) }
+        d.mixes(recent, liked).takeIf { it.isNotEmpty() }?.let { rows["mixes"] = com.zapp.tv.data.MusicRow("mixes", "Made for you", playlists = it) }
+        if (liked.isNotEmpty()) rows["likes"] = com.zapp.tv.data.MusicRow("likes", "Your liked songs", tracks = liked.take(30))
+        // Liked songs you haven't played lately, for finding them again.
+        val played = recent.map(::trackKey).toSet()
+        liked.filterNot { trackKey(it) in played }.shuffled().take(20).takeIf { it.size >= 4 }
+            ?.let { rows["rediscover"] = com.zapp.tv.data.MusicRow("rediscover", "Rediscover your likes", tracks = it) }
+        // The artists you like most (plays and likes together), with a picture from one of their songs.
+        d.topArtists(recent, 12, liked).takeIf { it.size >= 3 }?.let { names ->
+            val pool = liked + recent
+            rows["artists"] = com.zapp.tv.data.MusicRow(
+                "artists", "Your artists",
+                artists = names.map { n -> com.zapp.tv.data.MusicArtist("q:$n", n, pool.firstOrNull { it.artist.contains(n, true) && it.artwork != null }?.artwork, emptyList(), com.zapp.tv.data.MusicDiscovery.UNMATCHED) },
+            )
+        }
+        rows["moods"] = com.zapp.tv.data.MusicRow("moods", "Moods", playlists = d.moodMixes())
         publish()
         val lead = recent.firstOrNull { it.artist.isNotBlank() }?.artist
         kotlinx.coroutines.coroutineScope {
@@ -182,6 +204,11 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
             launch { rows["ukAlbums"] = com.zapp.tv.data.MusicRow("ukAlbums", "Top albums in the UK", albums = d.ukAlbums()); publish() }
             launch { rows["world"] = com.zapp.tv.data.MusicRow("world", "Worldwide chart", tracks = d.worldChart()); publish() }
             launch { rows["releases"] = com.zapp.tv.data.MusicRow("releases", "New releases", albums = d.newReleases()); publish() }
+            // Songs like one you liked (a different one each day).
+            liked.takeIf { it.isNotEmpty() }?.let { l ->
+                val pick = l[((System.currentTimeMillis() / 86_400_000L) % l.size).toInt()]
+                launch { rows["because"] = com.zapp.tv.data.MusicRow("because", "Because you liked ${pick.title}", tracks = d.similarSongs(pick.artist)); publish() }
+            }
             if (lead != null) {
                 launch { rows["more"] = com.zapp.tv.data.MusicRow("more", "More like $lead", tracks = d.similarSongs(lead)); publish() }
                 launch { rows["similar"] = com.zapp.tv.data.MusicRow("similar", "Artists like $lead", artists = d.similarArtists(lead)); publish() }
@@ -225,7 +252,7 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
     val musicHead: @Composable () -> Unit = {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Music", fontSize = TextSize.Page, fontWeight = FontWeight.SemiBold)
+                Text("Music", fontSize = TextSize.Page, fontWeight = FontWeight.SemiBold, fontFamily = if (LookState.look == Look.Cinema) CinemaFont else null)
                 Spacer(Modifier.width(28.dp))
                 Box(Modifier.trackedFocusRequester(tabsFocus).focusGroup()) {
                     // Now playing (while something is) opens the player full screen; the others change the page.
@@ -259,8 +286,35 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                 is MusicPage.Artist -> ArtistPage(vm, music, page.artist, onMenu, pageFocus) { pages += it }
                 is MusicPage.Playlist -> PlaylistPage(vm, music, page.playlist, onMenu, pageFocus)
                 MusicPage.Liked -> {
-                    val liked = remember(libVersion) { lib.likedSongs() }
-                    TrackListPage(music, liked.firstOrNull()?.artwork, false, "YOUR LIBRARY", "Liked songs", "${liked.size} songs", null, liked, onMenu, pageFocus)
+                    val all = remember(libVersion) { lib.likedSongs() }
+                    // Newest likes first; A to Z by title; or grouped by artist.
+                    var sort by remember { mutableStateOf(0) }
+                    val liked = remember(all, sort) {
+                        when (sort) {
+                            1 -> all.sortedBy { it.title.lowercase() }
+                            2 -> all.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() }))
+                            else -> all
+                        }
+                    }
+                    TrackListPage(
+                        music, all.firstOrNull()?.artwork, false, "YOUR LIBRARY", "Liked songs", "${liked.size} songs", null, liked, onMenu, pageFocus,
+                        extra = {
+                            if (all.size >= 3) {
+                                ZButton("Liked Mix", {
+                                    pages += MusicPage.Playlist(
+                                        MusicPlaylist(com.zapp.tv.data.MusicDiscovery.LIKED_MIX, "Liked Mix", "Your likes, and more like them", all.firstOrNull { it.artwork != null }?.artwork, null, com.zapp.tv.data.MusicDiscovery.MIX),
+                                    )
+                                })
+                            }
+                            ZButton("Sort: " + listOf("Newest", "A to Z", "Artist")[sort], { sort = (sort + 1) % 3 })
+                            if (all.isNotEmpty()) {
+                                ZButton("Save as playlist", {
+                                    lib.createWith("Liked songs", all)
+                                    vm.showToast("Saved ${all.size} songs as a playlist")
+                                }, style = ButtonStyle.Quiet)
+                            }
+                        },
+                    )
                 }
                 is MusicPage.Own -> {
                     val pl = remember(libVersion, page.id) { lib.own().firstOrNull { it.id == page.id } }
@@ -287,8 +341,8 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                             MusicKeys(query, { wantResult = false; query = it }, field)
                             Spacer(Modifier.width(28.dp))
                             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-                            val artistCols = ((maxWidth + 14.dp) / (140.dp + 14.dp)).toInt().coerceAtLeast(1)
-                            val coverCols = ((maxWidth + 14.dp) / (176.dp + 14.dp)).toInt().coerceAtLeast(1)
+                            val artistCols = ((maxWidth + 14.dp) / (ArtistSize + 14.dp)).toInt().coerceAtLeast(1)
+                            val coverCols = ((maxWidth + 14.dp) / (CoverSize + 14.dp)).toInt().coerceAtLeast(1)
                             MinimalScrolling { LazyColumn(
                                 Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -364,25 +418,34 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                 } else PivotScrolling(110.dp, stillAtTop = { homeState.firstVisibleItemIndex == 0 && homeState.firstVisibleItemScrollOffset == 0 }) { LazyColumn(
                     state = homeState.also { MusicTestHooks.page = it },
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 110.dp),
                 ) {
                     item(key = "head") { musicHead() }
                     if (section == "library") libraryRows(this, vm, lib, libVersion, music, onMenu, { artistMenuFor = it }) { pages += it }
                     if (section == "home") {
-                        // The banner: your mix, or the UK's number one.
+                        // The banner: the song you were last on (with your mix beside it), or your mix, or the UK's number one.
                         val mix = homeRows.firstOrNull { it.id == "mixes" }?.playlists?.firstOrNull()
+                        val last = homeRows.firstOrNull { it.id == "recent" }?.tracks?.firstOrNull()
                         val top = homeRows.firstOrNull { it.id == "ukSongs" }?.tracks
-                        if (mix != null || !top.isNullOrEmpty()) item(key = "hero") {
-                            if (mix != null) {
+                        fun playMix(m: MusicPlaylist) {
+                            scope.launch {
+                                val t = runCatching { vm.musicDiscovery.mixTracks(m.id, vm.musicHistory.recent(), lib.likedSongs()) }.getOrDefault(emptyList())
+                                if (t.isNotEmpty()) music.play(t, 0) else vm.showToast("Couldn't make your mix just now")
+                            }
+                        }
+                        if (last != null || mix != null || !top.isNullOrEmpty()) item(key = "hero") {
+                            if (last != null) {
+                                Featured(
+                                    kicker = "PICK UP WHERE YOU LEFT OFF", title = last.title, sub = last.artist, art = last.artwork,
+                                    onPlay = { music.playOrOpenRadio(last) },
+                                    onOpen = if (mix != null) ({ pages += MusicPage.Playlist(mix) }) else null,
+                                    openLabel = "Your Mix",
+                                )
+                            } else if (mix != null) {
                                 Featured(
                                     kicker = "MADE FOR YOU", title = mix.title, sub = mix.creator.orEmpty(), art = mix.artwork,
-                                    onPlay = {
-                                        scope.launch {
-                                            val t = runCatching { vm.musicDiscovery.mixTracks(mix.id, vm.musicHistory.recent()) }.getOrDefault(emptyList())
-                                            if (t.isNotEmpty()) music.play(t, 0) else vm.showToast("Couldn't make your mix just now")
-                                        }
-                                    },
+                                    onPlay = { playMix(mix) },
                                     onOpen = { pages += MusicPage.Playlist(mix) },
                                 )
                             } else if (top != null) {
@@ -411,7 +474,7 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                                     MusicLabel(row.title)
                                     MusicRow {
                                         when {
-                                            row.id == "mixes" -> itemsIndexed(row.playlists, key = { i, p -> "mix$i:${p.id}" }) { _, p ->
+                                            row.id == "mixes" || row.id == "moods" -> itemsIndexed(row.playlists, key = { i, p -> "mix$i:${p.id}" }) { _, p ->
                                                 MixCard(p) { pages += MusicPage.Playlist(p) }
                                             }
                                             row.tracks.isNotEmpty() -> itemsIndexed(row.tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
@@ -678,75 +741,119 @@ private fun TrackMenu(t: MusicTrack, music: MusicPlayer, lib: com.zapp.tv.data.M
 
 @Composable
 private fun MusicLabel(text: String) {
-    Text(text, color = ZappColors.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp, modifier = Modifier.padding(bottom = 6.dp))
+    // Cinema: small gold capitals with wide spacing, like the other pages; the other looks keep a plain heading.
+    if (LookState.look == Look.Cinema) {
+        Text(text.uppercase(), color = LookState.Gold.copy(alpha = 0.9f), fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, modifier = Modifier.padding(bottom = 4.dp))
+    } else {
+        Text(text, color = ZappColors.Text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp, modifier = Modifier.padding(bottom = 6.dp))
+    }
 }
 
-/** The big banner at the top of Music Home. */
+/**
+ * The big banner at the top of Music Home: the picture on the right, melting into the page, with the
+ * title and buttons over the dark on the left (the billboard of the other pages).
+ */
 @Composable
-private fun Featured(kicker: String, title: String, sub: String, art: String?, onPlay: () -> Unit, onOpen: (() -> Unit)?) {
+private fun Featured(kicker: String, title: String, sub: String, art: String?, onPlay: () -> Unit, onOpen: (() -> Unit)?, openLabel: String = "See songs") {
     val colors = rememberCoverColors(art)
     val c0 = colors?.getOrNull(0) ?: ZappColors.Brand1
-    val c1 = colors?.getOrNull(1) ?: ZappColors.Brand2
+    val cinema = LookState.look == Look.Cinema
+    val accent = if (cinema) LookState.Gold else ZappColors.Brand2
     Box(
         Modifier
             .fillMaxWidth()
-            .height(250.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(c0.copy(alpha = 0.55f), c1.copy(alpha = 0.32f), Color(0x22000000)))),
+            .height(232.dp)
+            .clip(RoundedCornerShape(if (cinema) 3.dp else 16.dp))
+            .background(ZappColors.Bg),
     ) {
-        Row(Modifier.fillMaxSize().padding(26.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(198.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x33000000))) {
-                art?.let { AsyncImage(model = it, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-            }
-            Spacer(Modifier.width(30.dp))
-            Column(Modifier.weight(1f)) {
-                Text(kicker, color = Color.White.copy(alpha = 0.75f), fontSize = TextSize.Label, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                Spacer(Modifier.height(6.dp))
-                Text(title, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 38.sp)
-                if (sub.isNotBlank()) Text(sub, fontSize = 17.sp, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ZButton("▶  Play", onPlay, style = ButtonStyle.Primary)
-                    onOpen?.let { ZButton("See songs", it) }
-                }
+        art?.let {
+            AsyncImage(
+                model = it,
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().aspectRatio(1.4f, matchHeightConstraintsFirst = true),
+            )
+        }
+        // The song's colour, then the page's own black, from the left: the picture fades out into the page.
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to c0.copy(alpha = 0.22f), 0.45f to Color.Transparent)))
+        Box(
+            Modifier.fillMaxSize().background(
+                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                    0f to ZappColors.Bg,
+                    0.4f to ZappColors.Bg.copy(alpha = 0.94f),
+                    0.68f to ZappColors.Bg.copy(alpha = 0.4f),
+                    1f to Color.Transparent,
+                ),
+            ),
+        )
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.7f to Color.Transparent, 1f to ZappColors.Bg.copy(alpha = 0.6f))))
+        Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(0.58f).padding(start = 30.dp)) {
+            Text(kicker, color = accent.copy(alpha = 0.95f), fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, maxLines = 1)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                title,
+                fontSize = if (cinema) 30.sp else 34.sp,
+                fontWeight = if (cinema) FontWeight.SemiBold else FontWeight.Bold,
+                fontFamily = if (cinema) CinemaFont else null,
+                letterSpacing = if (cinema) 0.sp else (-0.6).sp,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = if (cinema) 36.sp else 38.sp,
+            )
+            if (sub.isNotBlank()) Text(sub, fontSize = 16.sp, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ZButton("▶  Play", onPlay, style = ButtonStyle.Primary)
+                onOpen?.let { ZButton(openLabel, it) }
             }
         }
     }
 }
 
-/** A mix: its name written large over the cover, on the cover's own colour. */
+/** The colour of a mood tile, which has no picture of its own. */
+private fun moodColor(id: String): Color? = when (id.removePrefix("mix:mood:")) {
+    "chill" -> Color(0xFF3F7CAC)
+    "workout" -> Color(0xFFD64545)
+    "party" -> Color(0xFFB04FD6)
+    "focus" -> Color(0xFF3FA37A)
+    else -> null
+}
+
+/** A mix: its name written over the cover, on the cover's own colour (a mood, on its own colour). */
 @Composable
 private fun MixCard(p: MusicPlaylist, onClick: () -> Unit) {
     val setFocus = LocalArtFocus.current
     val colors = rememberCoverColors(p.artwork)
-    val c = colors?.getOrNull(0) ?: ZappColors.Brand1
-    Column(Modifier.width(184.dp)) {
+    val c = colors?.getOrNull(0) ?: moodColor(p.id) ?: ZappColors.Brand1
+    val cinema = LookState.look == Look.Cinema
+    Column(Modifier.width(CoverSize)) {
         FocusSurface(
             onClick = onClick,
             onFocusChange = { if (it) setFocus(p.artwork) },
-            modifier = Modifier.inRow().size(184.dp),
-            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.inRow().size(CoverSize),
+            shape = RoundedCornerShape(10.dp),
             focusScale = 1f,
             restColor = c.copy(alpha = 0.35f),
             focusColor = c.copy(alpha = 0.35f),
             ring = true,
-            ringCorner = 14.dp,
         ) {
             p.artwork?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, alpha = 0.85f, modifier = Modifier.fillMaxSize()) }
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, c.copy(alpha = 0.55f), Color(0xDD000000)))))
             Text(
                 p.title,
-                fontSize = 20.sp,
+                fontSize = if (cinema) 14.sp else 17.sp,
                 fontWeight = FontWeight.Bold,
-                lineHeight = 22.sp,
+                fontFamily = if (cinema) CinemaFont else null,
+                lineHeight = if (cinema) 18.sp else 20.sp,
                 color = Color.White,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+                modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(p.creator.orEmpty(), color = ZappColors.Dim, fontSize = TextSize.Tag, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(6.dp))
+        if (!p.creator.isNullOrBlank()) Text(p.creator.orEmpty(), color = ZappColors.Dim, fontSize = TextSize.Tag, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -783,12 +890,12 @@ private fun TrackRow(t: MusicTrack, number: Int?, current: Boolean, requester: F
 @Composable
 private fun CoverCard(art: String?, title: String, sub: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val setFocus = LocalArtFocus.current
-    Column(Modifier.width(176.dp)) {
+    Column(Modifier.width(CoverSize)) {
         FocusSurface(
             onClick = onClick,
             onLongClick = onLongClick,
             onFocusChange = { if (it) setFocus(art) },
-            modifier = Modifier.inRow().size(176.dp),
+            modifier = Modifier.inRow().size(CoverSize),
             shape = RoundedCornerShape(10.dp),
             focusScale = 1f,
             restColor = ZappColors.Glass,
@@ -806,7 +913,7 @@ private fun CoverCard(art: String?, title: String, sub: String, onLongClick: (()
 /** A music video in a row: its picture (16:9), and its title underneath. OK watches it full screen. */
 @Composable
 private fun VideoCard(art: String?, title: String, onClick: () -> Unit) {
-    Column(Modifier.width(256.dp)) {
+    Column(Modifier.width(VideoWidth)) {
         FocusSurface(
             onClick = onClick,
             modifier = Modifier.inRow().fillMaxWidth().aspectRatio(16f / 9f),
@@ -826,18 +933,18 @@ private fun VideoCard(art: String?, title: String, onClick: () -> Unit) {
 @Composable
 private fun ArtistCard(a: MusicArtist, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val setFocus = LocalArtFocus.current
-    Column(Modifier.width(140.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(ArtistSize), horizontalAlignment = Alignment.CenterHorizontally) {
         FocusSurface(
             onClick = onClick,
             onLongClick = onLongClick,
             onFocusChange = { if (it) setFocus(a.artwork) },
-            modifier = Modifier.inRow().size(132.dp),
+            modifier = Modifier.inRow().size(ArtistSize - 8.dp),
             shape = CircleShape,
             focusScale = 1f,
             restColor = ZappColors.Glass,
             focusColor = ZappColors.Glass,
             ring = true,
-            ringCorner = 66.dp,
+            ringCorner = (ArtistSize - 8.dp) / 2,
         ) {
             if (a.artwork != null) {
                 AsyncImage(model = a.artwork, contentDescription = a.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape))
@@ -910,7 +1017,7 @@ private fun PlaylistPage(vm: AppViewModel, music: MusicPlayer, playlist: MusicPl
     val isMix = playlist.addonId == com.zapp.tv.data.MusicDiscovery.MIX
     Loaded<MusicPlaylistPage>({
         if (isMix) {
-            com.zapp.tv.data.MusicPlaylistPage(playlist, playlist.creator, vm.musicDiscovery.mixTracks(playlist.id, vm.musicHistory.recent()))
+            com.zapp.tv.data.MusicPlaylistPage(playlist, playlist.creator, vm.musicDiscovery.mixTracks(playlist.id, vm.musicHistory.recent(), vm.musicLibrary.likedSongs()))
         } else {
             vm.musicAddons.playlist(playlist).also { vm.musicLibrary.opened(it.playlist) }
         }

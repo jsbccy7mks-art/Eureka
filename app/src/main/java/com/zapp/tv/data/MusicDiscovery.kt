@@ -39,6 +39,15 @@ class MusicDiscovery(private val http: OkHttpClient) {
         const val UNMATCHED = ""
         /** Mixes Axon makes from your listening (opened like a playlist). */
         const val MIX = "builtin.mix"
+        const val LIKED_MIX = "mix:liked"
+
+        /** Mood shortcuts: id, name on the tile, and what to look for. */
+        val MOODS = listOf(
+            Triple("chill", "Chill", "chill vibes"),
+            Triple("workout", "Workout", "workout"),
+            Triple("party", "Party", "party hits"),
+            Triple("focus", "Focus", "focus study"),
+        )
         /** The "add-on" of a track that is an Apple music-video preview (its streamUrl is the video file). */
         const val CLIP = "builtin.apple-clip"
     }
@@ -266,39 +275,78 @@ class MusicDiscovery(private val http: OkHttpClient) {
 
     // ---- Axon's own mixes, from what you play
 
-    /** The artists you play most (from Recently played), most first. */
-    fun topArtists(recent: List<MusicTrack>, n: Int = 5): List<String> =
-        recent.map { it.artist.split(" & ", ", ").first().trim() }.filter { it.isNotBlank() }
-            .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(n)
+    /**
+     * The artists you like most, most first: every song in Recently played counts once and every song
+     * you've liked counts three times, so a few likes outweigh a lot of plays.
+     */
+    fun topArtists(recent: List<MusicTrack>, n: Int = 5, liked: List<MusicTrack> = emptyList()): List<String> {
+        val counts = LinkedHashMap<String, Int>()
+        fun add(t: MusicTrack, weight: Int) {
+            val a = t.artist.split(" & ", ", ").first().trim()
+            if (a.isNotBlank()) counts[a] = (counts[a] ?: 0) + weight
+        }
+        recent.forEach { add(it, 1) }
+        liked.forEach { add(it, 3) }
+        return counts.entries.sortedByDescending { it.value }.map { it.key }.take(n)
+    }
 
-    /** Mix cards for Home: Your Mix, Discover, and a mix for each artist you play most. */
-    fun mixes(recent: List<MusicTrack>): List<MusicPlaylist> {
-        val top = topArtists(recent, 4)
+    /** Mix cards for Home: Your Mix, Discover, a Liked Mix, and a mix for each artist you like most. */
+    fun mixes(recent: List<MusicTrack>, liked: List<MusicTrack> = emptyList()): List<MusicPlaylist> {
+        val top = topArtists(recent, 4, liked)
         if (top.isEmpty()) return emptyList()
-        val art = { a: String -> recent.firstOrNull { it.artist.contains(a, true) && it.artwork != null }?.artwork }
+        val pool = liked + recent
+        val art = { a: String -> pool.firstOrNull { it.artist.contains(a, true) && it.artwork != null }?.artwork }
         return buildList {
             add(MusicPlaylist("mix:you", "Your Mix", top.take(3).joinToString(", "), art(top[0]), null, MIX))
             add(MusicPlaylist("mix:discover", "Discover", "New to you, from what you play", art(top.getOrElse(1) { top[0] }), null, MIX))
+            if (liked.size >= 3) add(MusicPlaylist(LIKED_MIX, "Liked Mix", "Your likes, and more like them", liked.firstOrNull { it.artwork != null }?.artwork, null, MIX))
             top.forEach { a -> add(MusicPlaylist("mix:artist:$a", "$a Mix", "$a and artists like them", art(a), null, MIX)) }
         }
     }
 
+    /** The mood shortcuts on Home: a tile each, opening songs for that mood. */
+    fun moodMixes(): List<MusicPlaylist> = MOODS.map { (id, label, _) -> MusicPlaylist("mix:mood:$id", label, "Mood", null, null, MIX) }
+
+    private fun moodBlocking(query: String): List<MusicTrack> {
+        val u = "https://api.deezer.com/search/playlist".toHttpUrl().newBuilder().addQueryParameter("q", query).addQueryParameter("limit", "1").build()
+        val id = json(u.toString())?.let { body ->
+            runCatching { JSONObject(body).optJSONArray("data").objects().firstOrNull()?.optLong("id") }.getOrNull()
+        }?.takeIf { it > 0 } ?: return emptyList()
+        val body = json("https://api.deezer.com/playlist/$id/tracks?limit=50") ?: return emptyList()
+        return runCatching { JSONObject(body).optJSONArray("data").objects().mapNotNull { deezerTrack(it) } }.getOrDefault(emptyList())
+    }
+
+    private fun moodTracks(id: String): List<MusicTrack> {
+        val query = MOODS.firstOrNull { it.first == id }?.third ?: return emptyList()
+        return cached("mood:$id", 6 * 3_600_000L) { moodBlocking(query) }.shuffled().take(40)
+    }
+
     /** The songs in a mix. */
-    suspend fun mixTracks(id: String, recent: List<MusicTrack>): List<MusicTrack> = withContext(Dispatchers.IO) {
-        val top = topArtists(recent, 5)
-        val played = recent.map { it.artist.lowercase() }.toSet()
+    suspend fun mixTracks(id: String, recent: List<MusicTrack>, liked: List<MusicTrack> = emptyList()): List<MusicTrack> = withContext(Dispatchers.IO) {
+        val top = topArtists(recent, 5, liked)
+        val played = (recent + liked).map { it.artist.lowercase() }.toSet()
+        suspend fun woven(artists: List<String>): List<MusicTrack> {
+            val lists = artists.map { radio(it).take(12) }
+            val out = ArrayList<MusicTrack>()
+            for (i in 0 until 12) lists.forEach { l -> l.getOrNull(i)?.let { out += it } }
+            return out
+        }
         when {
             id == "mix:you" -> {
-                // Some of what you play, woven with songs like it.
-                val lists = top.take(3).map { radio(it).take(12) }
-                val out = ArrayList<MusicTrack>()
-                for (i in 0 until 12) lists.forEach { l -> l.getOrNull(i)?.let { out += it } }
-                (recent.shuffled().take(8) + out).distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.shuffled()
+                // Some of what you play and like, woven with songs like it.
+                val out = woven(top.take(3))
+                ((recent + liked).shuffled().take(10) + out).distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.shuffled()
+            }
+            id == LIKED_MIX -> {
+                // Your likes, with songs by the artists you like most and artists like them.
+                val out = woven(topArtists(emptyList(), 3, liked))
+                (liked.shuffled().take(10) + out).distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.shuffled()
             }
             id == "mix:discover" -> top.flatMap { similarSongs(it, perArtist = 2, artists = 6) }
                 .filterNot { t -> played.any { t.artist.lowercase().contains(it) } }
                 .distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.shuffled().take(40)
             id.startsWith("mix:artist:") -> radio(id.removePrefix("mix:artist:")).take(40)
+            id.startsWith("mix:mood:") -> moodTracks(id.removePrefix("mix:mood:"))
             else -> emptyList()
         }
     }

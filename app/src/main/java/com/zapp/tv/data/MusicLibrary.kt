@@ -96,6 +96,13 @@ class MusicLibrary(private val settings: Settings) {
         return p
     }
 
+    /** A new playlist holding [tracks] in one go (copying your liked songs, say). */
+    fun createWith(name: String, tracks: List<MusicTrack>): OwnPlaylist {
+        val p = OwnPlaylist("own:" + System.currentTimeMillis(), name.trim().ifBlank { "My playlist" }, tracks.distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() })
+        saveOwn(listOf(p) + own())
+        return p
+    }
+
     fun addTo(id: String, t: MusicTrack) = saveOwn(own().map { p -> if (p.id == id && p.tracks.none { same(it, t) }) p.copy(tracks = p.tracks + t) else p })
     fun removeFrom(id: String, t: MusicTrack) = saveOwn(own().map { p -> if (p.id == id) p.copy(tracks = p.tracks.filterNot { same(it, t) }) else p })
     fun delete(id: String) = saveOwn(own().filterNot { it.id == id })

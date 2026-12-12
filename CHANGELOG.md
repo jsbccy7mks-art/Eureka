@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.58
+
+**Music: a Cinema redesign of Home, likes that shape your mixes, lyrics controls, and a softer video overlay.**
+
+- **Lyrics keep the whole page.** With the lyrics open, press Down for the bar and play buttons, or Up for the row of buttons (like, queue, lyrics, video, radio, info, stop). Each steps aside again when you move off it. The lyrics stay on screen throughout.
+- **Music Home, redesigned for Cinema.** A billboard banner at the top (the song you were last on, with your Mix beside it), gold capital headings and Cinzel lettering in the Cinema look (the other looks keep their plain headings), and smaller cards so more fit on screen. Your own rows come first: Made for you, Recently played, Because you liked a song, Your liked songs, Your artists, Rediscover your likes, then Moods (Chill, Workout, Party, Focus) and the charts.
+- **Likes now count.** A liked song weighs as much as three plays when Axon works out your favourite artists, so Your Mix, Discover and the artist mixes follow your likes. There is a new Liked Mix, and the Liked songs page has Liked Mix, Sort (newest, A to Z, artist) and Save as playlist.
+- **Music videos no longer sit in a box.** The dark ring round all four edges is gone. The video now runs off the top and right of the screen and only a light fade comes in from the left and the bottom. The song-colour tint is unchanged.
+- Not tried on a real TV yet; it only builds here. Mood tiles and "Because you liked" rely on Deezer, which I can't reach from here.
+
 ## 0.99.57
 
 **Two Music fixes.**

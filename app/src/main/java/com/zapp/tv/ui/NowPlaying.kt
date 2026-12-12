@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -172,12 +173,13 @@ fun NowPlayingScreen(
     val colors = rememberCoverColors(t.artwork)
     val playFocus = remember { FocusRequester() }
     val lyricsFocus = remember { FocusRequester() }
+    val lyricsPane = remember { FocusRequester() }
     val videoFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(80)
-        // Opened with the lyrics already showing, the play button is hidden: start on the Lyrics
-        // button instead (OK turns them off; Down brings the controls back).
-        if (music.showLyrics) lyricsFocus.tryRequest() else playFocus.tryRequest()
+        // Opened with the lyrics already showing, the play button is hidden: start on the lyrics
+        // (Down brings the bar and play buttons, Up the row of buttons).
+        if (music.showLyrics) lyricsPane.tryRequest() else playFocus.tryRequest()
     }
     // Held as state objects, and only read inside the seek bar, the clock and the lyrics: reading them
     // here would redraw this whole screen four times a second, behind a video.
@@ -244,8 +246,21 @@ fun NowPlayingScreen(
         }
     }
 
+    // With the lyrics open they get the whole page. Down brings the bar and play buttons, Up the row of
+    // buttons (like, queue, lyrics, video...); each steps aside again once you move off it.
     var controlsAwake by remember { mutableStateOf(false) }
-    LaunchedEffect(music.showLyrics) { if (!music.showLyrics) controlsAwake = false }
+    var buttonsAwake by remember { mutableStateOf(false) }
+    var lyricsSeen by remember { mutableStateOf(music.showLyrics) }
+    LaunchedEffect(music.showLyrics) {
+        if (music.showLyrics == lyricsSeen) return@LaunchedEffect
+        lyricsSeen = music.showLyrics
+        controlsAwake = false
+        buttonsAwake = false
+        withFrameNanos { }
+        withFrameNanos { }
+        // Just opened: focus stays on the lyrics. Just closed: back on the Lyrics button.
+        if (music.showLyrics) lyricsPane.tryRequest() else lyricsFocus.tryRequest()
+    }
     val wakeScope = androidx.compose.runtime.rememberCoroutineScope()
     // The song's colour, darkened, laid over a video behind the page (as movie details tints its trailer).
     val songTint = androidx.compose.ui.graphics.lerp(MusicPageDark, colors?.firstOrNull() ?: ZappColors.Brand1, 0.32f)
@@ -350,28 +365,28 @@ fun NowPlayingScreen(
                         Text("  —  $it", fontSize = 18.sp, color = Color.White.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (music.showLyrics) {
-                    Spacer(Modifier.height(14.dp))
-                    LyricsView(lyrics, position, Modifier.weight(1f).fillMaxWidth())
-                }
-                // Quality on the left; lyrics, radio and ⓘ (where it's playing from) on the right.
-                Spacer(Modifier.height(10.dp))
                 var info by remember { mutableStateOf(false) }
                 var queueOpen by remember { mutableStateOf(false) }
-                Row(
-                    Modifier.widthIn(max = 720.dp).fillMaxWidth().onPreviewKeyEvent { e ->
-                        if (music.showLyrics && !controlsAwake && e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
-                            controlsAwake = true
-                            wakeScope.launch {
-                                androidx.compose.runtime.withFrameNanos { }
-                                androidx.compose.runtime.withFrameNanos { }
-                                playFocus.tryRequest()
-                            }
-                            true
-                        } else {
-                            false
+                // Quality on the left; lyrics, radio and ⓘ (where it's playing from) on the right. With the
+                // lyrics open this row steps aside; Up brings it back.
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !music.showLyrics || buttonsAwake,
+                    enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                    exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
+                ) {
+                var buttonsHad by remember { mutableStateOf(false) }
+                Column(
+                    Modifier.onFocusChanged { f ->
+                        if (f.hasFocus) buttonsHad = true
+                        else if (buttonsHad && music.showLyrics && !info && !queueOpen) {
+                            buttonsHad = false
+                            buttonsAwake = false
                         }
                     },
+                ) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.widthIn(max = 720.dp).fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -403,16 +418,64 @@ fun NowPlayingScreen(
                         onClose()
                     }
                 }
+                }
+                }
                 if (info) StreamInfo(music) { info = false }
                 if (queueOpen) QueuePanel(music) { queueOpen = false }
-                // With the lyrics open the bar and buttons step aside for them; Down brings them back,
-                // and they go again once you move up off them.
+                if (music.showLyrics) {
+                    Spacer(Modifier.height(14.dp))
+                    // The lyrics are what you're on: Down brings the bar and play buttons, Up the row of buttons.
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .focusRequester(lyricsPane)
+                            .onPreviewKeyEvent { e ->
+                                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (e.key) {
+                                    Key.DirectionDown -> {
+                                        controlsAwake = true
+                                        wakeScope.launch {
+                                            withFrameNanos { }
+                                            withFrameNanos { }
+                                            playFocus.tryRequest()
+                                        }
+                                        true
+                                    }
+                                    Key.DirectionUp -> {
+                                        buttonsAwake = true
+                                        wakeScope.launch {
+                                            withFrameNanos { }
+                                            withFrameNanos { }
+                                            lyricsFocus.tryRequest()
+                                        }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                            .focusable(),
+                    ) {
+                        LyricsView(lyrics, position, Modifier.fillMaxSize())
+                    }
+                }
+                // With the lyrics open the bar and play buttons step aside for them; Down brings them back,
+                // and they go again once you move off them.
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !music.showLyrics || controlsAwake,
                     enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
                     exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
                 ) {
-                Column(Modifier.onFocusChanged { if (!it.hasFocus && music.showLyrics) controlsAwake = false }) {
+                var controlsHad by remember { mutableStateOf(false) }
+                Column(
+                    Modifier.onFocusChanged { f ->
+                        if (f.hasFocus) controlsHad = true
+                        else if (controlsHad && music.showLyrics) {
+                            controlsHad = false
+                            controlsAwake = false
+                        }
+                    },
+                ) {
                 Spacer(Modifier.height(if (music.showLyrics) 14.dp else 26.dp))
                 SeekBar(music, position, duration)
                 Spacer(Modifier.height(8.dp))
