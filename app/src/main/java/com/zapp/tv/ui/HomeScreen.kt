@@ -110,6 +110,8 @@ fun HomeScreen(
     onResume: (WatchProgress) -> Unit,
     onOpenAddons: () -> Unit,
     onOpenCollection: (Long) -> Unit = {},
+    /** The Collections page (Showcase's "Explore all" on a collections row). */
+    onOpenCollections: () -> Unit = {},
     onPlayChannel: (com.zapp.tv.data.Channel) -> Unit = {},
     onRateAFew: () -> Unit = {},
 ) {
@@ -329,8 +331,11 @@ fun HomeScreen(
         }
     }
 
-    val homeRows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-        items(rows, key = { it.id }) { row ->
+    // Showcase: a row of mood tiles after the first few rows (it needs the film database, for the picks).
+    val moodsAt = if (showcase && !kids && mvm.tmdb.enabled && rows.size >= 3) 3 else -1
+    val moodList = remember { com.zapp.tv.data.Taste.moods.filter { it.id != "any" }.map { it.id to it.label } }
+    val homeItems: androidx.compose.foundation.lazy.LazyListScope.(List<HomeRowSetting>) -> Unit = { list ->
+        items(list, key = { it.id }) { row ->
             if (row.id == CONTINUE_ROW) {
                 ContinueRow(
                     title = row.name ?: "Continue watching",
@@ -408,7 +413,46 @@ fun HomeScreen(
                 val shelf = mvm.collectionShelf(if (row.id == COLLECTIONS_ROW) "yours" else row.id.removePrefix("collections:"))
                 val shelfItems = shelf?.items.orEmpty()
                 val shelfTitle = row.name ?: shelf?.title ?: "Your collections"
-                Column {
+                if (showcase) {
+                    // Showcase: the shelf's title and a line about it on the left, its collections beside it.
+                    val previews = remember(shelfItems) {
+                        shelfItems.map { c ->
+                            MetaPreview(
+                                "collection:${c.id}", "collection", c.name, c.poster, "poster", c.backdrop, null,
+                                c.note ?: if (c.yours > 0) "${c.yours} of yours in this collection" else null,
+                                null, null, emptyList(),
+                            )
+                        }
+                    }
+                    ShowcaseRow(
+                        mvm = mvm,
+                        title = shelfTitle,
+                        subtitle = null,
+                        items = previews,
+                        posterWidth = showcasePosterWidth(row.size),
+                        gap = FocusStyle.rowGap(row.size),
+                        pendingId = pending?.takeIf { it.rowKey == row.id }?.itemKey?.let { if (it.isEmpty()) it else "collection:$it" },
+                        onPendingDone = { pending = null },
+                        onFocusItem = { m ->
+                            val id = m.id.removePrefix("collection:")
+                            id.toLongOrNull()?.let { mvm.prefetchTheme(it, m.name) }
+                            focused = HeroItem(m, shelfTitle)
+                            lastFocus = HomeFocus(row.id, id)
+                            moves++
+                        },
+                        onOpen = { m -> m.id.removePrefix("collection:").toLongOrNull()?.let(onOpenCollection) },
+                        onLongPress = { _ -> options = RowOptions(row.id) },
+                        panel = {
+                            SpotlightPanel(
+                                title = shelfTitle,
+                                blurb = "Sagas and film series, gathered in one place.",
+                                onFocus = { lastFocus = HomeFocus(row.id, ""); moves++ },
+                                onExplore = onOpenCollections,
+                            )
+                        },
+                        panelWidth = 300.dp,
+                    )
+                } else Column {
                     RowHeader(shelfTitle)
                     val w = cardWidth(row.size, true)
                     val extra = w + 24.dp
@@ -465,7 +509,35 @@ fun HomeScreen(
             } else if (row.id == SEASON_ROW && season != null) {
                 val look = seasonLook(season.key)
                 val title = (if (mvm.settings.seasonalTouches) look.mark + "  " else "") + (row.name ?: season.title)
-                SeasonalRow(season.key, mvm.settings.seasonalTouches) {
+                if (showcase) {
+                    // Showcase: the season's title and a line about it on the left, the picks beside it.
+                    ShowcaseRow(
+                        mvm = mvm,
+                        title = title,
+                        subtitle = null,
+                        items = seasonPicks,
+                        posterWidth = showcasePosterWidth(row.size),
+                        gap = FocusStyle.rowGap(row.size),
+                        pendingId = pending?.takeIf { it.rowKey == row.id }?.itemKey,
+                        onPendingDone = { pending = null },
+                        onFocusItem = { meta ->
+                            focused = HeroItem(meta, season.title)
+                            lastFocus = HomeFocus(row.id, meta.id)
+                            moves++
+                        },
+                        onOpen = onOpenTitle,
+                        onLongPress = { m -> options = RowOptions(row.id, meta = m) },
+                        panel = {
+                            SpotlightPanel(
+                                title = title,
+                                blurb = "Films and shows that fit the time of year, picked from what's out there.",
+                                onFocus = { lastFocus = HomeFocus(row.id, ""); moves++ },
+                                onExplore = { seeAll = row.id to title },
+                            )
+                        },
+                        panelWidth = 300.dp,
+                    )
+                } else SeasonalRow(season.key, mvm.settings.seasonalTouches) {
                     MetaRow(
                         title = title,
                         items = seasonPicks,
@@ -649,6 +721,23 @@ fun HomeScreen(
             }
         }
     }
+    val homeRows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+        if (moodsAt > 0) {
+            homeItems(rows.take(moodsAt))
+            item(key = MOODS_ROW) {
+                MoodTiles(
+                    moods = moodList,
+                    pendingId = pending?.takeIf { it.rowKey == MOODS_ROW }?.itemKey,
+                    onPendingDone = { pending = null },
+                    onFocusTile = { id -> lastFocus = HomeFocus(MOODS_ROW, id); moves++ },
+                    onPick = { id, label -> seeAll = "mood:$id" to label },
+                )
+            }
+            homeItems(rows.drop(moodsAt))
+        } else {
+            homeItems(rows)
+        }
+    }
     val emptyHeader: (@androidx.compose.runtime.Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = when {
         rows.isNotEmpty() -> null
         kids -> ({ KidsEmptyHero(mvm.tmdb.enabled) })
@@ -659,9 +748,8 @@ fun HomeScreen(
             mvm = mvm,
             featured = heroMeta,
             heroFocus = heroFocus,
-            focused = { focusedState.value },
             focusRow = { lastFocusState.value?.rowKey },
-            rowKeys = rows.map { it.id },
+            rowKeys = rows.map { it.id }.let { k -> if (moodsAt > 0) k.take(moodsAt) + MOODS_ROW + k.drop(moodsAt) else k },
             topTick = topTick,
             onHeroFocus = { m ->
                 focused = HeroItem(m, "Featured")
@@ -689,10 +777,18 @@ fun HomeScreen(
         val ref = catalogs.firstOrNull { it.key == id }
         KidsGrid(
             mvm, id, title, gridTick, onOpen = onOpenTitle,
-            load = if (ref != null) ({ _, skip -> mvm.page(ref, skip) }) else ({ page, _ -> mvm.kidsRow(id, page).items }),
+            load = when {
+                // A mood tile: everything that fits it (one go, no further pages).
+                id.startsWith("mood:") -> ({ _, skip ->
+                    if (skip > 0) emptyList() else mvm.picks(MediaViewModel.PicksQuery(mood = id.removePrefix("mood:")), 60).map { it.meta }
+                })
+                id == SEASON_ROW -> ({ _, skip -> if (skip > 0) emptyList() else seasonPicks })
+                ref != null -> ({ _, skip -> mvm.page(ref, skip) })
+                else -> ({ page, _ -> mvm.kidsRow(id, page).items })
+            },
         ) {
             seeAll = null
-            pending = HomeFocus(id, "")
+            pending = if (id.startsWith("mood:")) HomeFocus(MOODS_ROW, id.removePrefix("mood:")) else HomeFocus(id, "")
         }
     }
 
@@ -803,6 +899,55 @@ private fun ContinueRow(
     /** Up next: each card's badge, by its id. */
     notes: Map<String, String>? = null,
 ) {
+    // Home in the Showcase look: the same cards as every row there, with a progress bar and
+    // "S1 E6 · Title" with the time left (or the badge, for Up next) under the row.
+    val showcase = LocalShowcase.current
+    if (showcase != null) {
+        val cards = remember(items) { items.distinctBy { it.metaId } }
+        val previews = remember(cards, art.size) {
+            cards.map { p ->
+                val a = art[p.metaId]
+                p.asPreview().copy(
+                    name = a?.name?.takeIf { p.name.isBlank() || p.name.startsWith("tt") } ?: p.name,
+                    logo = a?.logo,
+                    background = a?.background ?: p.background,
+                )
+            }
+        }
+        val extras = remember(cards, notes) {
+            ShowcaseExtras(
+                progress = if (notes != null) emptyMap() else cards.associate { p ->
+                    val frac = when {
+                        (p.percent ?: 0.0) < 0 -> 0f
+                        p.duration > 1 -> p.position.toFloat() / p.duration
+                        else -> ((p.percent ?: 0.0) / 100.0).toFloat()
+                    }
+                    p.metaId to frac.coerceIn(0f, 1f)
+                },
+                caption = cards.mapNotNull { p ->
+                    p.episodeLabel?.substringBefore(",")?.takeIf { it.isNotBlank() }?.let { p.metaId to it }
+                }.toMap(),
+                note = cards.associate { p -> p.metaId to (notes?.get(p.videoId) ?: minutesLeft(p)) },
+                tags = if (notes == null) emptyMap() else cards.mapNotNull { p -> notes[p.videoId]?.let { p.metaId to it } }.toMap(),
+            )
+        }
+        val byMeta = remember(cards) { cards.associateBy { it.metaId } }
+        ShowcaseRow(
+            mvm = showcase,
+            title = title,
+            subtitle = null,
+            items = previews,
+            posterWidth = showcasePosterWidth(size),
+            gap = FocusStyle.rowGap(size),
+            pendingId = if (pendingId.isNullOrEmpty()) pendingId else cards.firstOrNull { it.videoId == pendingId }?.metaId,
+            onPendingDone = onPendingDone,
+            onFocusItem = { m -> byMeta[m.id]?.let(onFocusItem) },
+            onOpen = { m -> byMeta[m.id]?.let(onClick) },
+            onLongPress = { m -> byMeta[m.id]?.let(onLongPress) },
+            extras = extras,
+        )
+        return
+    }
     val memory = rememberFocusMemory()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val rowStart = rememberRowStart()
@@ -933,7 +1078,7 @@ internal fun MetaRow(
             title = title,
             subtitle = null,
             items = items,
-            posterWidth = cardWidth(size, false),
+            posterWidth = showcasePosterWidth(size),
             gap = FocusStyle.rowGap(size),
             pendingId = pendingId,
             onPendingDone = onPendingDone,

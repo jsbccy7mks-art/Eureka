@@ -8,6 +8,9 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,7 +65,27 @@ import kotlin.math.sign
 internal val LocalShowcase = compositionLocalOf<MediaViewModel?> { null }
 
 /** Room kept under a row, once it has the remote, for the title's facts and synopsis. */
-private val InfoHeight = 80.dp
+private val InfoHeight = 104.dp
+
+/** Showcase posters are bigger than the classic ones; the card that opens is 16:9 at the same height. */
+internal fun showcasePosterWidth(size: Int): Dp = when (size) {
+    0 -> 136.dp
+    2 -> 184.dp
+    else -> 160.dp
+}
+
+/**
+ * What a row adds to its cards, by title id: a progress bar (0 to 1), the line shown first under
+ * the row ("S1 E6 · Lottery Tickets") with a second beside it ("6m left"), a tag on the card
+ * ("New"), and whether the cards are numbered (Top 10).
+ */
+internal class ShowcaseExtras(
+    val progress: Map<String, Float> = emptyMap(),
+    val caption: Map<String, String> = emptyMap(),
+    val note: Map<String, String> = emptyMap(),
+    val tags: Map<String, String> = emptyMap(),
+    val ranked: Boolean = false,
+)
 
 /**
  * Glides the list so that item [index] sits [pivotPx] from the start of its viewport. It looks at
@@ -114,6 +137,10 @@ internal fun ShowcaseRow(
     onNearEnd: () -> Unit = {},
     onSeeAll: (() -> Unit)? = null,
     badges: Map<String, String> = emptyMap(),
+    extras: ShowcaseExtras = ShowcaseExtras(),
+    /** Spotlight rows: a panel on the left (title, blurb, Explore all) with the cards beside it. */
+    panel: (@Composable () -> Unit)? = null,
+    panelWidth: Dp = 0.dp,
 ) {
     val memory = rememberFocusMemory()
     val rowStart = rememberRowStart()
@@ -125,7 +152,8 @@ internal fun ShowcaseRow(
     val detail by produceState<MetaDetail?>(null, focusedId, rowFocused) {
         value = null
         val m = focusedMeta
-        if (!rowFocused || m == null) return@produceState
+        // (A collection card has no add-on page: nothing to fetch.)
+        if (!rowFocused || m == null || m.type == "collection") return@produceState
         delay(450)
         value = runCatching { mvm.meta(m.type, m.id) }.getOrNull()
     }
@@ -137,62 +165,81 @@ internal fun ShowcaseRow(
     val expandedWidth = posterWidth * 1.5f * (16f / 9f)
     val cardHeight = posterWidth * 1.5f
     Column(Modifier.onFocusChanged { rowFocused = it.hasFocus }) {
-        RowHeader(title, subtitle)
+        if (panel == null) RowHeader(title, subtitle)
         // The row moves itself (above); the list's own follow-the-focus is off.
         NoAutoScroll {
-            LazyRow(
-                state = listState,
-                modifier = Modifier
-                    .fadeLeftOf(RowInset)
-                    .backToStart(rowStart, listState)
-                    .restoreFocus(memory),
-                horizontalArrangement = Arrangement.spacedBy(gap),
-                // Room after the last card, so even it can slide to the front.
-                contentPadding = PaddingValues(start = RowInset, end = 700.dp),
-            ) {
-                if (items.isEmpty()) {
-                    items(8) {
-                        Box(
-                            Modifier
-                                .width(posterWidth)
-                                .aspectRatio(2f / 3f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(shimmerBrush()),
-                        )
-                    }
+            Row {
+                if (panel != null) {
+                    Box(Modifier.padding(start = RowInset).width(panelWidth).height(cardHeight)) { panel() }
                 }
-                itemsIndexed(items, key = { _, m -> m.id }) { index, meta ->
-                    val requester = if (index == 0) rowStart.first else remember { FocusRequester() }
-                    // Always the same effect (never added or removed around the card, which can rebuild it as it takes focus).
-                    val wantsFocus = pendingId == meta.id || (pendingId == "" && index == 0)
-                    LaunchedEffect(wantsFocus) {
-                        if (wantsFocus) {
-                            requester.tryRequest()
-                            onPendingDone()
+                LazyRow(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(if (panel != null) Modifier else Modifier.fadeLeftOf(RowInset))
+                        .backToStart(rowStart, listState)
+                        .restoreFocus(memory),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    // Room after the last card, so even it can slide to the front.
+                    contentPadding = PaddingValues(start = if (panel != null) 8.dp else RowInset, end = 800.dp),
+                ) {
+                    if (items.isEmpty()) {
+                        items(8) {
+                            Box(
+                                Modifier
+                                    .width(posterWidth)
+                                    .aspectRatio(2f / 3f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(shimmerBrush()),
+                            )
                         }
                     }
-                    ShowcaseCard(
-                        meta = meta,
-                        detail = detail?.takeIf { it.preview.id == meta.id },
-                        posterWidth = posterWidth,
-                        expandedWidth = expandedWidth,
-                        cardHeight = cardHeight,
-                        badge = badges[meta.id],
-                        modifier = Modifier
-                            .rememberFocus(memory, meta.id)
-                            .focusRequesterSafe(requester),
-                        onFocus = {
-                            rowStart.index = index
-                            focusedId = meta.id
-                            onFocusItem(meta)
-                            if (index >= items.size - 8) onNearEnd()
-                        },
-                        onClick = { onOpen(meta) },
-                        onLongClick = onLongPress?.let { f -> { f(meta) } },
-                    )
-                }
-                if (onSeeAll != null) {
-                    item(key = "seeAll") { SeeAllCard(posterWidth, false, onSeeAll) }
+                    itemsIndexed(items, key = { _, m -> m.id }) { index, meta ->
+                        val requester = if (index == 0) rowStart.first else remember { FocusRequester() }
+                        // Always the same effect (never added or removed around the card, which can rebuild it as it takes focus).
+                        val wantsFocus = pendingId == meta.id || (pendingId == "" && index == 0)
+                        LaunchedEffect(wantsFocus) {
+                            if (wantsFocus) {
+                                requester.tryRequest()
+                                onPendingDone()
+                            }
+                        }
+                        val card: @Composable () -> Unit = {
+                            ShowcaseCard(
+                                meta = meta,
+                                detail = detail?.takeIf { it.preview.id == meta.id },
+                                posterWidth = posterWidth,
+                                expandedWidth = expandedWidth,
+                                cardHeight = cardHeight,
+                                badge = badges[meta.id],
+                                progress = extras.progress[meta.id],
+                                tag = extras.tags[meta.id],
+                                modifier = Modifier
+                                    .rememberFocus(memory, meta.id)
+                                    .focusRequesterSafe(requester),
+                                onFocus = {
+                                    rowStart.index = index
+                                    focusedId = meta.id
+                                    onFocusItem(meta)
+                                    if (index >= items.size - 8) onNearEnd()
+                                },
+                                onClick = { onOpen(meta) },
+                                onLongClick = onLongPress?.let { f -> { f(meta) } },
+                            )
+                        }
+                        if (extras.ranked) {
+                            // Top 10: the place as a big outlined number, partly behind the card.
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                RankNumber(index + 1, cardHeight, posterWidth * 0.8f)
+                                card()
+                            }
+                        } else {
+                            card()
+                        }
+                    }
+                    if (onSeeAll != null) {
+                        item(key = "seeAll") { SeeAllCard(posterWidth, false, onSeeAll) }
+                    }
                 }
             }
         }
@@ -206,33 +253,64 @@ internal fun ShowcaseRow(
                 .padding(start = RowInset, end = 150.dp),
         ) {
             if (rowFocused && focusedMeta != null) {
-                ShowcaseInfo(focusedMeta, detail?.takeIf { it.preview.id == focusedMeta.id })
+                val rank = if (extras.ranked) items.indexOfFirst { it.id == focusedMeta.id } + 1 else 0
+                ShowcaseInfo(
+                    meta = focusedMeta,
+                    detail = detail?.takeIf { it.preview.id == focusedMeta.id },
+                    caption = extras.caption[focusedMeta.id],
+                    note = extras.note[focusedMeta.id],
+                    rankTag = if (rank > 0) "No. $rank in ${title.removePrefix("Top 10").trim().removePrefix("in ").trim().ifBlank { title }}" else null,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ShowcaseInfo(meta: MetaPreview, detail: MetaDetail?) {
+private fun ShowcaseInfo(meta: MetaPreview, detail: MetaDetail?, caption: String?, note: String?, rankTag: String?) {
     val p = detail?.preview ?: meta
-    Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).padding(top = 10.dp)) {
-        FactsLine(
-            year = p.releaseInfo ?: meta.releaseInfo,
-            rating = p.imdbRating ?: meta.imdbRating,
-            runtime = detail?.runtime,
-            genres = p.genres.ifEmpty { meta.genres },
-            size = TextSize.Small,
-        )
+    Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).padding(top = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (rankTag != null) {
+                Text(
+                    rankTag,
+                    fontSize = TextSize.Small,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(ZappColors.Brand1.copy(alpha = 0.9f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+            }
+            if (caption != null) {
+                Text(caption, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, color = ZappColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (note != null) {
+                    Text("   ·   $note", fontSize = TextSize.Body, color = ZappColors.Dim, maxLines = 1)
+                }
+            } else {
+                FactsLine(
+                    year = p.releaseInfo ?: meta.releaseInfo,
+                    rating = p.imdbRating ?: meta.imdbRating,
+                    runtime = detail?.runtime,
+                    genres = p.genres.ifEmpty { meta.genres },
+                    size = TextSize.Body,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+        }
         val story = p.description ?: meta.description
         if (!story.isNullOrBlank()) {
             Text(
                 story,
                 color = ZappColors.Dim,
-                fontSize = TextSize.Small,
-                lineHeight = 17.sp,
+                fontSize = TextSize.Body,
+                lineHeight = 19.sp,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 5.dp).widthIn(max = 520.dp),
+                modifier = Modifier.padding(top = 6.dp).widthIn(max = 700.dp),
             )
         }
     }
@@ -251,13 +329,15 @@ private fun ShowcaseCard(
     expandedWidth: Dp,
     cardHeight: Dp,
     badge: String?,
+    progress: Float?,
+    tag: String?,
     modifier: Modifier,
     onFocus: () -> Unit,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val open by animateFloatAsState(if (focused) 1f else 0f, tween(if (FocusStyle.lite) 0 else 220), label = "open")
+    val open by animateFloatAsState(if (focused) 1f else 0f, tween(if (FocusStyle.lite) 0 else 260, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "open")
     FocusSurface(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -291,16 +371,16 @@ private fun ShowcaseCard(
                     )
                 }
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color(0xD9000000))))
-                Box(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+                Box(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = if (progress != null) 22.dp else 18.dp)) {
                     TitleLogo(
                         id = meta.id,
                         logo = meta.logo ?: detail?.preview?.logo,
                         name = meta.name,
-                        modifier = Modifier.heightIn(max = 40.dp).widthIn(max = expandedWidth * 0.55f),
+                        modifier = Modifier.heightIn(max = 58.dp).widthIn(max = expandedWidth * 0.5f),
                     ) {
                         Text(
                             meta.name,
-                            fontSize = 14.sp,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -312,6 +392,26 @@ private fun ShowcaseCard(
             }
         }
         CardMarks(meta.id)
+        tag?.let { t ->
+            Text(
+                t,
+                fontSize = TextSize.Tag,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(ZappColors.Brand1.copy(alpha = 0.92f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        if (progress != null && progress > 0f) {
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x66FFFFFF))) {
+                Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(ZappColors.Brand1))
+            }
+        }
         badge?.let { b ->
             Text(
                 b,

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.99.47
+
+**Showcase look: polished, plus Continue watching, Top 10, spotlight rows and mood tiles.**
+(Settings > Appearance > Look > Showcase. Not tried on a real TV yet; it only builds here.)
+
+- **Black, plain.** The page is pure black with no colour washed over it. The top bar is black and fades out beneath.
+- **Centred bar.** Home, Live TV, Music and More sit in the middle; who's watching and Search are on the left, the logo on the right. More opens a small dark menu under its tab (Discover, Picks, Library, Collections, Settings).
+- **Bigger cards.** Posters are bigger, and the card you're on opens wider (about 430 by 240) with a larger logo. The facts and synopsis under the row are larger, the header is taller with a bigger logo, and the card opens with softer motion.
+- **Continue watching** uses the same cards, with a progress bar, "S1 E6 · Episode name" and the time left under the row. **Up next** shows a tag on the card ("New episode", the date).
+- **Top 10** has big outlined numbers beside the posters, the card you're on opens, and the info line shows "No. 3 in ...".
+- **Spotlight rows.** The seasonal row and your collections have their title, a line about them and Explore all on the left, with the cards beside it.
+- **Browse by mood.** A row of flat dark tiles (Feel-good, Edge of your seat, Mind-bending and so on) after the first rows; OK opens everything that fits. Needs the film database key, and isn't shown in kids profiles.
+
 ## 0.99.46
 
 - New look: Showcase (Settings, Appearance, Look). The sidebar becomes a bar across the top: your profile, Search, then Home, Live TV and Music, and More, a drop-down with Discover, Picks, Library, Collections and Settings. The bar takes the colour of the title you're on. Up from the top of a page reaches it, Down goes back to the page, and Back goes to it too.

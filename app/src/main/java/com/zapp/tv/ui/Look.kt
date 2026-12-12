@@ -225,8 +225,9 @@ object LookState {
             }
             Look.Showcase -> {
                 // Your own colour theme stays; the page is black with the title's colour washing down from the top.
+                // Black, with no colour washed over it.
                 FocusStyle.trueBlack = true
-                FocusStyle.artGlow = true
+                FocusStyle.artGlow = false
                 FocusStyle.titleFont = 1
                 FocusStyle.glowLevel = 1
             }
@@ -271,11 +272,8 @@ fun DrawScope.drawLookGlow(look: Look, s: Float, c1: Color, c2: Color) {
                 ),
             )
         }
-        Look.Showcase -> {
-            // The title's colour at the top, melting down to black, as the wide header's glow.
-            val a = LookState.tame(c1)
-            drawRect(Brush.verticalGradient(0f to a.copy(alpha = 0.46f * s), 0.4f to a.copy(alpha = 0.16f * s), 0.8f to Color.Transparent))
-        }
+        // Showcase is plain black: no light behind the page.
+        Look.Showcase -> Unit
         Look.Adaptive -> {
             val a = LookState.tame(c1)
             when (LookState.gradient) {

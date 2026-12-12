@@ -883,9 +883,9 @@ fun CatalogRow(
 
     if (failed || (!loading && items.isEmpty())) return
 
-    // Home in the Showcase look: the card you're on opens up (poster rows; Top 10 and wide rows stay as they are).
+    // Home in the Showcase look: the card you're on opens up (poster rows, Top 10 too; wide rows stay as they are).
     val showcase = LocalShowcase.current
-    if (showcase != null && !landscape && !top10) {
+    if (showcase != null && !landscape) {
         val dislikedTitles = mvm.ratings.byId.filterValues { it.rating == com.zapp.tv.data.Rating.Dislike }.keys
         val inOrder = if (dislikedTitles.isEmpty()) items.toList() else items.sortedBy { if (it.id in dislikedTitles) 1 else 0 }
         ShowcaseRow(
@@ -893,7 +893,7 @@ fun CatalogRow(
             title = title,
             subtitle = subtitle,
             items = inOrder,
-            posterWidth = width,
+            posterWidth = showcasePosterWidth(size),
             gap = FocusStyle.rowGap(size),
             pendingId = pendingId,
             onPendingDone = onPendingDone,
@@ -902,6 +902,7 @@ fun CatalogRow(
             onLongPress = onLongPress,
             onNearEnd = { if (!loading && !exhausted) requestMore++ },
             onSeeAll = if (items.size > 25) onSeeAll else null,
+            extras = ShowcaseExtras(ranked = top10),
         )
         return
     }
@@ -1028,6 +1029,50 @@ internal fun TopTenItem(rank: Int, width: Dp, card: @Composable () -> Unit) {
             }
         }
         Box(Modifier.align(Alignment.BottomEnd)) { card() }
+    }
+}
+
+/**
+ * A Top 10 place for the Showcase rows: the number on its own, [space] wide, as tall as the card
+ * beside it, with part of it tucked behind that card (same drawing as [TopTenItem]).
+ */
+@Composable
+internal fun RankNumber(rank: Int, height: Dp, space: Dp) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val outline = ZappColors.Dim.copy(alpha = 0.8f)
+    val fill = ZappColors.Bg
+    androidx.compose.foundation.Canvas(Modifier.width(space).height(height)) {
+        val hPx = size.height
+        // Extra weight: the figures are thickened by [bold] on every side, then outlined.
+        val bold = hPx * 0.022f
+        val line = (hPx * 0.011f).coerceAtLeast(1.5f)
+        // Inter's figures are 0.727 of the font size tall; thickened, they fill the poster's height.
+        val fontPx = (hPx - 2 * bold - line) / 0.727f
+        val style = androidx.compose.ui.text.TextStyle(
+            fontFamily = Inter,
+            fontWeight = FontWeight.Bold,
+            fontSize = (fontPx / density).sp,
+            letterSpacing = if (rank >= 10) (-fontPx * 0.1f / density).sp else 0.sp,
+        )
+        val layout = measurer.measure(rank.toString(), style)
+        // About 70% of the number shows beside the poster and the rest tucks behind it, so a
+        // narrow 1 and a wide 4 are both easy to read; numbers too wide for the room are squeezed.
+        val posterLeft = size.width
+        val inkWidth = layout.size.width + 2 * bold
+        val room = posterLeft + if (rank >= 10) 10.dp.toPx() else 0f
+        val squeeze = (room / (inkWidth * 0.7f)).coerceAtMost(1f)
+        val shown = inkWidth * squeeze * 0.7f
+        val x = posterLeft - shown + bold
+        val top = hPx - bold - line / 2 - layout.firstBaseline
+        val at = androidx.compose.ui.geometry.Offset(x, top)
+        val round = androidx.compose.ui.graphics.StrokeJoin.Round
+        withTransform({ scale(squeeze, 1f, pivot = androidx.compose.ui.geometry.Offset(x, hPx)) }) {
+            // Outline (the thickened shape plus the line), then the thickened shape in the page colour over it.
+            drawText(layout, color = outline, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2 * bold + 2 * line, join = round))
+            drawText(layout, color = fill, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2 * bold, join = round))
+            // (Fill named outright: the text keeps the last style it was drawn with otherwise.)
+            drawText(layout, color = fill, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Fill)
+        }
     }
 }
 

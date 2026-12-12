@@ -731,6 +731,7 @@ fun ZappRoot(vm: AppViewModel) {
                                 open(Dest.Settings)
                             },
                             onOpenCollection = { collectionOpen = it },
+                            onOpenCollections = { open(Dest.Collections) },
                             onPlayChannel = { c -> watchChannel(c) },
                             onRateAFew = { rateAFew = true },
                         )

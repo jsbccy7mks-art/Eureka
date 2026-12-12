@@ -47,7 +47,7 @@ import kotlinx.coroutines.delay
 /** Home's header, as far as focus and scrolling go: it counts as a row with this id. */
 internal const val HERO_ROW = "showcase-hero"
 
-private val HeroHeight = 280.dp
+private val HeroHeight = 320.dp
 
 /** Where a row sits in the page once the remote is on it: just under the top bar. */
 private val RowsPivot = 10.dp
@@ -65,7 +65,6 @@ internal fun ShowcaseLayout(
     mvm: MediaViewModel,
     featured: MetaPreview?,
     heroFocus: FocusRequester,
-    focused: () -> HeroItem?,
     focusRow: () -> String?,
     rowKeys: List<String>,
     /** Bumped by Back from further down: scroll to the top and put the remote on the header. */
@@ -91,17 +90,6 @@ internal fun ShowcaseLayout(
             heroFocus.tryRequest()
         }
     }
-    // The title's colour tints the glow behind the page and the top bar, a moment after you settle on it.
-    val now = focused()?.meta
-    var tinted by remember { mutableStateOf<MetaPreview?>(null) }
-    LaunchedEffect(now?.id) {
-        delay(350)
-        tinted = now
-    }
-    val art = rememberArtColor(tinted?.poster ?: tinted?.background)
-    LaunchedEffect(art) { ArtTint.color = art }
-    DisposableEffect(Unit) { onDispose { ArtTint.color = null } }
-
     CompositionLocalProvider(LocalShowcase provides mvm) {
         // The page moves itself; the list's own follow-the-focus is off.
         NoAutoScroll {
@@ -133,9 +121,9 @@ private fun ShowcaseHero(
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(start = RowInset, end = RowInset, bottom = 18.dp)
+            .padding(start = RowInset, end = RowInset, bottom = 22.dp)
             .height(HeroHeight)
-            .clip(RoundedCornerShape(16.dp)),
+            .clip(RoundedCornerShape(18.dp)),
     ) {
         if (meta == null) {
             Box(Modifier.fillMaxSize().background(shimmerBrush()))
@@ -148,19 +136,19 @@ private fun ShowcaseHero(
         val p = d?.preview ?: meta
         Artwork(p.background ?: meta.background ?: meta.poster, meta.name)
         // Darker where the words are (left and bottom), so they read over any picture.
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to ZappColors.Bg.copy(alpha = 0.92f), 0.55f to ZappColors.Bg.copy(alpha = 0.4f), 1f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to ZappColors.Bg.copy(alpha = 0.95f), 0.5f to ZappColors.Bg.copy(alpha = 0.5f), 0.85f to Color.Transparent)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to ZappColors.Bg.copy(alpha = 0.6f))))
         Column(
             Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 30.dp, bottom = 24.dp, end = 30.dp)
-                .widthIn(max = 480.dp),
+                .padding(start = 36.dp, bottom = 30.dp, end = 36.dp)
+                .widthIn(max = 540.dp),
         ) {
             TitleLogo(
                 id = meta.id,
                 logo = p.logo ?: meta.logo,
                 name = meta.name,
-                modifier = Modifier.heightIn(max = 66.dp).widthIn(max = 300.dp),
+                modifier = Modifier.heightIn(max = 92.dp).widthIn(max = 380.dp),
             ) {
                 MovieTitle(meta.name, TextSize.Hero, maxLines = 2)
             }
@@ -170,21 +158,21 @@ private fun ShowcaseHero(
                 rating = p.imdbRating ?: meta.imdbRating,
                 runtime = d?.runtime,
                 genres = p.genres.ifEmpty { meta.genres },
-                size = TextSize.Small,
+                size = TextSize.Body,
             )
             val story = p.description ?: meta.description
             if (!story.isNullOrBlank()) {
                 Text(
                     story,
                     color = ZappColors.Text.copy(alpha = 0.85f),
-                    fontSize = TextSize.Body,
-                    lineHeight = 19.sp,
+                    fontSize = TextSize.Heading,
+                    lineHeight = 21.sp,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 6.dp),
+                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(18.dp))
             // Either button: the header has the remote (and it counts as the top of Home).
             Row(Modifier.onFocusChanged { if (it.hasFocus) onHeroFocus(meta) }) {
                 HeroButton("Play", heroFocus) { onOpen(meta) }
@@ -206,14 +194,124 @@ private fun HeroButton(label: String, requester: FocusRequester?, onClick: () ->
         restColor = Color(0x47FFFFFF),
         focusColor = Color.White,
     ) { focused ->
-        Box(Modifier.height(38.dp).padding(horizontal = 22.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.height(42.dp).padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
             Text(
                 label,
-                fontSize = TextSize.Heading,
+                fontSize = TextSize.Title,
                 fontWeight = FontWeight.SemiBold,
                 color = if (focused) ZappColors.OnFocus else Color.White,
                 maxLines = 1,
             )
+        }
+    }
+}
+
+
+/** Home's row of mood tiles, as far as focus and scrolling go: it counts as a row with this id. */
+internal const val MOODS_ROW = "showcase-moods"
+
+/**
+ * The left of a spotlight row: its title and a line about it, with an Explore all button (the
+ * cards of the row sit beside it).
+ */
+@Composable
+internal fun SpotlightPanel(title: String, blurb: String, onFocus: () -> Unit, onExplore: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(end = 20.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
+        Text(
+            title,
+            fontSize = TextSize.Hero,
+            fontWeight = FontWeight.Bold,
+            color = ZappColors.Text,
+            lineHeight = 34.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            blurb,
+            fontSize = TextSize.Body,
+            lineHeight = 19.sp,
+            color = ZappColors.Dim,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 10.dp, bottom = 18.dp),
+        )
+        FocusSurface(
+            onClick = onExplore,
+            onFocusChange = { if (it) onFocus() },
+            shape = RoundedCornerShape(50),
+            focusScale = 1.04f,
+            restColor = Color(0x47FFFFFF),
+            focusColor = Color.White,
+        ) { focused ->
+            Box(Modifier.height(38.dp).padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    "Explore all",
+                    fontSize = TextSize.Heading,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (focused) ZappColors.OnFocus else Color.White,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** A row of flat dark tiles, one per mood; OK opens everything that fits it. */
+@Composable
+internal fun MoodTiles(
+    moods: List<Pair<String, String>>,
+    pendingId: String?,
+    onPendingDone: () -> Unit,
+    onFocusTile: (String) -> Unit,
+    onPick: (String, String) -> Unit,
+) {
+    val memory = rememberFocusMemory()
+    Column {
+        RowHeader("Browse by mood")
+        // Slides only as far as needed (the page's own scrolling is off here).
+        MinimalScrolling {
+            androidx.compose.foundation.lazy.LazyRow(
+                modifier = Modifier.restoreFocus(memory),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(start = RowInset, end = RowInset),
+            ) {
+                androidx.compose.foundation.lazy.itemsIndexed(moods, key = { _, m -> m.first }) { index, (id, label) ->
+                    val requester = remember { FocusRequester() }
+                    val wantsFocus = pendingId == id || (pendingId == "" && index == 0)
+                    LaunchedEffect(wantsFocus) {
+                        if (wantsFocus) {
+                            requester.tryRequest()
+                            onPendingDone()
+                        }
+                    }
+                    FocusSurface(
+                        onClick = { onPick(id, label) },
+                        modifier = Modifier
+                            .width(196.dp)
+                            .height(92.dp)
+                            .rememberFocus(memory, id)
+                            .focusRequesterSafe(requester),
+                        onFocusChange = { if (it) onFocusTile(id) },
+                        shape = RoundedCornerShape(10.dp),
+                        focusScale = 1f,
+                        restColor = Color(0xFF17171A),
+                        focusColor = Color(0xFF17171A),
+                        ring = true,
+                        ringCorner = 10.dp,
+                    ) { _ ->
+                        Text(
+                            label.uppercase(),
+                            fontSize = TextSize.Heading,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.6.sp,
+                            color = ZappColors.Text,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 18.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
