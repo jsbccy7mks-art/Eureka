@@ -48,8 +48,9 @@ val MusicPageDark = Color(0xFF07080C)
 /**
  * Everything laid over a video behind a page, painted once into one small picture and drawn as a single
  * layer (several see-through layers over a playing video are costly on a weak box):
- * - with a [tint] (the song's colour, darkened), movie details' shade: deepest at the top left,
- *   easing off across the picture, with a deeper band along the bottom for the controls;
+ * - with a [tint] (the song's colour, darkened right down), movie details' shade: deepest at the top
+ *   left, easing off across the picture, with a deeper band along the bottom. Kept thin (about half
+ *   solid) and dark so the video's own blacks and contrast show through instead of a hazy veil;
  * - otherwise the plain black [shade];
  * - and, with an [edge] colour, the page's own colour fading in from the left and the bottom only (the
  *   top and right run off the screen), so the video melts into the page like a streaming app's header
@@ -81,11 +82,11 @@ private fun DrawScope.paintBackdrop(shade: Brush?, tint: Color?, edge: Color?) {
         // The song's colour: deepest at the top left, easing off across the picture, deeper along the bottom.
         drawRect(
             Brush.linearGradient(
-                0f to tint.copy(alpha = 0.94f), 0.5f to tint.copy(alpha = 0.84f), 1f to tint.copy(alpha = 0.76f),
+                0f to tint.copy(alpha = 0.58f), 0.5f to tint.copy(alpha = 0.5f), 1f to tint.copy(alpha = 0.44f),
                 start = Offset.Zero, end = Offset.Infinite,
             ),
         )
-        drawRect(Brush.verticalGradient(0.6f to tint.copy(alpha = 0f), 1f to tint.copy(alpha = 0.9f)))
+        drawRect(Brush.verticalGradient(0.6f to tint.copy(alpha = 0f), 1f to tint.copy(alpha = 0.6f)))
     } else if (shade != null) {
         drawRect(shade)
     }

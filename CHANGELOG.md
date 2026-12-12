@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.63
+
+**Now Playing: clearer video, a cleaner cover.**
+
+- The colour laid over the music video is darker and about half as solid, so the video's own blacks and contrast show through instead of a hazy, washed-out veil. The song's colour is still strongest at the top left and along the bottom, and the left edge still fades into the page.
+- The gold line round the cover is gone. In its place the cover has two shadows, a wide soft one and a tight dark one, so it lifts off the video.
+- The title and artist are a step smaller.
+- Not tried on a real TV yet; it only builds here.
+
 ## 0.99.62
 
 **The mini player, moved and restyled.**

@@ -15,7 +15,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -264,7 +263,7 @@ fun NowPlayingScreen(
     }
     val wakeScope = androidx.compose.runtime.rememberCoroutineScope()
     // The song's colour, darkened, laid over a video behind the page (as movie details tints its trailer).
-    val songTint = androidx.compose.ui.graphics.lerp(MusicPageDark, colors?.firstOrNull() ?: ZappColors.Brand1, 0.32f)
+    val songTint = androidx.compose.ui.graphics.lerp(MusicPageDark, colors?.firstOrNull() ?: ZappColors.Brand1, 0.2f)
     // With a video behind the page the colour wash is hidden, so it stops drifting: redrawing it on
     // every frame behind a video is wasted work on a weak box.
     val videoBehind = music.watching == null && (pick != null || music.stream?.video != null)
@@ -329,10 +328,11 @@ fun NowPlayingScreen(
                                 scaleX = coverScale
                                 scaleY = coverScale
                             }
-                            .shadow(36.dp, coverShape, ambientColor = Color.Black, spotColor = Color.Black)
+                            // Two shadows, a wide soft one and a tight dark one, so the cover lifts off the video.
+                            .shadow(64.dp, coverShape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
+                            .shadow(16.dp, coverShape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
                             .clip(coverShape)
-                            .background(Color(0xFF1A1C24))
-                            .then(if (cinema) Modifier.border(1.dp, LookState.Gold.copy(alpha = 0.6f), coverShape) else Modifier),
+                            .background(Color(0xFF1A1C24)),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (art != null) {
@@ -366,11 +366,11 @@ fun NowPlayingScreen(
                 }
                 Text(
                     t.title,
-                    fontSize = if (music.showLyrics) 20.sp else 26.sp,
+                    fontSize = if (music.showLyrics) 18.sp else 22.sp,
                     fontWeight = if (cinema) FontWeight.SemiBold else FontWeight.Bold,
                     fontFamily = if (cinema) CinemaFont else null,
                     letterSpacing = if (cinema) 0.5.sp else (-0.5).sp,
-                    lineHeight = if (music.showLyrics) 26.sp else 32.sp,
+                    lineHeight = if (music.showLyrics) 24.sp else 28.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     maxLines = if (music.showLyrics) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
@@ -393,11 +393,11 @@ fun NowPlayingScreen(
                             focusScale = 1f,
                             focusColor = Color.White,
                         ) { f ->
-                            Text(t.artist, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (f) Color(0xFF101218) else Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                            Text(t.artist, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (f) Color(0xFF101218) else Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                         }
                     }
                     t.album?.let {
-                        Text("  —  $it", fontSize = 16.sp, color = Color.White.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Text("  —  $it", fontSize = 14.sp, color = Color.White.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     }
                 }
                 if (!music.showLyrics) {
