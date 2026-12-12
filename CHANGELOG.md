@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.61
+
+**Now Playing, redesigned.**
+
+- The cover is about half the height now (it was nearly the whole page), so the music video shows round it. In Cinema it has sharp corners and a fine gold edge.
+- The right side is narrower and centred: "Now playing", the title in the cinema lettering, the artist and album, the quality tag, a thin gold progress bar, then the play buttons with pause right under the middle of the bar, previous and next either side, and stop at the far end of the same row.
+- The row of buttons (like, lyrics, queue, video, radio, info) is now under the play buttons instead of above the bar. What plays next is under that.
+- Lyrics are centred in the same column. Down brings the bar, play buttons and the row of buttons; Up from the bar sends them away again; Up from the lyrics goes to the artist.
+- Not tried on a real TV yet; it only builds here.
+
 ## 0.99.60
 
 **Fix: the lyrics page could get stuck.**

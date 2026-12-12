@@ -15,6 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -153,9 +154,9 @@ private fun clock(ms: Long): String {
 }
 
 /**
- * Now Playing: the cover large on the left (it settles back a little while paused), the song on the
- * right with the seek bar and controls, what's next underneath, all over a slow wash of the cover's
- * own colours.
+ * Now Playing: the cover on the left (it settles back a little while paused), the song on the right
+ * with the seek bar, the play buttons (stop at their end) and a row of buttons, what's next underneath,
+ * all over the music video, or a slow wash of the cover's own colours.
  */
 @Composable
 fun NowPlayingScreen(
@@ -178,7 +179,7 @@ fun NowPlayingScreen(
     LaunchedEffect(Unit) {
         delay(80)
         // Opened with the lyrics already showing, the play button is hidden: start on the lyrics
-        // (Down brings the bar and play buttons, Up the row of buttons).
+        // (Down brings the bar, the play buttons and the row of buttons).
         if (music.showLyrics) lyricsPane.tryRequest() else playFocus.tryRequest()
     }
     // Held as state objects, and only read inside the seek bar, the clock and the lyrics: reading them
@@ -246,10 +247,9 @@ fun NowPlayingScreen(
         }
     }
 
-    // With the lyrics open they get the whole page. Down brings the bar and play buttons, Up the row of
-    // buttons (like, queue, lyrics, video...); each steps aside again when you press back towards the lyrics.
+    // With the lyrics open they get the whole page. Down brings the bar, the play buttons and the row of
+    // buttons (like, lyrics, queue, video...); Up from the bar sends them away again.
     var controlsAwake by remember { mutableStateOf(false) }
-    var buttonsAwake by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf(false) }
     var queueOpen by remember { mutableStateOf(false) }
     var lyricsSeen by remember { mutableStateOf(music.showLyrics) }
@@ -257,7 +257,6 @@ fun NowPlayingScreen(
         if (music.showLyrics == lyricsSeen) return@LaunchedEffect
         lyricsSeen = music.showLyrics
         controlsAwake = false
-        buttonsAwake = false
         withFrameNanos { }
         withFrameNanos { }
         // Just opened: focus stays on the lyrics. Just closed: back on the Lyrics button.
@@ -270,7 +269,7 @@ fun NowPlayingScreen(
     // every frame behind a video is wasted work on a weak box.
     val videoBehind = music.watching == null && (pick != null || music.stream?.video != null)
     // A page with nothing focused can't be used at all (only Back works). If focus is ever lost, it goes
-    // back to where you were: the play button, the lyrics, or the row of buttons.
+    // back to where you were: the play button or the lyrics.
     var screenFocused by remember { mutableStateOf(false) }
     LaunchedEffect(screenFocused, music.watching, info, queueOpen) {
         if (screenFocused || music.watching != null || info || queueOpen) return@LaunchedEffect
@@ -278,7 +277,6 @@ fun NowPlayingScreen(
             delay(450)
             when {
                 !music.showLyrics || controlsAwake -> playFocus.tryRequest()
-                buttonsAwake -> lyricsFocus.tryRequest()
                 else -> lyricsPane.tryRequest()
             }
         }
@@ -312,13 +310,17 @@ fun NowPlayingScreen(
                 }
             }
         }
+        val cinema = LookState.look == Look.Cinema
+        // The cover and the controls sit together in the middle of the page, the video showing round them.
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 72.dp, vertical = 48.dp),
+            Modifier.fillMaxSize().padding(horizontal = 72.dp, vertical = 40.dp),
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // ---- the cover
-            // As big as the screen's height allows, always square.
-            Box(Modifier.fillMaxHeight(0.86f).aspectRatio(1f), contentAlignment = Alignment.Center) {
+            // About half the page's height, always square (it settles back a little while paused).
+            val coverShape = lookShape(RoundedCornerShape(18.dp))
+            Box(Modifier.fillMaxHeight(0.58f).aspectRatio(1f), contentAlignment = Alignment.Center) {
                 Crossfade(targetState = t.artwork, animationSpec = tween(500), label = "cover") { art ->
                     Box(
                         Modifier
@@ -327,9 +329,10 @@ fun NowPlayingScreen(
                                 scaleX = coverScale
                                 scaleY = coverScale
                             }
-                            .shadow(36.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black, spotColor = Color.Black)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFF1A1C24)),
+                            .shadow(36.dp, coverShape, ambientColor = Color.Black, spotColor = Color.Black)
+                            .clip(coverShape)
+                            .background(Color(0xFF1A1C24))
+                            .then(if (cinema) Modifier.border(1.dp, LookState.Gold.copy(alpha = 0.6f), coverShape) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (art != null) {
@@ -340,26 +343,43 @@ fun NowPlayingScreen(
                     }
                 }
             }
-            Spacer(Modifier.width(64.dp))
+            Spacer(Modifier.width(56.dp))
             // ---- the song, the bar and the buttons
             val lyrics by androidx.compose.runtime.produceState<com.zapp.tv.data.Lyrics?>(null, t.id) {
                 value = null
                 value = runCatching { lyricsOf(t, t.durationSec ?: (music.player.duration / 1000).toInt().takeIf { it > 0 }) }.getOrNull()
             }
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+            Column(
+                Modifier.width(400.dp).fillMaxHeight(),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (!music.showLyrics) {
+                    Text(
+                        "NOW PLAYING",
+                        fontSize = TextSize.Tag,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 2.sp,
+                        color = if (cinema) LookState.Gold else Color.White.copy(alpha = 0.55f),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
                 Text(
                     t.title,
-                    fontSize = if (music.showLyrics) 22.sp else 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
-                    lineHeight = 35.sp,
+                    fontSize = if (music.showLyrics) 20.sp else 26.sp,
+                    fontWeight = if (cinema) FontWeight.SemiBold else FontWeight.Bold,
+                    fontFamily = if (cinema) CinemaFont else null,
+                    letterSpacing = if (cinema) 0.5.sp else (-0.5).sp,
+                    lineHeight = if (music.showLyrics) 26.sp else 32.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     maxLines = if (music.showLyrics) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                     color = Color.White,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 // The artist (OK opens their page) and the album.
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     if (t.artist.isNotBlank()) {
                         FocusSurface(
                             onClick = {
@@ -368,108 +388,45 @@ fun NowPlayingScreen(
                                 music.fullScreen = false
                                 onClose()
                             },
-                            // Lined up with the title; the padding is only there for the focus colour.
-                            modifier = Modifier.offset(x = (-6).dp),
+                            modifier = Modifier.weight(1f, fill = false),
                             shape = RoundedCornerShape(8.dp),
                             focusScale = 1f,
                             focusColor = Color.White,
                         ) { f ->
-                            Text(t.artist, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = if (f) Color(0xFF101218) else Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                            Text(t.artist, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = if (f) Color(0xFF101218) else Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                         }
                     }
                     t.album?.let {
-                        Text("  —  $it", fontSize = 18.sp, color = Color.White.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("  —  $it", fontSize = 16.sp, color = Color.White.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     }
                 }
-                // Quality on the left; lyrics, radio and ⓘ (where it's playing from) on the right. With the
-                // lyrics open this row steps aside; Up brings it back.
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = !music.showLyrics || buttonsAwake,
-                    enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
-                    exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
-                ) {
-                Column(
-                    Modifier.onPreviewKeyEvent { e ->
-                        // With the lyrics open: Down goes back to the lyrics (the row steps aside); Up has nowhere to go.
-                        if (music.showLyrics && e.type == KeyEventType.KeyDown && (e.key == Key.DirectionDown || e.key == Key.DirectionUp)) {
-                            if (e.key == Key.DirectionDown) {
-                                lyricsPane.tryRequest()
-                                buttonsAwake = false
-                            }
-                            true
-                        } else {
-                            false
-                        }
-                    },
-                ) {
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    Modifier.widthIn(max = 720.dp).fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    music.stream?.quality?.let { QualityTag(it) }
-                    Spacer(Modifier.weight(1f))
-                    library?.let { lib ->
-                        lib.version.intValue
-                        val liked = lib.isLiked(t)
-                        MusicRoundButton(if (liked) MusicIcon.HeartOn else MusicIcon.Heart, 40.dp, on = liked) { lib.setLiked(t, !liked) }
+                if (!music.showLyrics) {
+                    music.stream?.quality?.let {
+                        Spacer(Modifier.height(8.dp))
+                        QualityTag(it)
                     }
-                    MusicRoundButton(MusicIcon.Queue, 40.dp, on = queueOpen) { queueOpen = true }
-                    MusicRoundButton(MusicIcon.Lyrics, 40.dp, on = music.showLyrics, focusRequester = lyricsFocus) { music.showLyrics = !music.showLyrics }
-                    // Watch the song's music video full screen, with its sound: the full one from YouTube
-                    // (Apple's short preview stands in if that won't play), or just the preview.
-                    pick?.takeIf { it.canWatch }?.let { p ->
-                        MusicRoundButton(MusicIcon.Video, 40.dp, focusRequester = videoFocus) {
-                            music.watch(
-                                if (p.watchId != null) t.copy(id = p.watchId, streamUrl = p.clipUrl)
-                                else t.copy(addonId = com.zapp.tv.data.MusicDiscovery.CLIP, streamUrl = p.clipUrl),
-                            )
-                        }
-                    }
-                    MusicRoundButton(MusicIcon.Radio, 40.dp) { music.startRadio(t) }
-                    MusicRoundButton(MusicIcon.Info, 40.dp, on = info) { info = !info }
-                    // Stop: the music ends and Now Playing leaves the sidebar.
-                    MusicRoundButton(MusicIcon.Stop, 40.dp) {
-                        music.stop()
-                        music.fullScreen = false
-                        onClose()
-                    }
-                }
-                }
                 }
                 if (info) StreamInfo(music) { info = false }
                 if (queueOpen) QueuePanel(music) { queueOpen = false }
                 if (music.showLyrics) {
-                    Spacer(Modifier.height(14.dp))
-                    // The lyrics are what you're on: Down brings the bar and play buttons, Up the row of buttons.
+                    Spacer(Modifier.height(10.dp))
+                    // The lyrics are what you're on: Down brings the bar, play buttons and the other buttons.
                     Box(
                         Modifier
                             .weight(1f)
                             .fillMaxWidth()
                             .focusRequester(lyricsPane)
                             .onPreviewKeyEvent { e ->
-                                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                when (e.key) {
-                                    Key.DirectionDown -> {
-                                        controlsAwake = true
-                                        wakeScope.launch {
-                                            withFrameNanos { }
-                                            withFrameNanos { }
-                                            playFocus.tryRequest()
-                                        }
-                                        true
+                                if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                                    controlsAwake = true
+                                    wakeScope.launch {
+                                        withFrameNanos { }
+                                        withFrameNanos { }
+                                        playFocus.tryRequest()
                                     }
-                                    Key.DirectionUp -> {
-                                        buttonsAwake = true
-                                        wakeScope.launch {
-                                            withFrameNanos { }
-                                            withFrameNanos { }
-                                            lyricsFocus.tryRequest()
-                                        }
-                                        true
-                                    }
-                                    else -> false
+                                    true
+                                } else {
+                                    false
                                 }
                             }
                             .focusable(),
@@ -477,57 +434,95 @@ fun NowPlayingScreen(
                         LyricsView(lyrics, position, Modifier.fillMaxSize())
                     }
                 }
-                // With the lyrics open the bar and play buttons step aside for them; Down brings them back,
-                // and they go again once you move off them.
+                // With the lyrics open the bar and the buttons step aside for them; Down brings them back,
+                // and Up from the bar sends them away again.
                 androidx.compose.animation.AnimatedVisibility(
                     visible = !music.showLyrics || controlsAwake,
                     enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
                     exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically(),
                 ) {
-                var seekFocused by remember { mutableStateOf(false) }
-                Column(
-                    Modifier.onPreviewKeyEvent { e ->
-                        // With the lyrics open: Up from the bar goes back to the lyrics, and the bar and buttons step aside.
-                        if (music.showLyrics && seekFocused && e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp) {
-                            lyricsPane.tryRequest()
-                            controlsAwake = false
-                            true
-                        } else {
-                            false
+                    var seekFocused by remember { mutableStateOf(false) }
+                    Column(
+                        Modifier.fillMaxWidth().onPreviewKeyEvent { e ->
+                            // With the lyrics open: Up from the bar goes back to the lyrics, and the bar and buttons step aside.
+                            if (music.showLyrics && seekFocused && e.type == KeyEventType.KeyDown && e.key == Key.DirectionUp) {
+                                lyricsPane.tryRequest()
+                                controlsAwake = false
+                                true
+                            } else {
+                                false
+                            }
+                        },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Spacer(Modifier.height(if (music.showLyrics) 12.dp else 22.dp))
+                        Box(Modifier.onFocusChanged { seekFocused = it.hasFocus }) { SeekBar(music, position, duration) }
+                        Spacer(Modifier.height(6.dp))
+                        TimeRow(music, position, duration)
+                        Spacer(Modifier.height(10.dp))
+                        // Pause sits under the middle of the bar, stop at the far end of the same row.
+                        Box(Modifier.fillMaxWidth()) {
+                            Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.graphicsLayer { scaleX = -1f }) {
+                                    PlayerIconButton(PlayerIcon.Next, 48.dp, 22.dp, null, tint = Color.White) { music.previous() }
+                                }
+                                Spacer(Modifier.width(24.dp))
+                                PlayerIconButton(if (music.playing) PlayerIcon.Pause else PlayerIcon.Play, 64.dp, 30.dp, playFocus, tint = Color.White) { music.toggle() }
+                                Spacer(Modifier.width(24.dp))
+                                PlayerIconButton(PlayerIcon.Next, 48.dp, 22.dp, null, tint = Color.White) { music.next() }
+                            }
+                            // Stop: the music ends and Now Playing leaves the sidebar.
+                            Box(Modifier.align(Alignment.CenterEnd)) {
+                                MusicRoundButton(MusicIcon.Stop, 40.dp) {
+                                    music.stop()
+                                    music.fullScreen = false
+                                    onClose()
+                                }
+                            }
                         }
-                    },
-                ) {
-                Spacer(Modifier.height(if (music.showLyrics) 14.dp else 26.dp))
-                Box(Modifier.onFocusChanged { seekFocused = it.hasFocus }) { SeekBar(music, position, duration) }
-                Spacer(Modifier.height(8.dp))
-                TimeRow(music, position, duration)
-                Spacer(Modifier.height(18.dp))
-                Row(Modifier.widthIn(max = 720.dp).fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.graphicsLayer { scaleX = -1f }) {
-                        PlayerIconButton(PlayerIcon.Next, 56.dp, 26.dp, null, tint = Color.White) { music.previous() }
+                        Spacer(Modifier.height(12.dp))
+                        // Like, lyrics, queue, video, radio and ⓘ (where it's playing from).
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        ) {
+                            library?.let { lib ->
+                                lib.version.intValue
+                                val liked = lib.isLiked(t)
+                                MusicRoundButton(if (liked) MusicIcon.HeartOn else MusicIcon.Heart, 40.dp, on = liked) { lib.setLiked(t, !liked) }
+                            }
+                            MusicRoundButton(MusicIcon.Lyrics, 40.dp, on = music.showLyrics, focusRequester = lyricsFocus) { music.showLyrics = !music.showLyrics }
+                            MusicRoundButton(MusicIcon.Queue, 40.dp, on = queueOpen) { queueOpen = true }
+                            // Watch the song's music video full screen, with its sound: the full one from YouTube
+                            // (Apple's short preview stands in if that won't play), or just the preview.
+                            pick?.takeIf { it.canWatch }?.let { p ->
+                                MusicRoundButton(MusicIcon.Video, 40.dp, focusRequester = videoFocus) {
+                                    music.watch(
+                                        if (p.watchId != null) t.copy(id = p.watchId, streamUrl = p.clipUrl)
+                                        else t.copy(addonId = com.zapp.tv.data.MusicDiscovery.CLIP, streamUrl = p.clipUrl),
+                                    )
+                                }
+                            }
+                            MusicRoundButton(MusicIcon.Radio, 40.dp) { music.startRadio(t) }
+                            MusicRoundButton(MusicIcon.Info, 40.dp, on = info) { info = !info }
+                        }
                     }
-                    Spacer(Modifier.width(32.dp))
-                    PlayerIconButton(if (music.playing) PlayerIcon.Pause else PlayerIcon.Play, 76.dp, 36.dp, playFocus, tint = Color.White) { music.toggle() }
-                    Spacer(Modifier.width(32.dp))
-                    PlayerIconButton(PlayerIcon.Next, 56.dp, 26.dp, null, tint = Color.White) { music.next() }
-                }
-                }
                 }
                 // ---- what's next
-                val upcoming = if (music.showLyrics) emptyList() else music.queue.drop(music.index + 1).take(2)
+                val upcoming = if (music.showLyrics) emptyList() else music.queue.drop(music.index + 1).take(1)
                 if (upcoming.isNotEmpty()) {
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(16.dp))
                     Text("UP NEXT", fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = Color.White.copy(alpha = 0.5f))
                     Spacer(Modifier.height(6.dp))
                     upcoming.forEach { n ->
-                        Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x22FFFFFF))) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                            Box(Modifier.size(32.dp).clip(lookShape(RoundedCornerShape(6.dp))).background(Color(0x22FFFFFF))) {
                                 n.artwork?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Text(n.title, fontSize = TextSize.Body, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 380.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(n.title, fontSize = TextSize.Small, fontWeight = FontWeight.Medium, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             if (n.artist.isNotBlank()) {
-                                Text("  ·  ${n.artist}", fontSize = TextSize.Body, color = Color.White.copy(alpha = 0.5f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("  ·  ${n.artist}", fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.5f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                             }
                         }
                     }
@@ -696,10 +691,10 @@ private fun LyricsView(lyrics: com.zapp.tv.data.Lyrics?, position: androidx.comp
         }
     Box(modifier.then(faded)) {
         when {
-            lyrics == null -> Text("No lyrics for this song.", fontSize = 20.sp, color = Color.White.copy(alpha = 0.45f))
+            lyrics == null -> Text("No lyrics for this song.", fontSize = 18.sp, color = Color.White.copy(alpha = 0.45f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
             lines.isEmpty() -> androidx.compose.foundation.lazy.LazyColumn(state = state) {
                 items(lyrics.plain.orEmpty().lines().size) { i ->
-                    Text(lyrics.plain.orEmpty().lines()[i], fontSize = 20.sp, lineHeight = 28.sp, color = Color.White.copy(alpha = 0.8f))
+                    Text(lyrics.plain.orEmpty().lines()[i], fontSize = 18.sp, lineHeight = 26.sp, color = Color.White.copy(alpha = 0.8f), textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 }
             }
             else -> androidx.compose.foundation.lazy.LazyColumn(
@@ -720,9 +715,11 @@ private fun LyricsView(lyrics: com.zapp.tv.data.Lyrics?, position: androidx.comp
                     )
                     Text(
                         lines[i].second.ifBlank { "♪" },
-                        fontSize = 26.sp,
-                        lineHeight = 32.sp,
+                        fontSize = 22.sp,
+                        lineHeight = 28.sp,
                         fontWeight = FontWeight.Bold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
                         color = Color.White.copy(alpha = alpha),
                     )
                 }
@@ -822,7 +819,8 @@ private fun TimeRow(music: MusicPlayer, positionState: androidx.compose.runtime.
 @Composable
 private fun SeekBar(music: MusicPlayer, positionState: androidx.compose.runtime.LongState, durationState: androidx.compose.runtime.LongState) {
     var focused by remember { mutableStateOf(false) }
-    val thickness by animateFloatAsState(if (focused) 10f else 5f, tween(160), label = "seek")
+    val cinema = LookState.look == Look.Cinema
+    val thickness by animateFloatAsState(if (focused) (if (cinema) 6f else 10f) else (if (cinema) LookState.lineThickness.value else 5f), tween(160), label = "seek")
     val position = positionState.longValue
     val duration = durationState.longValue
     val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
@@ -844,8 +842,8 @@ private fun SeekBar(music: MusicPlayer, positionState: androidx.compose.runtime.
             .focusable(),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.fillMaxWidth().height(thickness.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.22f))) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(Color.White.copy(alpha = if (focused) 1f else 0.85f)))
+        Box(Modifier.fillMaxWidth().height(thickness.dp).clip(if (cinema) RoundedCornerShape(1.dp) else RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.22f))) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(if (cinema) LookState.Gold else Color.White.copy(alpha = if (focused) 1f else 0.85f)))
         }
     }
 }
