@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.44
+
+- Live TV: a Playlist list and a Country list above the categories. Playlist is one of yours, or All playlists to browse every channel together (one playlist after the other). Country is All countries or only one, such as UK only: Axon reads where a channel is from by its name and group ("UK| BBC One", "[UK] Sky Sports", a group called United Kingdom) and by well-known UK channels. The Country list shows what it found, the UK first, with counts, and appears once there is something to choose. The categories, their counts, the channel list, the guide and zapping all follow what you chose. Favourites and Recently watched are your own lists and always show everything.
+- Smart categories, under All channels: Sport, News, Movies, Kids, Documentaries, Music, 4K and HD and up. Axon makes them up from the channel names (and the group when a name doesn't say), with counts. Only ones with channels show. With UK only chosen, Sport is UK sport. The playlist's own categories follow under a Categories heading.
+- Channels are read once in the background after this update. New playlist refreshes tag channels as they come in.
+
 ## 0.99.43
 
 - Live TV player, redesigned to sit with the film player: the bar has its times on the same line (how far back it reaches on the left, LIVE or how far behind on the right), and the programme, the bar and the buttons now sit close together as one block. The buttons use the film player's ring in your theme's colours, with a slightly bigger play/pause. LIVE is a badge in the theme's accent, FHD, HDR and the frame rate are outlined in the theme's colours and sound in white. The channel name is a step smaller, with a smaller logo and programme picture.

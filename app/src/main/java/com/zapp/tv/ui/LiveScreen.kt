@@ -156,7 +156,7 @@ fun LiveScreen(
     }
 
     // A new list starts at its first channel.
-    LaunchedEffect(scope.playlistId, scope.categoryId) {
+    LaunchedEffect(scope.playlistId, scope.categoryId, scope.country) {
         listState.scrollToItem(0)
         channelMemory.last = 0
     }
@@ -257,13 +257,12 @@ fun LiveScreen(
         value = focusedRow?.let { vm.nowNext(it.channel) } ?: emptyList()
     }
     val currentArt = programmes.firstOrNull { it.start <= now && it.stop > now }?.icon
-    val canMove = !scope.special
+    val canMove = scope.canReorder
     // A Box, so the backdrop sits behind the page instead of taking up room above it.
     Box(Modifier.fillMaxSize()) {
     SoftBackdrop(currentArt, strength = 0.45f)
 
     val title = categories.firstOrNull { it.id == scope.categoryId }?.name ?: "All channels"
-    val currentPlaylist = playlists.firstOrNull { it.playlist.id == scope.playlistId }
 
     Row(
         Modifier
@@ -293,38 +292,8 @@ fun LiveScreen(
                             true
                         },
                 ) {
-                    if (playlists.size > 1 && currentPlaylist != null) {
-                        FocusSurface(
-                            onClick = { vm.nextPlaylist() },
-                            onFocusChange = { if (it) focusedCategory = null },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            restColor = ZappColors.Glass,
-                        ) { focused ->
-                            Row(
-                                Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        "Playlist",
-                                        fontSize = TextSize.Label,
-                                        color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint,
-                                    )
-                                    Text(
-                                        currentPlaylist.playlist.name,
-                                        fontSize = TextSize.Body,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (focused) ZappColors.OnFocus else ZappColors.Text,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                ChevronGlyph(if (focused) ZappColors.OnFocus else ZappColors.Dim, 12.dp, down = false)
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                    }
+                    // Which playlist (or all of them) and which country, above the categories.
+                    LiveSelectors(vm, scope, playlists, onFocused = { focusedCategory = null })
 
                     CategoryList(
                         vm = vm,
@@ -471,7 +440,8 @@ fun LiveScreen(
                             FAVORITES -> "No favourites yet. Hold OK on any channel and choose Add to favourites."
                             RECENT -> "Channels you watch will appear here."
                             com.zapp.tv.data.CATCHUP -> "None of this playlist's channels have catch-up."
-                            else -> "No channels here."
+                            else -> scope.country?.let { "No ${com.zapp.tv.data.ChannelTags.countryShort(it)} channels here. Choose All countries to see everything." }
+                                ?: "No channels here."
                         },
                         color = ZappColors.Dim,
                         fontSize = TextSize.Body,

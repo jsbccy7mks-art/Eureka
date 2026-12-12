@@ -1175,7 +1175,8 @@ fun ZappRoot(vm: AppViewModel) {
                                 playRequest = null
                                 playback.stop()
                             }
-                            if (vm.scope.value?.playlistId != r.playlistId) vm.selectPlaylist(r.playlistId)
+                            // (Browsing every playlist together already includes it.)
+                            if (vm.scope.value?.let { it.all || it.playlistId == r.playlistId } != true) vm.selectPlaylist(r.playlistId)
                             dest = Dest.Live
                             watchChannel(channel)
                         }

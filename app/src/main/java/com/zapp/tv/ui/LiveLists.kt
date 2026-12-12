@@ -18,7 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,9 +39,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zapp.tv.data.ALL_PLAYLISTS
 import com.zapp.tv.data.ChannelRow
 import com.zapp.tv.data.FAVORITES
 import com.zapp.tv.data.RECENT
+import com.zapp.tv.data.Scope
 import kotlinx.coroutines.delay
 
 private val OkKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
@@ -114,6 +118,17 @@ fun CategoryList(
         contentPadding = PaddingValues(vertical = 4.dp),
     ) {
         items(shown, key = { it.key() }) { item ->
+            // A small heading ("Smart", "Categories"): nothing to open.
+            if (item.isLabel) {
+                Text(
+                    text = item.name,
+                    color = ZappColors.Faint,
+                    fontSize = TextSize.Label,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 2.dp),
+                )
+                return@items
+            }
             val requester = remember { FocusRequester() }
             if (refocus == item.key()) {
                 LaunchedEffect(Unit) {
@@ -399,6 +414,91 @@ fun ReminderPopup(reminder: Reminder, onWatch: () -> Unit, onDismiss: () -> Unit
                 ZButton("Watch now", onWatch, style = ButtonStyle.Primary, focusRequester = first)
                 ZButton("Not now", onDismiss, style = ButtonStyle.Quiet)
             }
+        }
+    }
+}
+
+
+/**
+ * The two lists above the categories: which playlist (one of them, or all together) and which country
+ * (all, or only one: "UK only"). Each opens a list under it. The country one is there once Axon has
+ * found out where channels are from, from their names.
+ */
+@Composable
+internal fun LiveSelectors(vm: AppViewModel, scope: Scope, playlists: List<PlaylistItem>, onFocused: () -> Unit) {
+    val countries by vm.countryOptions.collectAsState()
+    // 0 nothing open, 1 the playlists, 2 the countries.
+    var open by remember { mutableIntStateOf(0) }
+
+    if (playlists.size > 1) {
+        val names = listOf("All playlists  ·  ${formatCount(playlists.sumOf { it.channelCount })}") +
+            playlists.map { "${it.playlist.name}  ·  ${formatCount(it.channelCount)}" }
+        val at = if (scope.all) 0 else playlists.indexOfFirst { it.playlist.id == scope.playlistId } + 1
+        val value = if (scope.all) "All playlists" else playlists.firstOrNull { it.playlist.id == scope.playlistId }?.playlist?.name.orEmpty()
+        Box {
+            SelectorButton("Playlist", value, onFocused) { open = 1 }
+            if (open == 1) {
+                ChoiceDropdown(
+                    options = names,
+                    selected = at,
+                    onSelect = { i ->
+                        open = 0
+                        vm.selectPlaylist(if (i == 0) ALL_PLAYLISTS else playlists[i - 1].playlist.id)
+                    },
+                    onClose = { open = 0 },
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+
+    if (countries.isNotEmpty()) {
+        val names = countries.map { if (it.code == null) it.label else "${it.label} only  ·  ${formatCount(it.count)}" }
+        val at = countries.indexOfFirst { it.code == scope.country }.coerceAtLeast(0)
+        val value = countries.getOrNull(at)?.let { if (it.code == null) "All countries" else "${it.label} only" } ?: "All countries"
+        Box {
+            SelectorButton("Country", value, onFocused) { open = 2 }
+            if (open == 2) {
+                ChoiceDropdown(
+                    options = names,
+                    selected = at,
+                    onSelect = { i ->
+                        open = 0
+                        vm.setCountry(countries[i].code)
+                    },
+                    onClose = { open = 0 },
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun SelectorButton(label: String, value: String, onFocused: () -> Unit, onClick: () -> Unit) {
+    FocusSurface(
+        onClick = onClick,
+        onFocusChange = { if (it) onFocused() },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        restColor = ZappColors.Glass,
+    ) { focused ->
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(label, fontSize = TextSize.Label, color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint)
+                Text(
+                    value,
+                    fontSize = TextSize.Body,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (focused) ZappColors.OnFocus else ZappColors.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            ChevronGlyph(if (focused) ZappColors.OnFocus else ZappColors.Dim, 12.dp, down = true)
         }
     }
 }

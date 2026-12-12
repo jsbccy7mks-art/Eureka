@@ -10,8 +10,13 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.zapp.tv.BuildConfig
 import com.zapp.tv.ZappApp
+import com.zapp.tv.data.ALL_PLAYLISTS
 import com.zapp.tv.data.Channel
 import com.zapp.tv.data.ChannelSort
+import com.zapp.tv.data.ChannelTags
+import com.zapp.tv.data.CountryCount
+import com.zapp.tv.data.Smart
+import com.zapp.tv.data.TagCount
 import com.zapp.tv.data.CategoryView
 import com.zapp.tv.data.ChannelRow
 import com.zapp.tv.data.FAVORITES
@@ -57,6 +62,15 @@ data class CategoryItem(val id: Long?, val name: String, val count: Int, val ref
 /** The "Hidden categories" line at the bottom of the category list. */
 const val HIDDEN_CATEGORIES = -4L
 
+/** Small headings in the category list ("Smart", "Categories"): not lines you can open. */
+const val SMART_LABEL = -6L
+const val CATEGORIES_LABEL = -7L
+
+val CategoryItem.isLabel: Boolean get() = id == SMART_LABEL || id == CATEGORIES_LABEL
+
+/** A line in the Country list: [code] is null for every country. */
+data class CountryOption(val code: String?, val label: String, val count: Int)
+
 /** A programme you asked to be told about when it starts. Channel id and name only, no links. */
 data class Reminder(val playlistId: Long, val channelId: Long, val channelName: String, val title: String, val start: Long, val stop: Long)
 
@@ -94,6 +108,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
 
     private val scopeFlow = MutableStateFlow<Scope?>(null)
     val scope: StateFlow<Scope?> = scopeFlow
+
+    /** Live TV's Country filter ("UK"), or null for every country. */
+    private val countryFlow = MutableStateFlow(settings.liveCountry)
+    val country: StateFlow<String?> = countryFlow
+
+    fun setCountry(code: String?) {
+        settings.liveCountry = code
+        countryFlow.value = code
+        val s = scopeFlow.value ?: return
+        // A category may have none of the country's channels, so it goes back to All channels (your own lists stay).
+        if (s.country != code) scopeFlow.value = s.copy(country = code, categoryId = if (s.special) s.categoryId else null)
+    }
+
+    /** The countries found in the channels being browsed (the UK first, then the biggest), for the Country list. */
+    val countryOptions: StateFlow<List<CountryOption>> = scopeFlow
+        .map { it?.playlistId }
+        .distinctUntilChanged()
+        .flatMapLatest { pid -> if (pid == null) flowOf(emptyList<CountryCount>()) else repo.countryCounts(pid) }
+        .combine(countryFlow) { counts, chosen ->
+            val total = counts.sumOf { it.total }
+            val found = counts.mapNotNull { c -> c.country?.let { CountryOption(it, ChannelTags.countryShort(it), c.total) } }
+                .sortedWith(compareBy<CountryOption>({ it.code != "UK" }, { -it.count }))
+                // A country you chose stays in the list even where it has no channels, so you can see why a list is empty.
+                .let { list -> if (chosen != null && list.none { it.code == chosen }) list + CountryOption(chosen, ChannelTags.countryShort(chosen), 0) else list }
+            if (found.isEmpty()) emptyList<CountryOption>() else listOf(CountryOption(null, "All countries", total)) + found
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** How channel lists are ordered (Settings, Live TV): number, name or your own order. */
     private val sortFlow = MutableStateFlow(settings.channelSort)
@@ -371,17 +412,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         return hits
     }
 
+    /**
+     * The category list: your own lists, All channels, the smart categories (by subject and picture,
+     * made up from the channels' tags) and then the playlist's own categories. For all playlists at once
+     * there are no provider categories. With a Country filter, counts are of that country's channels and
+     * empty categories are left out.
+     */
     val categories: StateFlow<List<CategoryItem>> = scopeFlow
-        .map { it?.playlistId }
+        .map { it?.playlistId to it?.country }
         .distinctUntilChanged()
-        .flatMapLatest { pid ->
+        .flatMapLatest { (pid, country) ->
             if (pid == null) {
-                flowOf(emptyList())
+                flowOf(emptyList<CategoryItem>())
+            } else if (pid == ALL_PLAYLISTS) {
+                combine(repo.tagCounts(pid, country), repo.favoriteCount(pid), repo.catchupCount(pid, country)) { tags, favs, catchups ->
+                    buildList {
+                        add(CategoryItem(RECENT, "Recently watched", -1))
+                        add(CategoryItem(FAVORITES, "Favourites", favs))
+                        if (catchups > 0) add(CategoryItem(com.zapp.tv.data.CATCHUP, "Catch-up", catchups))
+                        add(CategoryItem(null, "All channels", tags.sumOf { it.total }))
+                        addAll(smartItems(tags))
+                    }
+                }
             } else {
-                combine(repo.categoryViews(pid), repo.categoryCounts(pid), repo.favoriteCount(pid), repo.catchupCount(pid)) { cats, counts, favs, catchups ->
+                combine(
+                    combine(repo.categoryViews(pid), repo.categoryCounts(pid, country)) { cats, counts -> cats to counts },
+                    combine(repo.favoriteCount(pid), repo.catchupCount(pid, country), repo.tagCounts(pid, country)) { favs, catchups, tags -> Triple(favs, catchups, tags) },
+                ) { (cats, counts), (favs, catchups, tags) ->
                     val byCategory = counts.associate { it.categoryId to it.total }
                     val (hidden, shown) = cats.partition { it.hidden }
                     fun item(v: CategoryView) = CategoryItem(v.category.id, v.category.name, byCategory[v.category.id] ?: 0, v.category.remoteId, v.hidden)
+                    // With a country chosen, categories with none of its channels are left out.
+                    val own = shown.map { item(it) }.filter { country == null || it.count > 0 }
+                    val smart = smartItems(tags)
                     buildList {
                         add(CategoryItem(RECENT, "Recently watched", -1))
                         add(CategoryItem(FAVORITES, "Favourites", favs))
@@ -389,7 +452,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                         if (catchups > 0) add(CategoryItem(com.zapp.tv.data.CATCHUP, "Catch-up", catchups))
                         // All channels leaves out hidden categories, so its count does too.
                         add(CategoryItem(null, "All channels", shown.sumOf { byCategory[it.category.id] ?: 0 } + (byCategory[null] ?: 0)))
-                        shown.forEach { add(item(it)) }
+                        addAll(smart)
+                        if (smart.isNotEmpty() && own.isNotEmpty()) add(CategoryItem(CATEGORIES_LABEL, "Categories", -1))
+                        addAll(own)
                         if (hidden.isNotEmpty()) {
                             add(CategoryItem(HIDDEN_CATEGORIES, "Hidden categories", hidden.size))
                             hidden.forEach { add(item(it)) }
@@ -399,6 +464,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             }
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** "Smart" and the smart categories that have channels (none at all when nothing could be told apart). */
+    private fun smartItems(tags: List<TagCount>): List<CategoryItem> {
+        val items = Smart.all.mapNotNull { d -> Smart.count(d, tags).takeIf { it > 0 }?.let { CategoryItem(d.id, d.name, it) } }
+        return if (items.isEmpty()) emptyList() else listOf(CategoryItem(SMART_LABEL, "Smart", -1)) + items
+    }
 
     /** Last channel watched or focused, so lists can return to it. */
     var lastChannelUrl: String? = null
@@ -449,6 +520,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         viewModelScope.launch {
             // Bring older data up to date (encrypt logins) before anything reads it.
             repo.upgradeStoredData()
+            // Channels stored before the tags existed are read once, in the background.
+            launch { runCatching { repo.tagChannels() } }
             repo.playlists.collect { list ->
                 repo.cacheLogins(list)
                 loaded = true
@@ -509,16 +582,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             return
         }
         val current = scopeFlow.value
-        if (current == null || list.none { it.id == current.playlistId }) {
+        // Every playlist at once stays while there's more than one to put together.
+        val stillThere = current != null && (list.any { it.id == current.playlistId } || (current.all && list.size > 1))
+        if (!stillThere) {
             val saved = settings.currentPlaylistId
-            val pid = list.firstOrNull { it.id == saved }?.id ?: list.first().id
-            scopeFlow.value = Scope(pid, null)
+            val pid = if (saved == ALL_PLAYLISTS && list.size > 1) ALL_PLAYLISTS else list.firstOrNull { it.id == saved }?.id ?: list.first().id
+            scopeFlow.value = Scope(pid, null, countryFlow.value)
         }
     }
 
+    /** One playlist, or [ALL_PLAYLISTS] to browse every playlist's channels together. */
     fun selectPlaylist(id: Long) {
         settings.currentPlaylistId = id
-        if (scopeFlow.value?.playlistId != id) scopeFlow.value = Scope(id, null)
+        if (scopeFlow.value?.playlistId != id) scopeFlow.value = Scope(id, null, countryFlow.value)
     }
 
     fun nextPlaylist() {
@@ -533,7 +609,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     /** Jump straight to a list, e.g. from the Home screen, so zapping follows that list. */
     fun setScope(playlistId: Long, categoryId: Long?) {
         if (settings.currentPlaylistId != playlistId) settings.currentPlaylistId = playlistId
-        scopeFlow.value = com.zapp.tv.data.Scope(playlistId, categoryId)
+        scopeFlow.value = com.zapp.tv.data.Scope(playlistId, categoryId, countryFlow.value)
     }
 
     fun resolveUrl(channel: Channel): String = repo.playableUrl(channel)
@@ -764,7 +840,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         viewModelScope.launch { refreshGuide(repo.playlistsOnce().map { it.id }, manual = true) }
     }
 
-    fun refreshGuideFor(playlistId: Long) = refreshGuide(listOf(playlistId), manual = true)
+    fun refreshGuideFor(playlistId: Long) =
+        refreshGuide(if (playlistId == ALL_PLAYLISTS) playlists.value.map { it.playlist.id } else listOf(playlistId), manual = true)
 
     /** Guide downloads run in the background; the top bar shows a small status while they do. */
     private fun refreshGuide(ids: List<Long>, manual: Boolean) {

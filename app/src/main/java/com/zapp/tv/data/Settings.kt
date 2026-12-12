@@ -1166,6 +1166,15 @@ class Settings(context: Context) {
             prefs.edit().putString("reminders", value).apply()
         }
 
+    /** Live TV's Country filter ("UK"), or null to show every country. */
+    private val liveCountryState = mutableStateOf(prefs.getString("liveCountry", null))
+    var liveCountry: String?
+        get() = liveCountryState.value
+        set(value) {
+            liveCountryState.value = value
+            prefs.edit().apply { if (value == null) remove("liveCountry") else putString("liveCountry", value) }.apply()
+        }
+
     private val currentPlaylistState = mutableLongStateOf(prefs.getLong("currentPlaylist", -1L))
     var currentPlaylistId: Long
         get() = currentPlaylistState.longValue

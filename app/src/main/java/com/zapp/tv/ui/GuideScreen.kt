@@ -116,7 +116,7 @@ fun GuideScreen(
     var menuFor by remember { mutableStateOf<ChannelRow?>(null) }
     val coroutines = androidx.compose.runtime.rememberCoroutineScope()
 
-    LaunchedEffect(scope.playlistId, scope.categoryId) { listState.scrollToItem(0) }
+    LaunchedEffect(scope.playlistId, scope.categoryId, scope.country) { listState.scrollToItem(0) }
 
     var panelHasFocus by remember { mutableStateOf(false) }
     LaunchedEffect(panelOpen) {
@@ -198,7 +198,7 @@ fun GuideScreen(
                     "Nothing on air right now in this list. Switch to All channels."
                 else -> null
             }
-            val playlistName = vm.playlists.collectAsState().value.firstOrNull { it.playlist.id == scope.playlistId }?.playlist?.name
+            val playlistName = if (scope.all) "All playlists" else vm.playlists.collectAsState().value.firstOrNull { it.playlist.id == scope.playlistId }?.playlist?.name
             // Like TiviMate: the picture top left, what you're on beside it, then the whole grid below.
             GuideHeader(
                 vm = vm,

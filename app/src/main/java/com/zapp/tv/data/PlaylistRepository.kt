@@ -22,6 +22,14 @@ const val RECENT = -3L
 /** The channels you can replay past programmes on (catch-up). */
 const val CATCHUP = -5L
 
+/** "All playlists": lists that span every playlist, in place of one playlist's id. */
+const val ALL_PLAYLISTS = -10L
+
+/** The first and last playlist ids a list covers (a range, so a single playlist still uses its index). */
+internal fun firstPlaylistOf(playlistId: Long): Long = if (playlistId == ALL_PLAYLISTS) 0L else playlistId
+
+internal fun lastPlaylistOf(playlistId: Long): Long = if (playlistId == ALL_PLAYLISTS) Long.MAX_VALUE else playlistId
+
 private const val KIND_CATEGORY = "cat"
 private const val KIND_CHANNEL = "ch"
 
@@ -38,13 +46,30 @@ object ChannelSort {
 /** A category with whether you've hidden it, in your order. */
 data class CategoryView(val category: Category, val hidden: Boolean)
 
-data class Scope(val playlistId: Long, val categoryId: Long?) {
+/**
+ * [playlistId] is [ALL_PLAYLISTS] for every playlist at once. [country] keeps only channels of one country
+ * ("UK"); favourites and recently watched are your own lists and always show everything.
+ */
+data class Scope(val playlistId: Long, val categoryId: Long?, val country: String? = null) {
     val favorites: Boolean get() = categoryId == FAVORITES
     val recent: Boolean get() = categoryId == RECENT
     val catchup: Boolean get() = categoryId == CATCHUP
     /** A list Axon makes up (not one of the provider's categories): can't be reordered. */
     val special: Boolean get() = favorites || recent || catchup
+    /** A made-up category by subject or picture ("Sport", "4K"); null for the provider's own. */
+    val smart: Smart.Def? get() = Smart.of(categoryId)
+    /** Every playlist at once. */
+    val all: Boolean get() = playlistId == ALL_PLAYLISTS
+    /** The provider category to ask the database for (a smart one isn't a provider category). */
+    val dbCategoryId: Long? get() = if (smart != null) null else categoryId
+    val fromPlaylist: Long get() = firstPlaylistOf(playlistId)
+    val toPlaylist: Long get() = lastPlaylistOf(playlistId)
+    /** Moving channels about only makes sense inside one playlist's own list. */
+    val canReorder: Boolean get() = !special && smart == null && !all
 }
+
+private suspend fun ChannelDao.orderIn(scope: Scope, sort: Int): List<ChannelOrder> =
+    order(scope.fromPlaylist, scope.toPlaylist, scope.dbCategoryId, scope.country, scope.smart?.genre, scope.smart?.minQuality ?: 0, sort)
 
 /** A replay link and the moment it actually starts from (some providers only take whole minutes). */
 data class CatchupLink(val urls: List<String>, val start: Long)
@@ -80,12 +105,22 @@ class PlaylistRepository(
                 .map { CategoryView(it, byRef[it.remoteId]?.hidden == true) }
         }
 
-    fun categoryCounts(playlistId: Long): Flow<List<CategoryCount>> =
-        db.channelDao().observeCategoryCounts(playlistId)
+    fun categoryCounts(playlistId: Long, country: String? = null): Flow<List<CategoryCount>> =
+        db.channelDao().observeCategoryCounts(playlistId, country)
 
-    fun favoriteCount(playlistId: Long): Flow<Int> = db.favoriteDao().observeCount(playlistId)
+    fun favoriteCount(playlistId: Long): Flow<Int> =
+        db.favoriteDao().observeCount(firstPlaylistOf(playlistId), lastPlaylistOf(playlistId))
 
-    fun catchupCount(playlistId: Long): Flow<Int> = db.channelDao().observeCatchupCount(playlistId)
+    fun catchupCount(playlistId: Long, country: String? = null): Flow<Int> =
+        db.channelDao().observeCatchupCount(firstPlaylistOf(playlistId), lastPlaylistOf(playlistId), country)
+
+    /** Channels by subject and picture in a playlist (or all of them), for the smart categories. */
+    fun tagCounts(playlistId: Long, country: String? = null): Flow<List<TagCount>> =
+        db.channelDao().observeTagCounts(firstPlaylistOf(playlistId), lastPlaylistOf(playlistId), country)
+
+    /** Channels by country in a playlist (or all of them), for the Country list. */
+    fun countryCounts(playlistId: Long): Flow<List<CountryCount>> =
+        db.channelDao().observeCountryCounts(firstPlaylistOf(playlistId), lastPlaylistOf(playlistId))
 
     suspend fun channelCount(playlistId: Long): Int = db.channelDao().count(playlistId)
 
@@ -104,10 +139,13 @@ class PlaylistRepository(
             val now = System.currentTimeMillis()
             val dao = db.channelDao()
             val source = when {
-                scope.favorites -> dao.pagedFavoriteRows(scope.playlistId, now)
-                scope.recent -> dao.pagedRecentRows(scope.playlistId, now)
-                scope.catchup -> dao.pagedCatchupRows(scope.playlistId, now)
-                else -> dao.pagedRows(scope.playlistId, scope.categoryId, now, sort)
+                scope.favorites -> dao.pagedFavoriteRows(scope.fromPlaylist, scope.toPlaylist, now)
+                scope.recent -> dao.pagedRecentRows(scope.fromPlaylist, scope.toPlaylist, now)
+                scope.catchup -> dao.pagedCatchupRows(scope.fromPlaylist, scope.toPlaylist, scope.country, now)
+                else -> dao.pagedRows(
+                    scope.fromPlaylist, scope.toPlaylist, scope.dbCategoryId, scope.country,
+                    scope.smart?.genre, scope.smart?.minQuality ?: 0, now, sort,
+                )
             }
             activeSource = source
             source
@@ -123,9 +161,9 @@ class PlaylistRepository(
         val step = if (forward) 1 else -1
         if (scope.special) {
             val list = when {
-                scope.favorites -> dao.favoriteChannels(scope.playlistId)
-                scope.recent -> dao.recentChannels(scope.playlistId)
-                else -> dao.catchupChannels(scope.playlistId)
+                scope.favorites -> dao.favoriteChannels(scope.fromPlaylist, scope.toPlaylist)
+                scope.recent -> dao.recentChannels(scope.fromPlaylist, scope.toPlaylist)
+                else -> dao.catchupChannels(scope.fromPlaylist, scope.toPlaylist, scope.country)
             }
             if (list.isEmpty()) return null
             val i = list.indexOfFirst { it.streamUrl == current.streamUrl }
@@ -146,16 +184,16 @@ class PlaylistRepository(
     private suspend fun orderOf(scope: Scope, sort: Int): List<ChannelOrder> {
         val now = System.currentTimeMillis()
         orderCache?.let { (key, at, list) -> if (key == (scope to sort) && now - at < 3_000) return list }
-        return db.channelDao().order(scope.playlistId, scope.categoryId, sort).also { orderCache = Triple(scope to sort, now, it) }
+        return db.channelDao().orderIn(scope, sort).also { orderCache = Triple(scope to sort, now, it) }
     }
 
     /** Position of a channel inside a list, or -1. */
     suspend fun indexInScope(scope: Scope, streamUrl: String, sort: Int = ChannelSort.NUMBER): Int {
         val dao = db.channelDao()
-        if (scope.favorites) return dao.favoriteChannels(scope.playlistId).indexOfFirst { it.streamUrl == streamUrl }
-        if (scope.recent) return dao.recentChannels(scope.playlistId).indexOfFirst { it.streamUrl == streamUrl }
-        if (scope.catchup) return dao.catchupChannels(scope.playlistId).indexOfFirst { it.streamUrl == streamUrl }
-        return dao.order(scope.playlistId, scope.categoryId, sort).indexOfFirst { it.streamUrl == streamUrl }
+        if (scope.favorites) return dao.favoriteChannels(scope.fromPlaylist, scope.toPlaylist).indexOfFirst { it.streamUrl == streamUrl }
+        if (scope.recent) return dao.recentChannels(scope.fromPlaylist, scope.toPlaylist).indexOfFirst { it.streamUrl == streamUrl }
+        if (scope.catchup) return dao.catchupChannels(scope.fromPlaylist, scope.toPlaylist, scope.country).indexOfFirst { it.streamUrl == streamUrl }
+        return dao.orderIn(scope, sort).indexOfFirst { it.streamUrl == streamUrl }
     }
 
     // ------------------------------------------------------------------ your own order and hidden things
@@ -227,16 +265,17 @@ class PlaylistRepository(
     fun hiddenChannels(playlistId: Long): Flow<List<Channel>> = db.channelDao().observeHidden(playlistId)
 
     /** The channel you watched last in a playlist (for "Start on the last channel"). */
-    suspend fun lastWatched(playlistId: Long): Channel? = db.channelDao().recentChannels(playlistId).firstOrNull()
+    suspend fun lastWatched(playlistId: Long): Channel? =
+        db.channelDao().recentChannels(firstPlaylistOf(playlistId), lastPlaylistOf(playlistId)).firstOrNull()
 
     /** Finds a channel again after a refresh gave it a new id: same playlist, same name. */
     suspend fun channelNamed(playlistId: Long, name: String): Channel? = db.channelDao().named(playlistId, name)
 
     /** Moves a channel up or down one place in your own order, within the list it's in. */
     suspend fun moveChannel(scope: Scope, channel: Channel, by: Int): Boolean {
-        if (scope.special) return false
+        if (!scope.canReorder) return false
         orderCache = null
-        val order = db.channelDao().order(scope.playlistId, scope.categoryId, ChannelSort.OWN)
+        val order = db.channelDao().orderIn(scope, ChannelSort.OWN)
         val i = order.indexOfFirst { it.streamUrl == channel.streamUrl }
         val j = i + by
         if (i < 0 || j !in order.indices) return false
@@ -255,9 +294,9 @@ class PlaylistRepository(
 
     /** Moves a channel to the top or the bottom of your own order, within the list it's in. */
     suspend fun moveChannelToEnd(scope: Scope, channel: Channel, top: Boolean): Boolean {
-        if (scope.special) return false
+        if (!scope.canReorder) return false
         orderCache = null
-        val order = db.channelDao().order(scope.playlistId, scope.categoryId, ChannelSort.OWN)
+        val order = db.channelDao().orderIn(scope, ChannelSort.OWN)
         val others = order.filter { it.streamUrl != channel.streamUrl }.map { it.position ?: it.number.toDouble() }
         if (others.isEmpty() || order.none { it.streamUrl == channel.streamUrl }) return false
         val at = if (top) others.min() - 1.0 else others.max() + 1.0
@@ -322,12 +361,19 @@ class PlaylistRepository(
         return Pager(
             PagingConfig(pageSize = 50, prefetchDistance = 50, initialLoadSize = 100, enablePlaceholders = true, jumpThreshold = 150),
         ) {
-            db.channelDao().pagedOnNowRows(scope.playlistId, scope.categoryId, System.currentTimeMillis(), sort)
+            db.channelDao().pagedOnNowRows(
+                scope.fromPlaylist, scope.toPlaylist, scope.dbCategoryId, scope.country,
+                scope.smart?.genre, scope.smart?.minQuality ?: 0, System.currentTimeMillis(), sort,
+            )
         }.flow
     }
 
     /** What the guide has for a playlist, so screens can explain an empty guide. */
     suspend fun guideInfo(playlistId: Long): GuideInfo {
+        if (playlistId == ALL_PLAYLISTS) {
+            val all = db.playlistDao().getAll().map { guideInfo(it.id) }
+            return GuideInfo(hasSource = all.any { it.hasSource }, programmes = all.sumOf { it.programmes }, updated = all.maxOfOrNull { it.updated } ?: 0)
+        }
         val p = db.playlistDao().get(playlistId) ?: return GuideInfo(hasSource = false, programmes = 0, updated = 0)
         return GuideInfo(
             hasSource = guideUrlFor(p) != null,
@@ -551,7 +597,33 @@ class PlaylistRepository(
     fun favoriteRows(now: Long, limit: Int): Flow<List<ChannelRow>> = db.channelDao().observeFavoriteRows(now, limit)
 
     fun onNowRows(playlistId: Long, now: Long, limit: Int): Flow<List<ChannelRow>> =
-        db.channelDao().observeOnNowRows(playlistId, now, limit)
+        db.channelDao().observeOnNowRows(firstPlaylistOf(playlistId), lastPlaylistOf(playlistId), now, limit)
+
+    // ------------------------------------------------------------------ channel tags
+
+    /** This channel with its country, subject and picture worked out from its name and group. */
+    private fun Channel.tagged(group: String?): Channel {
+        val t = ChannelTags.of(name, group)
+        return copy(tagCountry = t.country, tagGenre = t.genre, tagQuality = t.quality, tagVersion = ChannelTags.VERSION)
+    }
+
+    /**
+     * Reads the name and group of channels stored before the tags existed (or under older rules) and
+     * tags them. Runs in the background after an update; once it's done there's nothing left to do.
+     */
+    suspend fun tagChannels() = withContext(Dispatchers.IO) {
+        val dao = db.channelDao()
+        while (true) {
+            val batch = dao.untagged(ChannelTags.VERSION, 4_000)
+            if (batch.isEmpty()) break
+            db.withTransaction {
+                for (c in batch) {
+                    val t = ChannelTags.of(c.name, c.groupName)
+                    dao.setTags(c.id, t.country, t.genre, t.quality, ChannelTags.VERSION)
+                }
+            }
+        }
+    }
 
     // ------------------------------------------------------------------ one-time upgrade
 
@@ -682,6 +754,7 @@ class PlaylistRepository(
         val categoryEntities = cats.mapIndexed { i, c ->
             Category(playlistId = p.id, remoteId = c.id, name = c.name.ifBlank { "Other" }, sortOrder = i)
         }
+        val groupByRemote = cats.associate { it.id to it.name }
 
         db.withTransaction {
             db.channelDao().deleteForPlaylist(p.id)
@@ -702,7 +775,7 @@ class PlaylistRepository(
                         streamUrl = "xt:${s.id}.${p.format}",
                         epgId = s.epgId?.takeIf { it.isNotBlank() },
                         catchupDays = s.archiveDays,
-                    )
+                    ).tagged(s.categoryId?.let { groupByRemote[it] })
                 }
                 db.channelDao().insertAll(rows)
             }
@@ -749,7 +822,7 @@ class PlaylistRepository(
                         epgId = c.epgId,
                         catchupDays = c.catchupDays,
                         catchupSource = c.catchupSource,
-                    )
+                    ).tagged(c.group)
                 }
                 db.channelDao().insertAll(rows)
             }

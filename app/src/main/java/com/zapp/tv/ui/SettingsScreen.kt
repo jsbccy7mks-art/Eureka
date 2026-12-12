@@ -292,7 +292,8 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
     val intervals = listOf(0, 6, 12, 24)
     val sort by vm.channelSort.collectAsState()
     val playlists by vm.playlists.collectAsState()
-    val current = vm.scope.collectAsState().value?.playlistId
+    // (Every playlist at once isn't one of them: these settings are for one playlist.)
+    val current = vm.scope.collectAsState().value?.playlistId?.takeIf { it != com.zapp.tv.data.ALL_PLAYLISTS }
     // Categories and hidden channels are kept per playlist: the one you're watching, unless you pick another.
     var pid by remember { mutableStateOf(current ?: playlists.firstOrNull()?.playlist?.id) }
     LaunchedEffect(playlists) {
@@ -3086,7 +3087,7 @@ internal fun TextResultDialog(title: String, text: String, onClose: () -> Unit) 
  * on the right where its value is. The current one is ticked and focused; OK picks, Back closes.
  */
 @Composable
-private fun ChoiceDropdown(options: List<String>, selected: Int, onSelect: (Int) -> Unit, onClose: () -> Unit, swatches: List<Color>? = null) {
+internal fun ChoiceDropdown(options: List<String>, selected: Int, onSelect: (Int) -> Unit, onClose: () -> Unit, swatches: List<Color>? = null) {
     val requesters = remember(options) { options.map { FocusRequester() } }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (selected - 2).coerceAtLeast(0))
     LaunchedEffect(Unit) {
