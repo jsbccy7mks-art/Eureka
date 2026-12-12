@@ -132,6 +132,15 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
         }
     }
 
+    /** Looks [videoId] up afresh and says what happened and whether the files download (for Settings tests). */
+    suspend fun explain(videoId: String, maxHeight: Int): String {
+        misses.remove("$videoId|$maxHeight|false")
+        cache.remove("$videoId|$maxHeight|false")
+        quietUntil = 0
+        val s = resolve(videoId, maxHeight)
+        return lastReport + (s?.let { " " + reach(it) } ?: "")
+    }
+
     /** A quick check from Settings: a well-known video at 1080p and at 4K, IMDb, then a theme tune. */
     suspend fun test(): String {
         cache.clear()

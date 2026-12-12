@@ -869,7 +869,7 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
             SettingRow(
                 title = "Test music videos",
                 body = when (videoTest) {
-                    null -> "Looks a well-known song up on YouTube Music, finds its video and its artist's videos, and says where it stops if something fails."
+                    null -> "Looks a well-known song up on YouTube Music and on Apple, finds its video and its artist's videos, tries the pictures, and says where it stops if something fails."
                     "Testing…" -> "Testing…"
                     else -> "Done. Press OK to test again."
                 },
@@ -878,8 +878,10 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
                     if (videoTest != "Testing…") {
                         videoTest = "Testing…"
                         testScope.launch {
-                            videoTest = runCatching { (context.applicationContext as com.zapp.tv.ZappApp).ytMusic.testVideos() }
-                                .getOrElse { "The test itself failed: ${it.message}" }
+                            val app = context.applicationContext as com.zapp.tv.ZappApp
+                            val yt = runCatching { app.ytMusic.testVideos() }.getOrElse { "The YouTube part of the test failed: ${it.message}" }
+                            val apple = runCatching { app.musicDiscovery.testPreviews() }.getOrElse { "5. The Apple part of the test failed: ${it.message}" }
+                            videoTest = yt + "\n" + apple
                             videoTestShown = true
                         }
                     }
@@ -1119,7 +1121,7 @@ private fun YouTubeMusicRows(vm: AppViewModel, onPhone: () -> Unit) {
             val modes = listOf("Off", "Song videos", "Song videos and artist clips")
             SettingRow(
                 title = "Music videos",
-                body = "Plays a song's own music video, silent and dimmed, behind Now Playing, and short artist clips behind artist pages (and behind songs with no video). Kept small (480p) so a weak box copes; Off if Music ever feels slow. Watching a video yourself (Videos on an artist page, the video button on Now Playing) always works.",
+                body = "Plays a short silent clip of a song's official music video (Apple's preview) behind Now Playing, dimmed, or its full video from YouTube when Apple has none, and clips of the artist behind artist pages (and behind songs with no video). Light enough for a weak box; Off if Music ever feels slow. Watching a video yourself (Videos on an artist page, the video button on Now Playing) plays it full screen with sound.",
                 value = SettingValue.Choice(modes[s.musicVideos.coerceIn(0, 2)]),
                 options = modes,
                 onSelect = { s.musicVideos = it },

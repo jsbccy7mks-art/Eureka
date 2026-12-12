@@ -21,6 +21,9 @@ data class MusicRow(
 /** Lyrics: timed lines (ms) when there are any, otherwise plain text. */
 data class Lyrics(val lines: List<Pair<Long, String>>, val plain: String?)
 
+/** A short official music-video preview from Apple (about 30 seconds, a plain video file). */
+data class MusicClip(val title: String, val artist: String, val url: String, val art: String?)
+
 /** Artist photo, banner and story (TheAudioDB). */
 data class ArtistInfo(val photo: String?, val banner: String?, val bio: String?)
 
@@ -36,6 +39,8 @@ class MusicDiscovery(private val http: OkHttpClient) {
         const val UNMATCHED = ""
         /** Mixes Axon makes from your listening (opened like a playlist). */
         const val MIX = "builtin.mix"
+        /** The "add-on" of a track that is an Apple music-video preview (its streamUrl is the video file). */
+        const val CLIP = "builtin.apple-clip"
     }
 
     private val cache = HashMap<String, Pair<Long, Any>>()
@@ -179,6 +184,84 @@ class MusicDiscovery(private val http: OkHttpClient) {
         }
         a.forEachRemaining { mix += it }
         mix.distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }
+    }
+
+    // ---- Apple's music-video previews (iTunes Search: free, no key)
+
+    private fun clipNorm(s: String) = s.lowercase()
+        .replace(Regex("\\(.*?\\)|\\[.*?]"), " ")
+        .substringBefore(" - ")
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .trim()
+
+    private fun firstArtist(name: String) = name.split(" & ", ", ", " feat. ", " ft. ", " x ").first().trim()
+
+    private fun sameArtist(found: String, wanted: String): Boolean {
+        val f = clipNorm(found)
+        val w = clipNorm(wanted)
+        return w.isNotEmpty() && (f.contains(w) || w.contains(f))
+    }
+
+    /** Music-video previews from Apple's catalogue for [term], as clips (their previews are https, so TVs allow them). */
+    private fun appleClips(term: String, limit: Int): List<MusicClip>? {
+        val u = "https://itunes.apple.com/search".toHttpUrl().newBuilder()
+            .addQueryParameter("term", term)
+            .addQueryParameter("entity", "musicVideo")
+            .addQueryParameter("country", "GB")
+            .addQueryParameter("limit", limit.toString())
+            .build()
+        val body = json(u.toString()) ?: return null // no answer (offline, or Apple is limiting questions)
+        return runCatching {
+            JSONObject(body).optJSONArray("results").objects().mapNotNull { o ->
+                val url = o.s("previewUrl")?.replaceFirst("http://", "https://")?.takeIf { it.startsWith("https://") } ?: return@mapNotNull null
+                val title = o.s("trackName") ?: return@mapNotNull null
+                MusicClip(title, o.s("artistName").orEmpty(), url, o.s("artworkUrl100")?.replace("100x100bb", "480x270bb"))
+            }
+        }.getOrNull()
+    }
+
+    /** Apple's preview of [artist]'s official video for [title], when it has one (a short loop to play behind the song). */
+    suspend fun videoPreview(title: String, artist: String): String? = withContext(Dispatchers.IO) {
+        val a = firstArtist(artist)
+        if (title.isBlank() || a.isBlank()) return@withContext null
+        // "" is remembered for "Apple answered, and has no video of it", so that isn't asked again every time.
+        cached<String?>("clip:${a.lowercase()}|${title.lowercase()}", 12 * 3_600_000L) {
+            val want = clipNorm(title)
+            val found = appleClips("$a ${title.substringBefore(" (").substringBefore(" - ")}", 10) ?: return@cached null
+            found.firstOrNull { sameArtist(it.artist, a) && clipNorm(it.title).let { t -> t == want || t.startsWith(want) || want.startsWith(t) } }?.url ?: ""
+        }?.ifEmpty { null }
+    }
+
+    /** Apple's previews of [artist]'s music videos, most relevant first. */
+    suspend fun artistPreviews(artist: String): List<MusicClip> = withContext(Dispatchers.IO) {
+        val a = firstArtist(artist)
+        if (a.length < 2) return@withContext emptyList()
+        cached("clips:${a.lowercase()}", 12 * 3_600_000L) {
+            (appleClips(a, 25) ?: emptyList()).filter { sameArtist(it.artist, a) }.distinctBy { clipNorm(it.title) }
+        }
+    }
+
+    /** A check for Settings: Apple's answer for one well-known song and artist, and whether a preview downloads. */
+    suspend fun testPreviews(): String = withContext(Dispatchers.IO) {
+        val lines = ArrayList<String>()
+        val raw = appleClips("The Weeknd Blinding Lights", 10)
+        lines += "5. Apple search: " + when {
+            raw == null -> "no answer from Apple (offline, or it is limiting questions for a minute)."
+            raw.isEmpty() -> "answered, with no music videos for it."
+            else -> "${raw.size} music videos came back (first: \"${raw.first().title}\" by ${raw.first().artist})."
+        }
+        val song = videoPreview("Blinding Lights", "The Weeknd")
+        lines += "6. Preview of the song: " + (song?.let { "matched (${it.substringAfter("://").substringBefore("/")})." } ?: "no match.")
+        val artist = artistPreviews("The Weeknd")
+        lines += "7. Previews for the artist: " + if (artist.isEmpty()) "none." else "${artist.size} found."
+        val url = song ?: artist.firstOrNull()?.url
+        if (url != null) {
+            val code = runCatching {
+                http.newCall(Request.Builder().url(url).header("Range", "bytes=0-1023").build()).execute().use { it.code.toString() }
+            }.getOrElse { "error (${it.javaClass.simpleName})" }
+            lines += "8. Downloading a preview: code $code (200 or 206 is good)."
+        }
+        lines.joinToString("\n")
     }
 
     // ---- Axon's own mixes, from what you play

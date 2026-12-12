@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.Player
@@ -24,8 +26,77 @@ import kotlinx.coroutines.delay
 /** The picture size for music videos behind a page: small, since it's dimmed and silent (and the box may be weak). */
 fun musicVideoCap(): Int = if (TrailerDevice.small) 360 else 480
 
-/** A music video chosen to play behind Now Playing: [follow] means it's the song's own video (kept in time with it). */
-data class MusicVideoPick(val id: String, val follow: Boolean)
+/**
+ * What plays behind Now Playing: an Apple preview loop ([clipUrl], a plain short video file), else a
+ * YouTube video ([id]; [follow] means it's the song's own, kept in time with it). [watchId] is the
+ * song's own full video on YouTube, for the Watch button, when it has one.
+ */
+data class MusicVideoPick(
+    val clipUrl: String? = null,
+    val id: String? = null,
+    val follow: Boolean = false,
+    val watchId: String? = null,
+    /** False when it's only a clip of the artist (so there's no video of this song to watch). */
+    val forSong: Boolean = true,
+) {
+    val canWatch: Boolean get() = forSong && (watchId != null || clipUrl != null)
+}
+
+/**
+ * A short silent video file looping behind a page (Apple's music-video previews): small and plain, so
+ * it's easy on the box. Fades in on its first frame; fills the space like artwork; no sound is decoded.
+ * Errors just leave the page as it was.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+fun ClipBackdrop(
+    url: String,
+    modifier: Modifier = Modifier,
+    paused: Boolean = false,
+    shade: Brush? = Brush.horizontalGradient(listOf(Color(0x99000000), Color(0xCC000000))),
+) {
+    val context = LocalContext.current
+    val player = remember(url) {
+        ExoPlayer.Builder(context).build().apply {
+            volume = 0f
+            repeatMode = Player.REPEAT_MODE_ONE
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true)
+                .build()
+            setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+            prepare()
+        }
+    }
+    var showing by remember(url) { mutableStateOf(false) }
+    var aspect by remember(url) { mutableStateOf(16f / 9f) }
+    androidx.compose.runtime.DisposableEffect(player) {
+        val l = object : Player.Listener {
+            override fun onRenderedFirstFrame() { showing = true }
+            override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
+                if (size.width > 0 && size.height > 0) aspect = size.width * size.pixelWidthHeightRatio / size.height
+            }
+        }
+        player.addListener(l)
+        onDispose {
+            player.removeListener(l)
+            player.release()
+        }
+    }
+    LaunchedEffect(player, paused) { player.playWhenReady = !paused }
+    val fade by animateFloatAsState(if (showing) 1f else 0f, tween(900), label = "clip")
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.clipToBounds().graphicsLayer { alpha = fade }, contentAlignment = androidx.compose.ui.Alignment.Center) {
+        // Cover the space (like artwork), keeping the video's shape.
+        val boxAspect = if (maxHeight.value > 0) maxWidth / maxHeight else 16f / 9f
+        val (w, h) = if (aspect > boxAspect) (maxHeight * aspect) to maxHeight else maxWidth to (maxWidth / aspect)
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx -> android.view.TextureView(ctx).also { it.isFocusable = false } },
+            update = { view -> player.setVideoTextureView(view) },
+            onRelease = { view -> player.clearVideoTextureView(view) },
+            modifier = Modifier.requiredSize(w, h),
+        )
+        if (shade != null) Box(Modifier.fillMaxSize().background(shade))
+    }
+}
 
 /**
  * A music video playing silently behind a page, in Axon's own player (picture only: no sound is

@@ -855,7 +855,15 @@ fun ZappRoot(vm: AppViewModel) {
         }
         // A music video watched full screen, with its sound (from an artist page or Now Playing).
         music.watching?.let { v ->
-            FullTrailer(v.id, label = "Music video", maxHeight = 1080) { music.closeVideo() }
+            // An Apple preview is a plain file; a YouTube video falls back to the preview if it won't play,
+            // and is never handed to YouTube's web player (it refuses most music videos).
+            val apple = v.addonId == com.zapp.tv.data.MusicDiscovery.CLIP
+            FullTrailer(
+                v.id, label = "Music video", maxHeight = 1080,
+                directUrl = if (apple) v.streamUrl else null,
+                fallbackUrl = if (apple) null else v.streamUrl,
+                webFallback = false, stallMs = 20_000L,
+            ) { music.closeVideo() }
         }
         if (choosingProfile && profiles.isNotEmpty()) {
             WhoIsWatching(

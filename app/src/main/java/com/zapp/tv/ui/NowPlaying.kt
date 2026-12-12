@@ -190,8 +190,10 @@ fun NowPlayingScreen(
     }
     val coverScale by animateFloatAsState(if (music.playing || music.preparing != null) 1f else 0.86f, spring(dampingRatio = 0.62f, stiffness = 220f), label = "cover")
 
-    // The song's music video behind the page (YouTube Music's, when the add-on gave none): its own
-    // video if it has one, else (with artist clips on) a clip of the artist that loops on its own.
+    // The song's music video behind the page, when the add-on gave none. First Apple's short preview
+    // of it (a light loop); else its full video on YouTube (kept in time with the song); else, with
+    // artist clips on, a clip of the artist that loops on its own. The song's own full video on
+    // YouTube is looked for as well, for the Watch button.
     val app = LocalContext.current.applicationContext as com.zapp.tv.ZappApp
     val videoMode = app.settings.musicVideos
     val wantVideo = videoMode >= 1 && music.stream?.video == null
@@ -200,11 +202,20 @@ fun NowPlayingScreen(
         if (!wantVideo) return@produceState
         // A moment after the song starts, so the music isn't made to wait for the picture.
         delay(800)
+        val clip = runCatching { app.musicDiscovery.videoPreview(t.title, t.artist) }.getOrNull()
+        if (clip != null) value = MusicVideoPick(clipUrl = clip)
         val own = runCatching { app.ytMusic.videoOf(t) }.getOrNull()
         value = when {
-            own != null -> MusicVideoPick(own, follow = true)
-            videoMode >= 2 && t.artist.isNotBlank() ->
-                runCatching { app.ytMusic.artistClips(t.artist) }.getOrNull()?.firstOrNull()?.let { MusicVideoPick(it.id, follow = false) }
+            clip != null -> MusicVideoPick(clipUrl = clip, watchId = own)
+            own != null -> MusicVideoPick(id = own, follow = true, watchId = own)
+            videoMode >= 2 && t.artist.isNotBlank() -> {
+                val aClip = runCatching { app.musicDiscovery.artistPreviews(t.artist) }.getOrNull()?.firstOrNull()?.url
+                if (aClip != null) {
+                    MusicVideoPick(clipUrl = aClip, forSong = false)
+                } else {
+                    runCatching { app.ytMusic.artistClips(t.artist) }.getOrNull()?.firstOrNull()?.let { MusicVideoPick(id = it.id, forSong = false) }
+                }
+            }
             else -> null
         }
     }
@@ -216,7 +227,7 @@ fun NowPlayingScreen(
         } else if (wasWatching) {
             wasWatching = false
             delay(150)
-            if (pick?.follow == true) videoFocus.tryRequest() else playFocus.tryRequest()
+            if (pick?.canWatch == true) videoFocus.tryRequest() else playFocus.tryRequest()
         }
     }
 
@@ -230,11 +241,15 @@ fun NowPlayingScreen(
         if (music.watching == null) {
             music.stream?.video?.let { v -> BackgroundVideo(music, v) }
             pick?.let { p ->
-                androidx.compose.runtime.key(p.id) {
-                    MusicVideoBackdrop(
-                        p.id, Modifier.fillMaxSize(), music = music, follow = p.follow,
-                        startMs = if (p.follow) 0L else 25_000L, paused = !music.playing,
-                    )
+                androidx.compose.runtime.key(p.clipUrl, p.id) {
+                    if (p.clipUrl != null) {
+                        ClipBackdrop(p.clipUrl, Modifier.fillMaxSize(), paused = !music.playing)
+                    } else if (p.id != null) {
+                        MusicVideoBackdrop(
+                            p.id, Modifier.fillMaxSize(), music = music, follow = p.follow,
+                            startMs = if (p.follow) 0L else 25_000L, paused = !music.playing,
+                        )
+                    }
                 }
             }
         }
@@ -341,10 +356,14 @@ fun NowPlayingScreen(
                     }
                     MusicRoundButton(MusicIcon.Queue, 40.dp, on = queueOpen) { queueOpen = true }
                     MusicRoundButton(MusicIcon.Lyrics, 40.dp, on = music.showLyrics, focusRequester = lyricsFocus) { music.showLyrics = !music.showLyrics }
-                    // Watch the song's music video full screen, with its sound.
-                    pick?.takeIf { it.follow }?.let { p ->
+                    // Watch the song's music video full screen, with its sound: the full one from YouTube
+                    // (Apple's short preview stands in if that won't play), or just the preview.
+                    pick?.takeIf { it.canWatch }?.let { p ->
                         MusicRoundButton(MusicIcon.Video, 40.dp, focusRequester = videoFocus) {
-                            music.watch(t.copy(id = p.id))
+                            music.watch(
+                                if (p.watchId != null) t.copy(id = p.watchId, streamUrl = p.clipUrl)
+                                else t.copy(addonId = com.zapp.tv.data.MusicDiscovery.CLIP, streamUrl = p.clipUrl),
+                            )
                         }
                     }
                     MusicRoundButton(MusicIcon.Radio, 40.dp) { music.startRadio(t) }

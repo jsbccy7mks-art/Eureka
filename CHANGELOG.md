@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.99.52
+
+**Music videos: Apple's previews behind songs, a fix for black screens, and a better test.**
+
+- **Apple music-video previews.** Behind Now Playing, a short silent loop of the song's official video from Apple (free, no key). It is a plain small file, so much lighter on a weak box than a YouTube stream. If Apple has none, the song's full video from YouTube is used as before; with artist clips on, a clip of the artist fills in.
+- **Artist pages**: the clip behind the page and the Videos row use Apple's previews when YouTube has nothing, so artists opened through Nebula get videos too.
+- **No more black screen.** If a music video can't play, a message says why (with what YouTube answered) instead of black. Music videos no longer fall back to YouTube's web player, which refuses most of them; if the full video won't play (or shows nothing for 20 seconds), the Apple preview plays instead.
+- **YouTube Music lookups fixed from your test**: the song's video is now asked for the way its own web page does (the Song / Video switch), and an artist's Videos row takes only its Videos shelf (it was picking up songs and other artists' items).
+- **Test music videos** now also tries the actual picture of a video (and says whether the files download) and checks Apple's previews, step by step.
+- Not tried on a real TV yet; it only builds here, and Apple's coverage and the YouTube change are unverified against the live services.
+
 ## 0.99.51
 
 **Music: Videos on every artist page, a music video test, and a Now playing tab.**

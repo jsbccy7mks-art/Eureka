@@ -283,26 +283,64 @@ fun TrailerBackground(youtubeId: String, modifier: Modifier = Modifier, sound: B
  * forward ten seconds; a thin line shows where you are. Back closes it.
  */
 @Composable
-fun FullTrailer(youtubeId: String, imdbId: String? = null, label: String = "Trailer", maxHeight: Int? = null, onClose: () -> Unit) {
+fun FullTrailer(
+    youtubeId: String,
+    imdbId: String? = null,
+    label: String = "Trailer",
+    maxHeight: Int? = null,
+    /** A plain video file to play as it is (no YouTube lookup). */
+    directUrl: String? = null,
+    /** A plain video file to fall back to when YouTube's won't play. */
+    fallbackUrl: String? = null,
+    /** False for music videos: YouTube's web player refuses most of them, so say so instead of showing it. */
+    webFallback: Boolean = true,
+    /** If no picture has appeared after this long (ms), give up on this source and try the next. 0 = never. */
+    stallMs: Long = 0L,
+    onClose: () -> Unit,
+) {
     val yt = (LocalContext.current.applicationContext as ZappApp).youtube
     val cap = maxHeight ?: trailerHeightCap()
-    var source by remember(youtubeId) { mutableStateOf(yt.cached(youtubeId, cap)) }
-    var web by remember(youtubeId) { mutableStateOf(false) }
-    var fromImdb by remember(youtubeId) { mutableStateOf(false) }
+    val key = youtubeId + "|" + directUrl
+    var source by remember(key) {
+        mutableStateOf(directUrl?.let { YtSource(it, null, false, 0, Long.MAX_VALUE) } ?: yt.cached(youtubeId, cap))
+    }
+    var web by remember(key) { mutableStateOf(false) }
+    var fromImdb by remember(key) { mutableStateOf(false) }
+    var fromFallback by remember(key) { mutableStateOf(directUrl != null) }
+    var failed by remember(key) { mutableStateOf<String?>(null) }
+    var gotFrame by remember(key) { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     suspend fun backup() {
+        if (!fromFallback && fallbackUrl != null) {
+            fromFallback = true
+            gotFrame = false
+            source = YtSource(fallbackUrl, null, false, 0, Long.MAX_VALUE)
+            return
+        }
         if (!fromImdb && imdbId != null) {
             fromImdb = true
             yt.imdbTrailer(imdbId)?.let {
+                gotFrame = false
                 source = it
                 return
             }
         }
-        web = true
+        if (webFallback) web = true
+        else {
+            source = null
+            failed = "Couldn't play this video.\n" + yt.lastReport.ifBlank { "YouTube didn't give a stream for it." }
+        }
     }
-    LaunchedEffect(youtubeId) {
+    LaunchedEffect(key) {
         if (source == null) source = yt.resolve(youtubeId, cap)
         if (source == null) backup()
+    }
+    // A source that never shows a picture (a stream that opens but doesn't start) isn't left as black.
+    LaunchedEffect(source, stallMs) {
+        if (stallMs > 0 && source != null && !gotFrame) {
+            delay(stallMs)
+            if (!gotFrame && !web && failed == null) backup()
+        }
     }
     androidx.activity.compose.BackHandler(onBack = onClose)
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
@@ -347,13 +385,21 @@ fun FullTrailer(youtubeId: String, imdbId: String? = null, label: String = "Trai
         val s = source
         when {
             web -> WebTrailer(youtubeId, Modifier.fillMaxSize(), sound = true)
-            s != null -> NativeVideo(
-                s, Modifier.fillMaxSize(), sound = true, volume = 1f, loop = false, startMs = 0L, paused = paused,
-                onFailed = { scope.launch { backup() } }, onEnded = onClose, onPlayer = { player = it },
+            s != null -> androidx.compose.runtime.key(s) {
+                NativeVideo(
+                    s, Modifier.fillMaxSize(), sound = true, volume = 1f, loop = false, startMs = 0L, paused = paused,
+                    onFailed = { scope.launch { backup() } }, onEnded = onClose, onPlayer = { player = it },
+                    onPlaying = { gotFrame = true },
+                )
+            }
+            failed != null -> Text(
+                failed.orEmpty() + "\n\nBack to close", color = Color(0xCCFFFFFF), fontSize = TextSize.Body,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 80.dp),
             )
             else -> ZappLoader(40.dp, Modifier.align(Alignment.Center))
         }
-        if (!web && barVisible) {
+        if (!web && failed == null && barVisible) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 56.dp, vertical = 30.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (paused) "Paused" else label, color = Color.White, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold)

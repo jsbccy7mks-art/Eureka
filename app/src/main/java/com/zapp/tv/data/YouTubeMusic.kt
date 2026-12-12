@@ -232,12 +232,23 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
     }
 
     /** The question music.youtube.com asks for what comes with a song: its radio, and its video if it has one. */
-    private fun nextBody(videoId: String) = JSONObject()
+    private fun nextBody(videoId: String, forVideo: Boolean = false) = JSONObject()
         .put("videoId", videoId)
         .put("playlistId", "RDAMVM$videoId")
         .put("isAudioOnly", true)
         .put("enablePersistentPlaylistPanel", true)
         .put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL")
+        .also {
+            // Saying it's a song (as the web page does when you press play) is what makes YouTube
+            // Music include the song's video, when it has one (the Song / Video switch).
+            if (forVideo) it.put(
+                "watchEndpointMusicSupportedConfigs",
+                JSONObject().put(
+                    "watchEndpointMusicConfig",
+                    JSONObject().put("hasPersistentPlaylistPanel", true).put("musicVideoType", "MUSIC_VIDEO_TYPE_ATV"),
+                ),
+            )
+        }
 
     /** What YouTube Music plays after the song [videoId] ("Start radio"). Empty when it can't be had. */
     suspend fun radio(videoId: String): List<MusicTrack> = withContext(Dispatchers.IO) {
@@ -272,7 +283,7 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
         val key = t.addonId + "|" + t.id
         videoIds[key]?.let { return@withContext it.ifEmpty { null } }
         val id = songId(t)?.takeIf { it.isNotBlank() } ?: return@withContext null
-        val o = ask("next", nextBody(id)) ?: return@withContext null
+        val o = ask("next", nextBody(id, forVideo = true)) ?: return@withContext null
         val found = videoIn(o, id)
         videoIds[key] = found.orEmpty()
         found
@@ -296,7 +307,7 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
         else "1. Song search: found \"${song.title}\" by ${song.artist}."
         var video: String? = null
         if (song != null) {
-            val o = ask("next", nextBody(song.id))
+            val o = ask("next", nextBody(song.id, forVideo = true))
             if (o == null) {
                 lines += "2. Video lookup: YouTube Music didn't answer."
             } else {
@@ -308,24 +319,34 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
                     ". The answer had $items queue items, $switches with a video switch; this song's type: $type."
             }
         }
-        video?.let { v ->
-            val s = youtube.resolve(v, 480)
-            lines += "3. Picture: " + (s?.let { "${if (it.hls) "stream" else "${it.height}p video"} ready to play." } ?: "YouTube wouldn't give the stream. ${youtube.lastReport}")
-        }
         val clips = artistClips("The Weeknd")
-        lines += "4. Artist videos for The Weeknd: " + if (clips.isEmpty()) "none found." else "${clips.size} found (first: \"${clips.first().title}\")."
+        lines += "3. Artist videos for The Weeknd (YouTube): " + if (clips.isEmpty()) "none found." else "${clips.size} found (first: \"${clips.first().title}\")."
+        // The picture itself: the song's video, else an artist video, as the player would be given it.
+        (video ?: clips.firstOrNull()?.id)?.let { v ->
+            lines += "4. Picture of ${if (video != null) "the song's video" else "an artist video"} ($v), 1080p: " + youtube.explain(v, 1080)
+        }
         lines += "YouTube Music in Music: " + if (enabled) "on." else "off (videos don't need it)."
         lines.joinToString("\n")
     }
 
-    /** The videos on an artist's page (each a "song" whose id is the video's). */
-    private fun videosIn(o: JSONObject, artist: String): List<MusicTrack> =
-        find(o, "musicTwoRowItemRenderer").mapNotNull { r ->
+    /**
+     * The videos on an artist's page: those in its "Videos" shelf (each a "song" whose id is the
+     * video's). Without such a shelf, only items YouTube marks as official music videos.
+     */
+    private fun videosIn(o: JSONObject, artist: String): List<MusicTrack> {
+        val shelf = find(o, "musicCarouselShelfRenderer").firstOrNull { sh ->
+            text(find(sh, "musicCarouselShelfBasicHeaderRenderer").firstOrNull()?.optJSONObject("title")).trim().equals("Videos", true)
+        }
+        fun type(r: JSONObject) = find(r, "watchEndpointMusicConfig").firstOrNull()?.optString("musicVideoType").orEmpty()
+        val items = if (shelf != null) find(shelf, "musicTwoRowItemRenderer")
+        else find(o, "musicTwoRowItemRenderer").filter { type(it) == "MUSIC_VIDEO_TYPE_OMV" }
+        return items.mapNotNull { r ->
             val id = r.optJSONObject("navigationEndpoint")?.optJSONObject("watchEndpoint")?.optString("videoId")?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
             val title = text(r.optJSONObject("title")).ifBlank { return@mapNotNull null }
             MusicTrack(id, title, artist, null, null, bestThumb(r.optJSONObject("thumbnailRenderer")), null, null, ID)
         }.distinctBy { it.id }
+    }
 
     private val clipCache = java.util.concurrent.ConcurrentHashMap<String, List<MusicTrack>>()
 

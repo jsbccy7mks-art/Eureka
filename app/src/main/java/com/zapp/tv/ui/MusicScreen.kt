@@ -961,6 +961,13 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
         if (MusicTestHooks.artist != null) return@produceState
         value = runCatching { vm.ytMusic.artistClips(artist.name) }.getOrDefault(emptyList())
     }
+    // Apple's short previews of the artist's music videos: a light loop for behind the page, and
+    // videos to watch when YouTube has none.
+    val previews by produceState(emptyList<com.zapp.tv.data.MusicClip>(), artist.name) {
+        value = emptyList()
+        if (MusicTestHooks.artist != null) return@produceState
+        value = runCatching { vm.musicDiscovery.artistPreviews(artist.name) }.getOrDefault(emptyList())
+    }
     // A silent clip of the artist, looping behind the page (Settings, Music videos: "and artist clips"),
     // a moment after the page opens.
     var settled by remember(artist.name) { mutableStateOf(false) }
@@ -968,7 +975,9 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
         delay(1_500)
         settled = true
     }
-    val clip = if (vm.settings.musicVideos >= 2 && settled) found.firstOrNull() else null
+    val clipOn = vm.settings.musicVideos >= 2 && settled
+    val appleClip = if (clipOn) previews.firstOrNull() else null
+    val clip = if (clipOn && appleClip == null) found.firstOrNull() else null
     Box(Modifier.fillMaxSize()) {
     info?.banner?.let { banner ->
         // Faded out at every edge, so it melts into the page rather than stopping in a line.
@@ -987,6 +996,14 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                     drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Black, 0.45f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                 },
         )
+    }
+    appleClip?.let { c ->
+        androidx.compose.runtime.key(c.url) {
+            ClipBackdrop(
+                c.url, Modifier.fillMaxSize(), paused = music.watching != null,
+                shade = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xA6000000), Color(0xCC000000))),
+            )
+        }
     }
     clip?.let { c ->
         MusicVideoBackdrop(
@@ -1028,7 +1045,11 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                     TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.playOrOpen(page.topTracks, i) }
                 }
             }
-            val videos = page.videos.ifEmpty { found }
+            val videos = page.videos.ifEmpty { found }.ifEmpty {
+                previews.map { c ->
+                    MusicTrack("clip:" + c.url, c.title, c.artist, null, null, c.art, null, c.url, com.zapp.tv.data.MusicDiscovery.CLIP)
+                }
+            }
             if (videos.isNotEmpty()) {
                 item(key = "videos") {
                     Column(Modifier.showWholeOnFocus().padding(top = 18.dp)) {
