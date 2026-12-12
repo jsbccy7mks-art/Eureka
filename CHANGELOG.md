@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.57
+
+**Two Music fixes.**
+
+- **Now Playing no longer vanishes after Home.** The music player used to belong to the screen, so a second copy of the app screen (opened again after pressing Home) started with an empty player while the first kept playing the music out of reach. The player now belongs to the app: the screen you come back to picks up the same song and queue. Axon also opens as a single copy now. Leaving with Back still ends the music, as before; Home leaves it playing.
+- **Picking a search suggestion no longer sends focus to the sidebar.** The suggestion you were on was replaced as the new results loaded, leaving focus on nothing. Focus now moves to the keyboard at once, then on to the first song when the results arrive (it stays on the keyboard if there are no songs).
+- Not tried on a real TV yet; it only builds here.
+
 ## 0.99.56
 
 **Music videos: YouTube refusals handled, much dimmer, and lighter on the box.**

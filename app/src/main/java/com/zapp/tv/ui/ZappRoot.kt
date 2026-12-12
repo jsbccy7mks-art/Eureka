@@ -96,8 +96,12 @@ fun ZappRoot(vm: AppViewModel) {
     val coroutineScope = rememberCoroutineScope()
     val playback = remember { Playback(context.applicationContext, coroutineScope, vm.settings) { vm.resolveUrl(it) } }
     // Music has its own player, so it can carry on while you look around; films and live TV pause it.
+    // The player belongs to the app, so a second screen (the app opened again after Home) uses the
+    // same one, with its queue, instead of an empty one.
+    val musicOwner = remember { Any() }
     val music = remember {
-        MusicPlayer(context.applicationContext, coroutineScope, vm.musicAddons).also { m ->
+        (context.applicationContext as com.zapp.tv.ZappApp).musicPlayer.also { m ->
+            m.owner = musicOwner
             m.onStart = { playback.stop() }
             m.onPlayed = { t -> vm.musicHistory.add(t) }
             m.moreLike = { t -> if (t.artist.isBlank()) emptyList() else vm.musicDiscovery.similarSongs(t.artist) }
@@ -105,7 +109,26 @@ fun ZappRoot(vm: AppViewModel) {
             m.radioFor = { t -> vm.ytMusic.radioFor(t) }
         }
     }
-    DisposableEffect(Unit) { onDispose { music.release() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            // Only the screen that has the player lets go of it (a newer one may have taken over).
+            if (music.owner === musicOwner) {
+                music.owner = null
+                music.onStart = {}
+                music.onPlayed = {}
+                music.moreLike = { emptyList() }
+                music.radioOf = { emptyList() }
+                music.radioFor = { emptyList() }
+                // Leaving with Back ends the music; Home, or the system closing the screen in the
+                // background, leaves it playing for the next screen to pick up.
+                if ((context as? android.app.Activity)?.isFinishing == true) {
+                    if (music.watching != null) music.closeVideo()
+                    music.fullScreen = false
+                    music.stop()
+                }
+            }
+        }
+    }
     val playlists by vm.playlists.collectAsState()
     val installedAddons by mvm.addons.collectAsState()
 

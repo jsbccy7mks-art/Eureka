@@ -78,6 +78,14 @@ class ZappApp : Application(), coil3.SingletonImageLoader.Factory {
     val musicLibrary: com.zapp.tv.data.MusicLibrary by lazy { com.zapp.tv.data.MusicLibrary(settings) }
     val musicHistory: com.zapp.tv.data.MusicHistory by lazy { com.zapp.tv.data.MusicHistory(settings) }
     val ytMusic: com.zapp.tv.data.YouTubeMusic by lazy { com.zapp.tv.data.YouTubeMusic(httpClient, settings, youtube) }
+    /**
+     * Music's player lives with the app, not with the screen: if the screen is closed or started again
+     * while a song plays (Home, then back into the app), the new screen picks up the same player and
+     * queue, instead of starting an empty one beside a player nothing can reach.
+     */
+    val musicPlayer: com.zapp.tv.ui.MusicPlayer by lazy {
+        com.zapp.tv.ui.MusicPlayer(this, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main), music)
+    }
     val music: com.zapp.tv.data.MusicAddons by lazy { com.zapp.tv.data.MusicAddons(httpClient, settings).also { it.ytm = ytMusic } }
     val publicLists: com.zapp.tv.data.PublicLists by lazy { com.zapp.tv.data.PublicLists(httpClient, settings) }
     val football: com.zapp.tv.data.FootballData by lazy { com.zapp.tv.data.FootballData(httpClient, settings) }

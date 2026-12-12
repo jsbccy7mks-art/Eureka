@@ -128,6 +128,23 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
         delay(4_000)
         vm.musicRecent(query)
     }
+    // Picking a suggestion: focus goes to the keyboard straight away (the suggestion you were on is
+    // about to be replaced, and focus left on nothing falls to the sidebar), then on to the first song
+    // once the new results arrive.
+    val firstResult = remember { FocusRequester() }
+    var wantResult by remember { mutableStateOf(false) }
+    var resultsAtPick by remember { mutableStateOf<MusicResults?>(null) }
+    LaunchedEffect(wantResult) {
+        if (!wantResult) return@LaunchedEffect
+        delay(6_000)
+        wantResult = false
+    }
+    LaunchedEffect(wantResult, results, searching) {
+        if (!wantResult || searching || results === resultsAtPick || results.tracks.isEmpty()) return@LaunchedEffect
+        delay(200)
+        if (tab == "songs") firstResult.tryRequest()
+        wantResult = false
+    }
     fun playOrOpen(list: List<MusicTrack>, i: Int) = music.playOrOpen(list, i)
     fun startRadio(t: MusicTrack?, artistName: String) {
         scope.launch {
@@ -267,7 +284,7 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                         musicHead()
                         Spacer(Modifier.height(14.dp))
                         Row(Modifier.weight(1f).fillMaxWidth()) {
-                            MusicKeys(query, { query = it }, field)
+                            MusicKeys(query, { wantResult = false; query = it }, field)
                             Spacer(Modifier.width(28.dp))
                             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                             val artistCols = ((maxWidth + 14.dp) / (140.dp + 14.dp)).toInt().coerceAtLeast(1)
@@ -285,6 +302,9 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                                             itemsIndexed(searchSuggestions, key = { i, x -> "$i:$x" }) { _, sug ->
                                                 FocusSurface(
                                                     onClick = {
+                                                        field.tryRequest()
+                                                        resultsAtPick = results
+                                                        wantResult = true
                                                         query = sug
                                                         vm.musicRecent(sug)
                                                     },
@@ -318,7 +338,7 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                                     }
                                     when (tab) {
                                         "songs" -> itemsIndexed(results.tracks, key = { i, t -> "t$i:${t.id}" }) { i, t ->
-                                            TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.playOrOpenRadio(t) }
+                                            TrackRow(t, i + 1, music.current?.id == t.id, requester = if (i == 0) firstResult else null, onLongClick = { onMenu(t) }) { music.playOrOpenRadio(t) }
                                         }
                                         "artists" -> itemsIndexed(results.artists.chunked(artistCols), key = { i, r -> "ar$i:" + r.first().addonId + r.first().id }) { _, row ->
                                             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {

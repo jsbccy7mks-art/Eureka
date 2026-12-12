@@ -61,6 +61,9 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
 
     val current: MusicTrack? get() = queue.getOrNull(index)
 
+    /** Which screen is using this player just now (it hands the player on when a new screen takes over). */
+    var owner: Any? = null
+
     /** Called when music starts, so whatever else is playing (live TV) can stop. */
     var onStart: () -> Unit = {}
 
@@ -333,6 +336,8 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
 
     fun stop() {
         job?.cancel()
+        nextJob?.cancel()
+        topUpJob?.cancel()
         player.stop()
         queue = emptyList()
         index = -1
