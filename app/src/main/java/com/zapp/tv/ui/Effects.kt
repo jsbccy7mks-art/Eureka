@@ -242,11 +242,22 @@ object NavShortcuts {
     var down: () -> Unit = {}
     /** Opens Rate films (from Settings). */
     var rate: () -> Unit = {}
-    /** The Search button, so Up from the top row of a page can land on it. */
+    /** The mini player's play/pause button, so Up from the top row of Home can land on it. */
     val requester = androidx.compose.ui.focus.FocusRequester()
+    /** The "Your month" pill, for Up when no mini player is up. */
+    val pill = androidx.compose.ui.focus.FocusRequester()
+    /** Which of the two is on screen right now (set by the mini player and the pill themselves). */
+    var barShown = false
+    var pillShown = false
+    /** Where Up from the top row of a page goes: the mini player, else the pill, else nowhere (stays put). */
+    fun upTarget(): androidx.compose.ui.focus.FocusRequester? = when {
+        barShown -> requester
+        pillShown -> pill
+        else -> null
+    }
 }
 
-/** Small Search and Settings buttons beside the clock (Up from the top of a page reaches them). */
+/** The "Your month / Your year" pill beside the clock, when one is ready (Up from the top of Home can reach it). */
 @Composable
 fun HeaderShortcuts() {
     Row(
@@ -263,8 +274,13 @@ fun HeaderShortcuts() {
     ) {
         // Your month / Your year, when one is ready (first week of the month; mid-December on).
         WrappedPeriod.ready()?.let { p ->
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                NavShortcuts.pillShown = true
+                onDispose { NavShortcuts.pillShown = false }
+            }
             FocusSurface(
                 onClick = { WrappedState.open = p },
+                focusRequester = NavShortcuts.pill,
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
                 focusScale = 1.06f,
                 restColor = Color.White.copy(alpha = 0.1f),
@@ -278,33 +294,6 @@ fun HeaderShortcuts() {
                 )
             }
             Spacer(Modifier.width(8.dp))
-        }
-        listOf(Glyph.Search to { NavShortcuts.search() }, Glyph.Settings to { NavShortcuts.settings() }).forEachIndexed { i, (g, go) ->
-            // Just the icon with a soft drop shadow; on focus it brightens and grows a little.
-            FocusSurface(
-                onClick = go,
-                modifier = Modifier.size(34.dp),
-                focusRequester = if (i == 0) NavShortcuts.requester else null,
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                focusScale = 1.18f,
-                restColor = Color.Transparent,
-                focusColor = Color.Transparent,
-            ) { focused ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    GlyphIcon(
-                        g,
-                        Color.Black.copy(alpha = if (focused) 0.75f else 0.6f),
-                        18.dp,
-                        Modifier
-                            .graphicsLayer {
-                                translationX = 0.8.dp.toPx()
-                                translationY = 1.5.dp.toPx()
-                            }
-                            .blur(3.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
-                    )
-                    GlyphIcon(g, if (focused) Color.White else ZappColors.Text.copy(alpha = 0.85f), 18.dp)
-                }
-            }
         }
     }
 }

@@ -773,7 +773,7 @@ fun HomeScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val m = music
                     if (m != null && m.current != null && !m.fullScreen) {
-                        MusicMiniBar(m, onDown = { NavShortcuts.down() }) { NavShortcuts.down() }
+                        MusicMiniBar(m, onDown = { NavShortcuts.down() }, playFocus = NavShortcuts.requester) { NavShortcuts.down() }
                         Spacer(Modifier.width(18.dp))
                     }
                     ClockAndAvatar(mvm)

@@ -36,12 +36,25 @@ import coil3.compose.AsyncImage
  * What's playing in Music, as a small bar in the top right of Home (beside the clock) and of the Music
  * page's header: the cover and the song (OK opens Now Playing) and play/pause, next and stop, on a flat
  * dark fill of the song's colour. It never takes focus by itself. [onDown], when given, is where Down
- * goes (Home's first row); [onStopped] runs after Stop, when the bar has gone and the page needs the
- * focus back.
+ * goes (Home's first row); [playFocus] is the play/pause button's focus requester (Home's Up lands there);
+ * [onStopped] runs after Stop, when the bar has gone and the page needs the focus back.
  */
 @Composable
-fun MusicMiniBar(music: MusicPlayer, modifier: Modifier = Modifier, onDown: (() -> Unit)? = null, onStopped: () -> Unit) {
+fun MusicMiniBar(
+    music: MusicPlayer,
+    modifier: Modifier = Modifier,
+    onDown: (() -> Unit)? = null,
+    playFocus: androidx.compose.ui.focus.FocusRequester? = null,
+    onStopped: () -> Unit,
+) {
     val t = music.current ?: return
+    // Home's Up from the top row lands on the play/pause button (it says so while this bar is up).
+    if (playFocus != null && playFocus === NavShortcuts.requester) {
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            NavShortcuts.barShown = true
+            onDispose { NavShortcuts.barShown = false }
+        }
+    }
     val cinema = LookState.look == Look.Cinema
     val shape = RoundedCornerShape(if (cinema) 3.dp else 12.dp)
     val colors = rememberCoverColors(t.artwork)
@@ -95,7 +108,7 @@ fun MusicMiniBar(music: MusicPlayer, modifier: Modifier = Modifier, onDown: (() 
             }
         }
         Spacer(Modifier.width(2.dp))
-        PlayerIconButton(if (music.playing) PlayerIcon.Pause else PlayerIcon.Play, 36.dp, 18.dp, null, tint = Color.White) { music.toggle() }
+        PlayerIconButton(if (music.playing) PlayerIcon.Pause else PlayerIcon.Play, 36.dp, 18.dp, playFocus, tint = Color.White) { music.toggle() }
         PlayerIconButton(PlayerIcon.Next, 36.dp, 18.dp, null, tint = Color.White) { music.next() }
         MusicRoundButton(MusicIcon.Stop, 36.dp) {
             music.stop()

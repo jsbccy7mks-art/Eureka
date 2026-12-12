@@ -209,6 +209,20 @@ fun Modifier.trapVertical(up: FocusRequester?): Modifier = this
     }
     .focusGroup()
 
+/** Like [trapVertical], but Up from the top goes to whatever [up] says at that moment (null: it stays put). */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+fun Modifier.trapVerticalTo(up: () -> FocusRequester?): Modifier = this
+    .focusProperties {
+        exit = { d ->
+            when (d) {
+                FocusDirection.Up -> up() ?: FocusRequester.Cancel
+                FocusDirection.Down -> FocusRequester.Cancel
+                else -> FocusRequester.Default
+            }
+        }
+    }
+    .focusGroup()
+
 /**
  * The arrow keys never move focus out of this (an overlay over other screens). Only arrows are
  * blocked: something opened on top (the player, a dialog) can still take focus.

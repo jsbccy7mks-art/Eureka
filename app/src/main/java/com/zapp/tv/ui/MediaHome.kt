@@ -168,8 +168,9 @@ fun ImmersiveLayout(
                 modifier = Modifier
                     .fillMaxSize()
                     .fadeAbove(heroHeight)
-                    // Down never leaves the rows; Up from the top row goes to Search and Settings.
-                    .trapVertical(up = if (topRight != null) NavShortcuts.requester else null),
+                    // Down never leaves the rows; Up from the top row goes to the mini player (or the "Your month"
+                    // pill) in the top right, and stays put when neither is there.
+                    .trapVerticalTo { if (topRight != null) NavShortcuts.upTarget() else null },
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(top = heroHeight + 4.dp, bottom = screenHeight * 0.5f),
                 content = rows,

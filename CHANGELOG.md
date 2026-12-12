@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.64
+
+**Search and Settings buttons gone from the top; Up goes to the mini player.**
+
+- The Search and Settings buttons beside the clock are removed (on Home, and on Movies and Series, which share them). Both are still in the sidebar. The clock and your profile picture stay, and so does the "Your month" button when there is one.
+- Up from the top row of Home (Continue watching) now goes to the mini player's play/pause button while music is playing, then Left and Right move along the bar. Down goes back to the first row. With no music playing, Up goes to the "Your month" button if it's there, else it stays put.
+- Not tried on a real TV yet; it only builds here.
+
 ## 0.99.63
 
 **Now Playing: clearer video, a cleaner cover.**
