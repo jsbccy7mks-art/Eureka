@@ -750,7 +750,7 @@ fun ZappRoot(vm: AppViewModel) {
                             // Always opens on Channels.
                             var liveTab by remember { mutableStateOf("channels") }
                             var liveTick by remember { mutableIntStateOf(0) }
-                            LaunchedEffect(liveTab) { if (liveTab == "sports") playback.stop() }
+                            LaunchedEffect(liveTab) { if (liveTab == "sports" || liveTab == "playlists") playback.stop() }
                             Column(Modifier.fillMaxSize()) {
                                 LiveTabsHeader(liveTab, vm.guideStatus) { liveTab = it; liveTick++ }
                                 // Focus goes into the tab's content on arrival and when you switch.
@@ -758,7 +758,16 @@ fun ZappRoot(vm: AppViewModel) {
                                 when (liveTab) {
                                     "guide" -> GuideScreen(vm, tick, playback, onCatchUp = { row, p -> playCatchUp(row, p) }) { watch(it) }
                                     "sports" -> SportsScreen(vm, tick, showHeader = false) { c -> watchChannel(c) }
-                                    else -> LiveScreen(vm, playback, tick) { watch(it) }
+                                    "playlists" -> LivePlaylists(
+                                        vm = vm,
+                                        onForm = { form = it },
+                                        onWatch = { id ->
+                                            vm.selectPlaylist(id)
+                                            liveTab = "channels"
+                                            liveTick++
+                                        },
+                                    )
+                                    else -> LiveScreen(vm, playback, tick, onWatchChannel = { watchChannel(it) }) { watch(it) }
                                 }
                             }
                         }
@@ -769,11 +778,6 @@ fun ZappRoot(vm: AppViewModel) {
                             vm = vm,
                             playback = playback,
                             focusTick = pageTick,
-                            onForm = { form = it },
-                            onWatchPlaylist = { id ->
-                                vm.selectPlaylist(id)
-                                open(Dest.Live)
-                            },
                         )
                     }
                     }
@@ -1234,7 +1238,7 @@ fun ZappRoot(vm: AppViewModel) {
     }
 }
 
-/** Live TV's title row: the Channels, TV guide and Sports tabs, the guide status and a clock. */
+/** Live TV's title row: the Channels, TV guide, Sports and Playlists tabs, the guide status and a clock. */
 @Composable
 private fun LiveTabsHeader(tab: String, guideStatus: String?, onTab: (String) -> Unit) {
     val now = rememberNow(15_000)
@@ -1248,7 +1252,7 @@ private fun LiveTabsHeader(tab: String, guideStatus: String?, onTab: (String) ->
     ) {
         Text("Live TV", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp)
         Spacer(Modifier.width(20.dp))
-        Segmented(listOf("channels" to "Channels", "guide" to "TV guide", "sports" to "Sports"), tab, onTab)
+        Segmented(listOf("channels" to "Channels", "guide" to "TV guide", "sports" to "Sports", "playlists" to "Playlists"), tab, onTab)
         Spacer(Modifier.weight(1f))
         if (guideStatus != null) {
             CircularProgressIndicator(color = ZappColors.Dim, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))

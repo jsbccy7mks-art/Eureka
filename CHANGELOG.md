@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.49
+
+**Playlists now live in Live TV; hold Back to go full screen.**
+
+- **Playlists moved into Live TV** as a fourth tab (Channels, TV guide, Sports, Playlists). Adding a playlist (on your phone, Xtream login, M3U link), refreshing, the guide link and removing are all there, and they're gone from Settings, which now opens on Add-ons. The phone page opens inside the tab (Back returns to the list). Hints that pointed at Settings now say Live TV, Playlists.
+- **Hold Back in the channel list** to open the channel playing in the corner full screen. A short Back still goes to the categories; with nothing playing, a hold is just Back.
+- Not tried on a real TV yet; it only builds here.
+
 ## 0.99.48
 
 **Live TV: a lighter corner preview (it lagged on 4K and HDR channels).**

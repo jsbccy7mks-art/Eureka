@@ -68,7 +68,6 @@ const val DOWNLOADER_CODE = "6896690"
 
 private enum class SettingsSection(val label: String, val listed: Boolean = true) {
     Phone("Phone setup", listed = false),
-    Sources("Playlists"),
     Addons("Add-ons"),
     Accounts("Accounts"),
     HomeLayout("Home"),
@@ -87,11 +86,9 @@ fun SettingsScreen(
     vm: AppViewModel,
     playback: Playback,
     focusTick: Int,
-    onForm: (xtream: Boolean) -> Unit,
-    onWatchPlaylist: (Long) -> Unit,
 ) {
     var section by rememberSaveable {
-        mutableStateOf(SettingsSection.entries.firstOrNull { it.name == initialSection } ?: SettingsSection.Sources)
+        mutableStateOf(SettingsSection.entries.firstOrNull { it.name == initialSection } ?: SettingsSection.Addons)
     }
     var focusedSection by remember { mutableStateOf<SettingsSection?>(null) }
     NewSettings.init(vm.settings)
@@ -268,7 +265,6 @@ fun SettingsScreen(
             ) { shown ->
                 when (shown) {
                     SettingsSection.Phone -> PhoneSetupPane(vm, phoneTab)
-                    SettingsSection.Sources -> SourcesPane(vm, onForm, onWatchPlaylist, onPhone = { openPhone("xtream") })
                     SettingsSection.Addons -> AddonsPane(vm, mvm) { openPhone("addon") }
                     SettingsSection.Appearance -> AppearancePane(vm) { openPhone(it) }
                     SettingsSection.Profiles -> ProfilesPane(mvm)
@@ -916,7 +912,7 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            "Axon doesn't include any channels, playlists or accounts. Add your own from Sources. " +
+            "Axon doesn't include any channels, playlists or accounts. Add your own from Live TV, Playlists. " +
                 "Intro, recap and credits timings come from IntroDB (introdb.app), a community project.",
             color = ZappColors.Faint,
             fontSize = TextSize.Small,
@@ -2798,7 +2794,6 @@ private fun SectionIcon(section: SettingsSection, color: Color) {
             color, style = st,
         )
         when (section) {
-            SettingsSection.Sources -> { rect(3f, 5f, 18f, 12f, 2f); line(8f, 21f, 16f, 21f) }
             SettingsSection.Addons -> { rect(4f, 4f, 7f, 7f, 1.5f); rect(13f, 4f, 7f, 7f, 1.5f); rect(4f, 13f, 7f, 7f, 1.5f); line(16.5f, 13.5f, 16.5f, 19.5f); line(13.5f, 16.5f, 19.5f, 16.5f) }
             SettingsSection.Accounts -> { circle(12f, 8f, 4f); path(4f to 21f, 7f to 16.5f, 12f to 15f, 17f to 16.5f, 20f to 21f) }
             SettingsSection.HomeLayout -> { rect(3f, 4f, 18f, 6f, 2f); rect(3f, 14f, 18f, 6f, 2f) }
@@ -2815,7 +2810,7 @@ private fun SectionIcon(section: SettingsSection, color: Color) {
 
 /** The one place with the phone code: everything you can type on your phone instead of the remote. */
 @Composable
-private fun PhoneSetupPane(vm: AppViewModel, tab: String?) {
+internal fun PhoneSetupPane(vm: AppViewModel, tab: String?) {
     Row(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Panel {
             PhoneSetupCard(vm, qrSize = 200, modifier = Modifier.padding(24.dp).width(230.dp), tab = tab)

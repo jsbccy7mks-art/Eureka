@@ -40,6 +40,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -142,7 +143,39 @@ fun WelcomeScreen(vm: AppViewModel, onForm: (xtream: Boolean) -> Unit, onSkip: (
     }
 }
 
-// ---------------------------------------------------------------------------- sources (in Settings)
+// ---------------------------------------------------------------------------- playlists (Live TV's Playlists tab)
+
+/**
+ * Live TV's Playlists tab: your playlists, adding one and each one's options ([SourcesPane]), with
+ * the "add on my phone" page one step in (Back returns to the list).
+ */
+@Composable
+fun LivePlaylists(vm: AppViewModel, onForm: (xtream: Boolean) -> Unit, onWatch: (Long) -> Unit) {
+    var phone by remember { mutableStateOf(false) }
+    val entry = remember { FocusRequester() }
+    var first by remember { mutableStateOf(true) }
+    // Coming back from the phone page the button it was opened from is gone: the list takes the remote again.
+    LaunchedEffect(phone) {
+        if (first) {
+            first = false
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(100)
+        entry.tryRequest()
+    }
+    BackHandler(enabled = phone) { phone = false }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(start = 28.dp, end = 36.dp, top = 6.dp)
+            .focusRequester(entry)
+            .focusGroup(),
+    ) {
+        if (phone) PhoneSetupPane(vm, "xtream") else SourcesPane(vm, onForm, onWatch, onPhone = { phone = true })
+    }
+}
+
+// ---------------------------------------------------------------------------- sources (the list itself)
 
 @Composable
 fun SourcesPane(

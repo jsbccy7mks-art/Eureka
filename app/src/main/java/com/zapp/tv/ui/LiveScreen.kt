@@ -79,6 +79,8 @@ fun LiveScreen(
     vm: AppViewModel,
     playback: Playback,
     focusTick: Int,
+    /** Opens a channel full screen without its row (long Back opens the one in the corner). */
+    onWatchChannel: (com.zapp.tv.data.Channel) -> Unit = {},
     onWatch: (ChannelRow) -> Unit,
 ) {
     val scope = vm.scope.collectAsState().value ?: return
@@ -112,6 +114,8 @@ fun LiveScreen(
     var categoryMoving by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Pair<Int, ChannelRow>?>(null) }
     var moving by remember { mutableStateOf<String?>(null) }
+    // Back held in the channel list: [0] is true once it has opened the corner's channel (so letting go does nothing more).
+    val backHeld = remember { BooleanArray(1) }
 
     fun showCategories() {
         moving = null
@@ -377,9 +381,19 @@ fun LiveScreen(
                                     if (e.type == KeyEventType.KeyDown) showCategories()
                                     true
                                 }
-                                // So does Back (and Back again goes on to the sidebar, as before).
+                                // So does Back (and Back again goes on to the sidebar, as before). Held down, Back opens the
+                                // channel playing in the corner full screen instead (nothing playing: it's just Back).
                                 Key.Back -> {
-                                    if (e.type == KeyEventType.KeyUp) showCategories()
+                                    if (e.type == KeyEventType.KeyDown) {
+                                        val playing = playback.channel
+                                        if (e.nativeKeyEvent.repeatCount > 0 && !backHeld[0] && playing != null) {
+                                            backHeld[0] = true
+                                            onWatchChannel(playing)
+                                        }
+                                    } else if (e.type == KeyEventType.KeyUp) {
+                                        if (!backHeld[0]) showCategories()
+                                        backHeld[0] = false
+                                    }
                                     true
                                 }
                                 else -> false
