@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.60
+
+**Fix: the lyrics page could get stuck.**
+
+- With the lyrics open, Down brought up the bar and play buttons, which then vanished and left nothing selected, so only Back worked. The bar and the row of buttons now step aside only when you press back towards the lyrics (Up from the bar, Down from the buttons), not when focus moves for any other reason. And if focus is ever lost on Now Playing, it goes straight back to where you were (the play button, the lyrics or the row of buttons), so the page can't be left with nothing selected.
+- Not tried on a real TV yet; it only builds here.
+
 ## 0.99.59
 
 **A mini player on Home and Music.**
