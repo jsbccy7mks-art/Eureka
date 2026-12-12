@@ -1094,6 +1094,14 @@ private fun YouTubeMusicRows(vm: AppViewModel, onPhone: () -> Unit) {
             },
         )
         if (s.ytMusicOn) {
+            val modes = listOf("Off", "Song videos", "Song videos and artist clips")
+            SettingRow(
+                title = "Music videos",
+                body = "Plays a song's own music video, silent and dimmed, behind Now Playing, and short artist clips behind artist pages (and behind songs with no video). Kept small (480p) so a weak box copes; Off if Music ever feels slow. Watching a video yourself (Videos on an artist page, the video button on Now Playing) always works.",
+                value = SettingValue.Choice(modes[s.musicVideos.coerceIn(0, 2)]),
+                options = modes,
+                onSelect = { s.musicVideos = it },
+            )
             when {
                 y.signedIn -> SettingRow(
                     title = "Signed in to YouTube",

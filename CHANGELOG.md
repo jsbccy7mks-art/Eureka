@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.99.50
+
+**Music: videos, a radio fix, a lyrics fix and a drawn mic key.**
+
+- **Lyrics screen no longer sticks.** Opening Now Playing with the lyrics already on (they carry over from the last song) used to leave focus on a hidden button, so nothing but Back worked. It now starts on the Lyrics button: OK turns them off, Down brings the controls back.
+- **Radio from a song** now asks YouTube Music for that song's own radio first. If that gives nothing it tries Deezer (which now waits and asks again when it says "too many requests", and tries the first name of "A & B"), then falls back to songs by the same artist, so it shouldn't come up empty. The same last-resort songs apply to an artist's radio.
+- **Search keyboard:** the microphone key (and delete) are drawn icons, white on the focused key, instead of emoji.
+- **Music videos** (Settings, Add-ons, YouTube Music, Music videos: Off / Song videos / Song videos and artist clips; the last is the default):
+  - The song's own music video plays silent and dimmed behind Now Playing, kept in time with the song. It's small (480p, 360p on a 2 GB box) and only the picture is downloaded. With artist clips on, a song with no video gets a looping clip of the artist instead.
+  - A muted clip of the artist loops behind the artist page.
+  - **Videos** row on artist pages, and a video button on Now Playing: OK watches the video full screen with sound (OK pauses, left and right skip 10 s, Back closes). The music pauses meanwhile and carries on after.
+- Not tried on a real TV yet; it only builds here. YouTube Music's radio and its music-video lookup haven't been checked against the live service either, so if either finds nothing, tell me what you see.
+
 ## 0.99.49
 
 **Playlists now live in Live TV; hold Back to go full screen.**

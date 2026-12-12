@@ -171,9 +171,13 @@ fun NowPlayingScreen(
     }
     val colors = rememberCoverColors(t.artwork)
     val playFocus = remember { FocusRequester() }
+    val lyricsFocus = remember { FocusRequester() }
+    val videoFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(80)
-        playFocus.tryRequest()
+        // Opened with the lyrics already showing, the play button is hidden: start on the Lyrics
+        // button instead (OK turns them off; Down brings the controls back).
+        if (music.showLyrics) lyricsFocus.tryRequest() else playFocus.tryRequest()
     }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
@@ -186,13 +190,54 @@ fun NowPlayingScreen(
     }
     val coverScale by animateFloatAsState(if (music.playing || music.preparing != null) 1f else 0.86f, spring(dampingRatio = 0.62f, stiffness = 220f), label = "cover")
 
+    // The song's music video behind the page (YouTube Music's, when the add-on gave none): its own
+    // video if it has one, else (with artist clips on) a clip of the artist that loops on its own.
+    val app = LocalContext.current.applicationContext as com.zapp.tv.ZappApp
+    val videoMode = app.settings.musicVideos
+    val wantVideo = videoMode >= 1 && music.stream?.video == null
+    val pick by androidx.compose.runtime.produceState<MusicVideoPick?>(null, t.id, wantVideo, videoMode) {
+        value = null
+        if (!wantVideo) return@produceState
+        // A moment after the song starts, so the music isn't made to wait for the picture.
+        delay(800)
+        val own = runCatching { app.ytMusic.videoOf(t) }.getOrNull()
+        value = when {
+            own != null -> MusicVideoPick(own, follow = true)
+            videoMode >= 2 && t.artist.isNotBlank() ->
+                runCatching { app.ytMusic.artistClips(t.artist) }.getOrNull()?.firstOrNull()?.let { MusicVideoPick(it.id, follow = false) }
+            else -> null
+        }
+    }
+    // After a video watched full screen closes, focus comes back to its button.
+    var wasWatching by remember { mutableStateOf(false) }
+    LaunchedEffect(music.watching) {
+        if (music.watching != null) {
+            wasWatching = true
+        } else if (wasWatching) {
+            wasWatching = false
+            delay(150)
+            if (pick?.follow == true) videoFocus.tryRequest() else playFocus.tryRequest()
+        }
+    }
+
     var controlsAwake by remember { mutableStateOf(false) }
     LaunchedEffect(music.showLyrics) { if (!music.showLyrics) controlsAwake = false }
     val wakeScope = androidx.compose.runtime.rememberCoroutineScope()
     Box(Modifier.fillMaxSize().trapFocus()) {
         ColourWash(colors, music.playing)
-        // The song's music video, silent behind everything, when the add-on has one.
-        music.stream?.video?.let { v -> BackgroundVideo(music, v) }
+        // The song's music video, silent behind everything, when the add-on has one; else YouTube
+        // Music's video for it, or a looping clip of the artist.
+        if (music.watching == null) {
+            music.stream?.video?.let { v -> BackgroundVideo(music, v) }
+            pick?.let { p ->
+                androidx.compose.runtime.key(p.id) {
+                    MusicVideoBackdrop(
+                        p.id, Modifier.fillMaxSize(), music = music, follow = p.follow,
+                        startMs = if (p.follow) 0L else 25_000L, paused = !music.playing,
+                    )
+                }
+            }
+        }
         Row(
             Modifier.fillMaxSize().padding(horizontal = 72.dp, vertical = 48.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -295,7 +340,13 @@ fun NowPlayingScreen(
                         MusicRoundButton(if (liked) MusicIcon.HeartOn else MusicIcon.Heart, 40.dp, on = liked) { lib.setLiked(t, !liked) }
                     }
                     MusicRoundButton(MusicIcon.Queue, 40.dp, on = queueOpen) { queueOpen = true }
-                    MusicRoundButton(MusicIcon.Lyrics, 40.dp, on = music.showLyrics) { music.showLyrics = !music.showLyrics }
+                    MusicRoundButton(MusicIcon.Lyrics, 40.dp, on = music.showLyrics, focusRequester = lyricsFocus) { music.showLyrics = !music.showLyrics }
+                    // Watch the song's music video full screen, with its sound.
+                    pick?.takeIf { it.follow }?.let { p ->
+                        MusicRoundButton(MusicIcon.Video, 40.dp, focusRequester = videoFocus) {
+                            music.watch(t.copy(id = p.id))
+                        }
+                    }
                     MusicRoundButton(MusicIcon.Radio, 40.dp) { music.startRadio(t) }
                     MusicRoundButton(MusicIcon.Info, 40.dp, on = info) { info = !info }
                     // Stop: the music ends and Now Playing leaves the sidebar.

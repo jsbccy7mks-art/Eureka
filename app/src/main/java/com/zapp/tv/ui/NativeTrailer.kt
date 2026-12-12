@@ -78,7 +78,7 @@ fun trailerHeightCap(): Int = when (FocusStyle.trailerQuality) {
 
 /** Builds a trailer's (or tune's) player, already loading and set to play. */
 @androidx.annotation.OptIn(UnstableApi::class)
-internal fun buildTrailerPlayer(context: android.content.Context, source: YtSource, audioOnly: Boolean, loop: Boolean, startMs: Long, play: Boolean = true): ExoPlayer {
+internal fun buildTrailerPlayer(context: android.content.Context, source: YtSource, audioOnly: Boolean, loop: Boolean, startMs: Long, play: Boolean = true, videoOnly: Boolean = false): ExoPlayer {
     val factory = DefaultMediaSourceFactory(TrailerCache.factory(context, YT_UA))
     // Tunes start almost at once. Pictures wait for enough to play without stopping again:
     // a little for 1080p, more for 1440p and 4K, whose pieces are much bigger. A memory cap keeps
@@ -104,9 +104,15 @@ internal fun buildTrailerPlayer(context: android.content.Context, source: YtSour
                 .setMaxVideoSize(256, 144)
                 .build()
         }
+        if (videoOnly) {
+            // Silent pictures (music videos behind a page): no sound is downloaded or decoded at all.
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true)
+                .build()
+        }
         val main = source.video ?: source.audio!!
         val item = MediaItem.Builder().setUri(main).apply { if (source.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
-        if (source.video != null && source.audio != null && !source.hls) {
+        if (source.video != null && source.audio != null && !source.hls && !videoOnly) {
             setMediaSource(MergingMediaSource(factory.createMediaSource(item), factory.createMediaSource(MediaItem.fromUri(source.audio))))
         } else {
             setMediaSource(factory.createMediaSource(item))
@@ -143,12 +149,14 @@ fun NativeVideo(
     audioOnly: Boolean = false,
     /** Meant to play while a film is open (the muted end-of-film page): not silenced by it. */
     underPlayer: Boolean = false,
+    /** Picture only: the sound isn't even downloaded (music videos behind a page). */
+    videoOnly: Boolean = false,
 ) {
     val context = LocalContext.current
     val failed by rememberUpdatedState(onFailed)
     val ended by rememberUpdatedState(onEnded)
     val holder = remember(source) {
-        PlayerHolder(buildTrailerPlayer(context, source, audioOnly, loop, startMs, play = underPlayer || !TrailerGate.filmOpen))
+        PlayerHolder(buildTrailerPlayer(context, source, audioOnly, loop, startMs, play = underPlayer || !TrailerGate.filmOpen, videoOnly = videoOnly))
     }
     val player = holder.player
     var shown by remember(player) { mutableStateOf(false) }
@@ -275,9 +283,9 @@ fun TrailerBackground(youtubeId: String, modifier: Modifier = Modifier, sound: B
  * forward ten seconds; a thin line shows where you are. Back closes it.
  */
 @Composable
-fun FullTrailer(youtubeId: String, imdbId: String? = null, onClose: () -> Unit) {
+fun FullTrailer(youtubeId: String, imdbId: String? = null, label: String = "Trailer", maxHeight: Int? = null, onClose: () -> Unit) {
     val yt = (LocalContext.current.applicationContext as ZappApp).youtube
-    val cap = trailerHeightCap()
+    val cap = maxHeight ?: trailerHeightCap()
     var source by remember(youtubeId) { mutableStateOf(yt.cached(youtubeId, cap)) }
     var web by remember(youtubeId) { mutableStateOf(false) }
     var fromImdb by remember(youtubeId) { mutableStateOf(false) }
@@ -348,7 +356,7 @@ fun FullTrailer(youtubeId: String, imdbId: String? = null, onClose: () -> Unit) 
         if (!web && barVisible) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 56.dp, vertical = 30.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (paused) "Paused" else "Trailer", color = Color.White, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold)
+                    Text(if (paused) "Paused" else label, color = Color.White, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
                     Text("${formatClock(pos)} / ${formatClock(dur)}   ·   OK pause   ·   ◀ ▶ 10 s   ·   Back close", color = Color(0xB3FFFFFF), fontSize = TextSize.Small)
                 }

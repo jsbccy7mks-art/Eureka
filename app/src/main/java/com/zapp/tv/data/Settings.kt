@@ -485,6 +485,15 @@ class Settings(context: Context) {
             prefs.edit().putBoolean("ytMusicOn", value).apply()
         }
 
+    private val musicVideosState = mutableIntStateOf(prefs.getInt("musicVideos", 2))
+    /** Music videos behind Music: 0 off, 1 the song's own video behind Now Playing, 2 that and artist clips too. */
+    var musicVideos: Int
+        get() = musicVideosState.intValue
+        set(value) {
+            musicVideosState.intValue = value
+            prefs.edit().putInt("musicVideos", value).apply()
+        }
+
     private val warmStreamState = mutableStateOf(prefs.getBoolean("warmStream", true))
     /** With a link prepared, load the first few seconds of the video too, so Play shows the picture at once. */
     var warmStream: Boolean

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -131,7 +132,7 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
     fun startRadio(t: MusicTrack?, artistName: String) {
         scope.launch {
             vm.showToast("Starting $artistName radio…")
-            val mix = runCatching { vm.musicDiscovery.radio(artistName) }.getOrDefault(emptyList())
+            val mix = runCatching { vm.musicDiscovery.radio(artistName).ifEmpty { vm.ytMusic.songsBy(artistName) } }.getOrDefault(emptyList())
             val first = t?.let { listOf(it) }.orEmpty()
             val list = first + mix.filterNot { m -> t != null && m.title.equals(t.title, true) && m.artist.equals(t.artist, true) }
             if (list.isEmpty()) vm.showToast("Couldn't find songs for $artistName radio") else music.play(list, 0)
@@ -777,6 +778,26 @@ private fun CoverCard(art: String?, title: String, sub: String, onLongClick: (()
     }
 }
 
+/** A music video in a row: its picture (16:9), and its title underneath. OK watches it full screen. */
+@Composable
+private fun VideoCard(art: String?, title: String, onClick: () -> Unit) {
+    Column(Modifier.width(256.dp)) {
+        FocusSurface(
+            onClick = onClick,
+            modifier = Modifier.inRow().fillMaxWidth().aspectRatio(16f / 9f),
+            shape = RoundedCornerShape(10.dp),
+            focusScale = 1f,
+            restColor = ZappColors.Glass,
+            focusColor = ZappColors.Glass,
+            ring = true,
+        ) {
+            art?.let { AsyncImage(model = it, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(title, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 private fun ArtistCard(a: MusicArtist, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val setFocus = LocalArtFocus.current
@@ -917,6 +938,24 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
     // Photo, banner and story from TheAudioDB, and artists like them.
     val info by produceState<com.zapp.tv.data.ArtistInfo?>(null, artist.name) { value = vm.musicDiscovery.artistInfo(artist.name) }
     val similar by produceState(emptyList<MusicArtist>(), artist.name) { value = MusicTestHooks.similar ?: vm.musicDiscovery.similarArtists(artist.name) }
+    // After a music video watched from here closes, focus comes back to the page.
+    var wasWatching by remember { mutableStateOf(false) }
+    LaunchedEffect(music.watching) {
+        if (music.watching != null) {
+            wasWatching = true
+        } else if (wasWatching) {
+            wasWatching = false
+            delay(150)
+            if (!music.fullScreen) playFocus.tryRequest()
+        }
+    }
+    // A silent clip of the artist, looping behind the page (Settings, Music videos: "and artist clips").
+    val clip by produceState<MusicTrack?>(null, artist.name, vm.settings.musicVideos) {
+        value = null
+        if (vm.settings.musicVideos < 2 || MusicTestHooks.artist != null) return@produceState
+        delay(1_500)
+        value = runCatching { vm.ytMusic.artistClips(artist.name) }.getOrNull()?.firstOrNull()
+    }
     Box(Modifier.fillMaxSize()) {
     info?.banner?.let { banner ->
         // Faded out at every edge, so it melts into the page rather than stopping in a line.
@@ -934,6 +973,12 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                     drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Color.Transparent, 0.18f to Color.Black, 0.82f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                     drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Black, 0.45f to Color.Black, 1f to Color.Transparent), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                 },
+        )
+    }
+    clip?.let { c ->
+        MusicVideoBackdrop(
+            c.id, Modifier.fillMaxSize(), startMs = 25_000L, paused = music.watching != null,
+            shade = androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xA6000000), Color(0xCC000000))),
         )
     }
     Loaded<MusicArtistPage>({ MusicTestHooks.artist?.let { it.copy(artist = artist) } ?: vm.musicAddons.artist(artist) }, artist) { page ->
@@ -968,6 +1013,16 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                 item(key = "popular") { MusicLabel("Popular") }
                 itemsIndexed(page.topTracks.take(10), key = { i, t -> "p$i:${t.id}" }) { i, t ->
                     TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.playOrOpen(page.topTracks, i) }
+                }
+            }
+            if (page.videos.isNotEmpty()) {
+                item(key = "videos") {
+                    Column(Modifier.showWholeOnFocus().padding(top = 18.dp)) {
+                        MusicLabel("Videos")
+                        MusicRow {
+                            itemsIndexed(page.videos, key = { i, v -> "$i:${v.id}" }) { _, v -> VideoCard(v.artwork, v.title) { music.watch(v) } }
+                        }
+                    }
                 }
             }
             if (page.albums.isNotEmpty()) {

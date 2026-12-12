@@ -77,6 +77,30 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
     /** A radio of songs like this artist's (set by the app). */
     var radioOf: suspend (String) -> List<MusicTrack> = { emptyList() }
 
+    /** A radio made from one particular song (set by the app); tried before the artist's. */
+    var radioFor: suspend (MusicTrack) -> List<MusicTrack> = { emptyList() }
+
+    /** A music video being watched full screen with its own sound (the app shows it over everything). */
+    var watching by mutableStateOf<MusicTrack?>(null)
+        private set
+    private var resumeAfterVideo = false
+
+    /** Watch [video] full screen: the music pauses meanwhile, and carries on after if it was playing. */
+    fun watch(video: MusicTrack) {
+        resumeAfterVideo = playing
+        pause()
+        watching = video
+    }
+
+    /** The video has ended or been closed. */
+    fun closeVideo() {
+        watching = null
+        if (resumeAfterVideo) {
+            resumeAfterVideo = false
+            toggle()
+        }
+    }
+
     /** An artist to open on the Music page (from Now Playing); the Music page clears it. */
     var openArtist by mutableStateOf<String?>(null)
 
@@ -86,8 +110,9 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
      */
     fun startRadio(t: MusicTrack, onEmpty: () -> Unit = {}) {
         scope.launch {
-            val mix = runCatching { radioOf(t.artist) }.getOrDefault(emptyList())
-                .filterNot { it.title.equals(t.title, true) && it.artist.equals(t.artist, true) }
+            val notThis = { m: MusicTrack -> !(m.title.equals(t.title, true) && m.artist.equals(t.artist, true)) }
+            var mix = runCatching { radioFor(t) }.getOrDefault(emptyList()).filter(notThis)
+            if (mix.isEmpty()) mix = runCatching { radioOf(t.artist) }.getOrDefault(emptyList()).filter(notThis)
             if (mix.isEmpty()) return@launch onEmpty()
             val now = current
             if (now != null && now.id == t.id && now.title == t.title) {

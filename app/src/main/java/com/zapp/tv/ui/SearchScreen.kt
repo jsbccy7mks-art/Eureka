@@ -463,12 +463,18 @@ internal fun Key(label: String, modifier: Modifier, requester: FocusRequester?, 
         restColor = ZappColors.Glass,
     ) { focused ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                label,
-                fontSize = if (label.length > 1 && label != "⌫" && label != "🎤") 11.sp else 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (focused) ZappColors.OnFocus else ZappColors.Text,
-            )
+            // Delete and voice are drawn (the typed symbols came out in whatever the TV's fonts had).
+            val drawn = when (label) { "⌫" -> Act.Backspace; "🎤" -> Act.Mic; else -> null }
+            if (drawn != null) {
+                ActIcon(drawn, if (focused) ZappColors.OnFocus else ZappColors.Text, 20.dp)
+            } else {
+                Text(
+                    label,
+                    fontSize = if (label.length > 1) 11.sp else 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (focused) ZappColors.OnFocus else ZappColors.Text,
+                )
+            }
         }
     }
 }

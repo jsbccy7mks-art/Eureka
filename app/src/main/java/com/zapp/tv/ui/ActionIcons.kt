@@ -30,7 +30,7 @@ import kotlin.math.sin
 enum class Act {
     Add, Check, Restart, More, Star, StarOutline, Up, Down, ToTop, ToBottom, UpDown, Close, Minus,
     Watched, Unwatched, Picture, List, Play, Subtitles, Size, Hash, Edit, Delete, Home, Note, Bell,
-    Forward, Warning, ChevronDown, ChevronUp,
+    Forward, Warning, ChevronDown, ChevronUp, Mic, Backspace,
 }
 
 /** The drawn icon for a symbol that used to be typed, or null to keep it as text. */
@@ -198,6 +198,17 @@ fun ActIcon(act: Act, color: Color, size: Dp, modifier: Modifier = Modifier) {
             }
             Act.ChevronDown -> poly(0.28f, 0.4f, 0.5f, 0.62f, 0.72f, 0.4f)
             Act.ChevronUp -> poly(0.28f, 0.6f, 0.5f, 0.38f, 0.72f, 0.6f)
+            Act.Mic -> {
+                // A microphone: the capsule, the cradle round it and the stand.
+                drawRoundRect(color, Offset(w * 0.37f, w * 0.12f), Size(w * 0.26f, w * 0.44f), CornerRadius(w * 0.13f), style = st)
+                drawArc(color, 0f, 180f, false, Offset(w * 0.24f, w * 0.26f), Size(w * 0.52f, w * 0.46f), style = st)
+                l(0.5f, 0.72f, 0.5f, 0.86f); l(0.37f, 0.86f, 0.63f, 0.86f)
+            }
+            Act.Backspace -> {
+                // The delete-one-letter key: a tag pointing left with a cross in it.
+                poly(0.36f, 0.24f, 0.84f, 0.24f, 0.84f, 0.76f, 0.36f, 0.76f, 0.14f, 0.5f, close = true)
+                l(0.5f, 0.4f, 0.7f, 0.6f); l(0.7f, 0.4f, 0.5f, 0.6f)
+            }
         }
     }
 }

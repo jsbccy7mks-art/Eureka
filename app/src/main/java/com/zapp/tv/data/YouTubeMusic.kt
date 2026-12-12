@@ -200,7 +200,9 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
             val sub = text(r.optJSONObject("subtitle"))
             MusicAlbum(id, text(r.optJSONObject("title")), name, bestThumb(r.optJSONObject("thumbnailRenderer")), sub.split(" • ").lastOrNull { it.length == 4 && it.all(Char::isDigit) }, null, ID)
         }.distinctBy { it.id }
-        MusicArtistPage(a.copy(name = name, artwork = photo), bio, top, albums)
+        val videos = videosIn(o, name)
+        if (videos.isNotEmpty()) clipCache[name.split(" & ", ", ", " feat. ", " ft. ").first().trim().lowercase()] = videos
+        MusicArtistPage(a.copy(name = name, artwork = photo), bio, top, albums, videos)
     }
 
     suspend fun playlist(p: MusicPlaylist): MusicPlaylistPage = withContext(Dispatchers.IO) {
@@ -213,6 +215,97 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
             ?: throw MusicException("Couldn't open this playlist on YouTube Music.")
         val tracks = find(o, "musicResponsiveListItemRenderer").mapNotNull { song(it) }
         MusicPlaylistPage(p, null, tracks)
+    }
+
+    /** One song of a "next up" list (YouTube Music's radio): title, artists and album in its byline. */
+    private fun panelSong(r: JSONObject): MusicTrack? {
+        val id = r.optString("videoId").takeIf { it.isNotBlank() } ?: return null
+        val title = text(r.optJSONObject("title")).ifBlank { return null }
+        val by = runs(r.optJSONObject("longBylineText"))
+        val artists = by.filter { browseId(it)?.startsWith("UC") == true }.map { it.optString("text") }
+        val album = by.firstOrNull { browseId(it)?.startsWith("MPRE") == true }?.optString("text")
+        val artist = artists.joinToString(" & ").ifBlank { by.firstOrNull()?.optString("text").orEmpty() }
+        return MusicTrack(id, title, artist, album, seconds(text(r.optJSONObject("lengthText"))), bestThumb(r), null, null, ID)
+    }
+
+    /** What YouTube Music plays after the song [videoId] ("Start radio"). Empty when it can't be had. */
+    suspend fun radio(videoId: String): List<MusicTrack> = withContext(Dispatchers.IO) {
+        if (!enabled || videoId.isBlank()) return@withContext emptyList()
+        fun ask1() = ask("next", JSONObject().put("videoId", videoId).put("playlistId", "RDAMVM$videoId").put("isAudioOnly", true))
+        val o = ask1() ?: ask1() ?: return@withContext emptyList()
+        find(o, "playlistPanelVideoRenderer").mapNotNull { panelSong(it) }.filter { it.id != videoId }.distinctBy { it.id }
+    }
+
+    /** The YouTube Music song that [t] is (looked for by name when it came from somewhere else). */
+    private suspend fun songId(t: MusicTrack): String? {
+        if (t.addonId == ID) return t.id
+        val found = searchSongs("${t.title} ${t.artist}".trim())
+        return (found.firstOrNull { it.title.equals(t.title, true) } ?: found.firstOrNull { it.title.contains(t.title, true) })?.id
+    }
+
+    /** A radio from [t]: its own YouTube Music one (finding the song there first, if it came from elsewhere). */
+    suspend fun radioFor(t: MusicTrack): List<MusicTrack> {
+        if (!enabled) return emptyList()
+        val id = songId(t)
+        return if (id.isNullOrBlank()) emptyList() else radio(id)
+    }
+
+    /** Music-video ids found already ("" = it has none), by track. */
+    private val videoIds = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /**
+     * The official music video for [t], when YouTube Music has one (what its Song / Video switch
+     * shows), as a video id. A track that is itself a video is its own picture.
+     */
+    suspend fun videoOf(t: MusicTrack): String? = withContext(Dispatchers.IO) {
+        if (!enabled) return@withContext null
+        val key = t.addonId + "|" + t.id
+        videoIds[key]?.let { return@withContext it.ifEmpty { null } }
+        val id = songId(t)?.takeIf { it.isNotBlank() } ?: return@withContext null
+        val o = ask("next", JSONObject().put("videoId", id).put("playlistId", "RDAMVM$id").put("isAudioOnly", true)) ?: return@withContext null
+        val counterpart = find(o, "playlistPanelVideoWrapperRenderer").firstOrNull()
+            ?.optJSONArray("counterpart")?.optJSONObject(0)?.optJSONObject("counterpartRenderer")?.optJSONObject("playlistPanelVideoRenderer")
+            ?.optString("videoId")?.takeIf { it.isNotBlank() }
+        val type = find(o, "watchEndpointMusicConfig").firstOrNull()?.optString("musicVideoType").orEmpty()
+        val own = id.takeIf { type == "MUSIC_VIDEO_TYPE_OMV" || type == "MUSIC_VIDEO_TYPE_UGC" || type == "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC" }
+        val found = counterpart ?: own
+        videoIds[key] = found.orEmpty()
+        found
+    }
+
+    /** The videos on an artist's page (each a "song" whose id is the video's). */
+    private fun videosIn(o: JSONObject, artist: String): List<MusicTrack> =
+        find(o, "musicTwoRowItemRenderer").mapNotNull { r ->
+            val id = r.optJSONObject("navigationEndpoint")?.optJSONObject("watchEndpoint")?.optString("videoId")?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            val title = text(r.optJSONObject("title")).ifBlank { return@mapNotNull null }
+            MusicTrack(id, title, artist, null, null, bestThumb(r.optJSONObject("thumbnailRenderer")), null, null, ID)
+        }.distinctBy { it.id }
+
+    private val clipCache = java.util.concurrent.ConcurrentHashMap<String, List<MusicTrack>>()
+
+    /** An artist's videos, from their YouTube Music page (found by name; nothing if the name doesn't match exactly). */
+    suspend fun artistClips(name: String): List<MusicTrack> = withContext(Dispatchers.IO) {
+        val first = name.split(" & ", ", ", " feat. ", " ft. ").first().trim()
+        if (!enabled || first.length < 2) return@withContext emptyList()
+        val key = first.lowercase()
+        clipCache[key]?.let { return@withContext it }
+        val hit = ask("search", JSONObject().put("query", first).put("params", java.net.URLDecoder.decode(ARTISTS, "UTF-8")))
+            ?.let { find(it, "musicResponsiveListItemRenderer") }.orEmpty()
+            .firstNotNullOfOrNull { r ->
+                browseId(r)?.takeIf { it.startsWith("UC") }?.let { id -> id to flexRuns(r, 0).joinToString("") { it.optString("text") } }
+            }
+        if (hit == null || !hit.second.equals(first, true)) return@withContext emptyList()
+        val o = ask("browse", JSONObject().put("browseId", hit.first)) ?: return@withContext emptyList()
+        videosIn(o, hit.second).also { if (it.isNotEmpty()) clipCache[key] = it }
+    }
+
+    /** Songs by [artist], from a YouTube Music search: the last resort for a radio, so it never comes up empty. */
+    suspend fun songsBy(artist: String): List<MusicTrack> {
+        val first = artist.split(" & ", ", ", " feat. ", " ft. ").first().trim()
+        if (first.isBlank()) return emptyList()
+        val all = searchSongs(first)
+        return all.filter { it.artist.contains(first, true) }.ifEmpty { all }.shuffled()
     }
 
     /** A song's audio, through the same YouTube reader trailers use. */

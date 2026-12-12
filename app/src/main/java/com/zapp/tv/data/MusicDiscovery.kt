@@ -48,11 +48,22 @@ class MusicDiscovery(private val http: OkHttpClient) {
         return v
     }
 
-    private fun json(url: String): String? = runCatching {
-        http.newCall(Request.Builder().url(url).header("User-Agent", "Axon (Android TV)").build()).execute().use { r ->
-            if (r.isSuccessful) r.body?.string() else null
+    private fun json(url: String): String? {
+        for (attempt in 0..2) {
+            val body = runCatching {
+                http.newCall(Request.Builder().url(url).header("User-Agent", "Axon (Android TV)").build()).execute().use { r ->
+                    if (r.isSuccessful) r.body?.string() else null
+                }
+            }.getOrNull()
+            // Deezer answers "quota exceeded" with a normal reply when too many questions arrive at
+            // once (Music Home asks dozens). Wait a moment and ask again, instead of calling it empty.
+            val busy = body != null && body.length < 300 && body.contains("Quota limit", ignoreCase = true)
+            if (body != null && !busy) return body
+            if (!busy) return null
+            Thread.sleep(700L * (attempt + 1))
         }
-    }.getOrNull()
+        return null
+    }
 
     private fun JSONArray?.objects(): List<JSONObject> = (0 until (this?.length() ?: 0)).mapNotNull { this?.optJSONObject(it) }
     private fun JSONObject.s(n: String): String? = if (isNull(n)) null else optString(n).takeIf { it.isNotBlank() && it != "null" }
@@ -116,9 +127,14 @@ class MusicDiscovery(private val http: OkHttpClient) {
     }
 
     private fun deezerArtistId(name: String): Long? {
-        val u = "https://api.deezer.com/search/artist".toHttpUrl().newBuilder().addQueryParameter("q", name).addQueryParameter("limit", "1").build()
-        val body = json(u.toString()) ?: return null
-        return runCatching { JSONObject(body).optJSONArray("data").objects().firstOrNull()?.optLong("id")?.takeIf { it > 0 } }.getOrNull()
+        fun find(q: String): Long? {
+            val u = "https://api.deezer.com/search/artist".toHttpUrl().newBuilder().addQueryParameter("q", q).addQueryParameter("limit", "1").build()
+            val body = json(u.toString()) ?: return null
+            return runCatching { JSONObject(body).optJSONArray("data").objects().firstOrNull()?.optLong("id")?.takeIf { it > 0 } }.getOrNull()
+        }
+        // "A & B" or "A feat. B" finds nobody: fall back to the first name.
+        val first = name.split(" & ", " feat. ", " ft. ", " x ").first().trim()
+        return find(name) ?: if (first.isNotBlank() && first != name) find(first) else null
     }
 
     /** Artists like [name]. */

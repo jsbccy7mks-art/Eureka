@@ -101,7 +101,8 @@ fun ZappRoot(vm: AppViewModel) {
             m.onStart = { playback.stop() }
             m.onPlayed = { t -> vm.musicHistory.add(t) }
             m.moreLike = { t -> if (t.artist.isBlank()) emptyList() else vm.musicDiscovery.similarSongs(t.artist) }
-            m.radioOf = { name -> if (name.isBlank()) emptyList() else vm.musicDiscovery.radio(name) }
+            m.radioOf = { name -> if (name.isBlank()) emptyList() else vm.musicDiscovery.radio(name).ifEmpty { vm.ytMusic.songsBy(name) } }
+            m.radioFor = { t -> vm.ytMusic.radioFor(t) }
         }
     }
     DisposableEffect(Unit) { onDispose { music.release() } }
@@ -851,6 +852,10 @@ fun ZappRoot(vm: AppViewModel) {
                 music.fullScreen = false
                 requestContentFocus()
             }
+        }
+        // A music video watched full screen, with its sound (from an artist page or Now Playing).
+        music.watching?.let { v ->
+            FullTrailer(v.id, label = "Music video", maxHeight = 1080) { music.closeVideo() }
         }
         if (choosingProfile && profiles.isNotEmpty()) {
             WhoIsWatching(

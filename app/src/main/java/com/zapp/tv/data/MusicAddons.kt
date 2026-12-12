@@ -55,7 +55,7 @@ data class MusicResults(
 }
 
 data class MusicAlbumPage(val album: MusicAlbum, val description: String?, val tracks: List<MusicTrack>)
-data class MusicArtistPage(val artist: MusicArtist, val bio: String?, val topTracks: List<MusicTrack>, val albums: List<MusicAlbum>)
+data class MusicArtistPage(val artist: MusicArtist, val bio: String?, val topTracks: List<MusicTrack>, val albums: List<MusicAlbum>, val videos: List<MusicTrack> = emptyList())
 data class MusicPlaylistPage(val playlist: MusicPlaylist, val description: String?, val tracks: List<MusicTrack>)
 
 class MusicException(message: String) : Exception(message)
