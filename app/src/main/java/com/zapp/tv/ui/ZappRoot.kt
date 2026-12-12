@@ -729,7 +729,7 @@ fun ZappRoot(vm: AppViewModel) {
                         enter = fadeIn() + androidx.compose.animation.expandVertically(),
                         exit = fadeOut() + androidx.compose.animation.shrinkVertically(),
                     ) {
-                        MiniPlayer(music, Modifier.padding(start = if (dest == Dest.Music) 40.dp else RowInset, top = 10.dp, bottom = 4.dp)) { requestContentFocus(0) }
+                        MusicMiniBar(music, Modifier.padding(start = if (dest == Dest.Music) 40.dp else RowInset, top = 10.dp, bottom = 4.dp)) { requestContentFocus(0) }
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                     // Each profile gets its pages built fresh (nothing carried over from the last one).
