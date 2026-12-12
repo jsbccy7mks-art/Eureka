@@ -721,6 +721,17 @@ fun ZappRoot(vm: AppViewModel) {
                         // Showcase: the bar is across the top, so the pages sit under it, not beside a rail.
                         .padding(start = if (LookState.look == Look.Showcase) 0.dp else RailWidth, top = if (LookState.look == Look.Showcase) TopBarHeight else 0.dp),
                 ) {
+                    Column(Modifier.fillMaxSize()) {
+                    // What's playing in Music: a slim bar over Home and the Music page, with play/pause, next and
+                    // stop. It never takes focus by itself; Up from the top of the page reaches it.
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = (dest == Dest.Home || dest == Dest.Music) && music.current != null && !music.fullScreen && detail == null && playRequest == null,
+                        enter = fadeIn() + androidx.compose.animation.expandVertically(),
+                        exit = fadeOut() + androidx.compose.animation.shrinkVertically(),
+                    ) {
+                        MiniPlayer(music, Modifier.padding(start = if (dest == Dest.Music) 40.dp else RowInset, top = 10.dp, bottom = 4.dp)) { requestContentFocus(0) }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
                     // Each profile gets its pages built fresh (nothing carried over from the last one).
                     androidx.compose.runtime.key(mvm.settings.profileId) {
                     androidx.compose.animation.AnimatedContent(
@@ -803,6 +814,8 @@ fun ZappRoot(vm: AppViewModel) {
                             playback = playback,
                             focusTick = pageTick,
                         )
+                    }
+                    }
                     }
                     }
                     }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.59
+
+**A mini player on Home and Music.**
+
+- **What's playing, always in reach.** While a song plays, a slim bar sits at the top of Home and the Music page with the cover and song, play/pause, next and stop. OK on the song opens Now Playing. It never grabs focus by itself: press Up from the top of the page to reach it, and Down to go back. It goes away when nothing is playing or when you stop the music from it.
+- Not tried on a real TV yet; it only builds here.
+
 ## 0.99.58
 
 **Music: a Cinema redesign of Home, likes that shape your mixes, lyrics controls, and a softer video overlay.**
