@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -275,7 +276,7 @@ internal fun MoodTiles(
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(start = RowInset, end = RowInset),
             ) {
-                androidx.compose.foundation.lazy.itemsIndexed(moods, key = { _, m -> m.first }) { index, (id, label) ->
+                itemsIndexed(moods, key = { _, m -> m.first }) { index, (id, label) ->
                     val requester = remember { FocusRequester() }
                     val wantsFocus = pendingId == id || (pendingId == "" && index == 0)
                     LaunchedEffect(wantsFocus) {
