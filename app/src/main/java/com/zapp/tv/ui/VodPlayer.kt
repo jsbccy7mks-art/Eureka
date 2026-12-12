@@ -893,13 +893,20 @@ fun VodPlayer(
             )
         }
 
+        // The side panel keeps showing the one that was open while it slides out: with the open panel
+        // gone (a subtitle or sound picked, so the controls are back), it used to fall through to the
+        // last case and flash Stream info for the length of the exit.
+        val sidePanelOpen = panel == VodPanel.Audio || panel == VodPanel.Subtitles || panel == VodPanel.SubStyle || panel == VodPanel.Details
+        val lastSidePanel = remember { arrayOf(VodPanel.Details) }
+        if (sidePanelOpen) lastSidePanel[0] = panel
+        val sidePanel = lastSidePanel[0]
         AnimatedVisibility(
-            visible = panel == VodPanel.Audio || panel == VodPanel.Subtitles || panel == VodPanel.SubStyle || panel == VodPanel.Details,
+            visible = sidePanelOpen,
             modifier = Modifier.align(Alignment.CenterEnd),
             enter = fadeIn() + slideInHorizontally { it / 3 },
             exit = fadeOut() + slideOutHorizontally { it / 3 },
         ) {
-            when (panel) {
+            when (sidePanel) {
                 VodPanel.Audio -> TrackPanel(
                     title = "Audio",
                     choices = playback.choices(C.TRACK_TYPE_AUDIO),

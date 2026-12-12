@@ -416,13 +416,18 @@ fun PlayerOverlay(
             )
         }
 
+        // Keeps showing the panel that was open while it slides out (it used to flash Stream info).
+        val sidePanelOpen = panel == PlayerPanel.Audio || panel == PlayerPanel.Subtitles || panel == PlayerPanel.Details
+        val lastSidePanel = remember { arrayOf(PlayerPanel.Details) }
+        if (sidePanelOpen) lastSidePanel[0] = panel
+        val sidePanel = lastSidePanel[0]
         AnimatedVisibility(
-            visible = panel == PlayerPanel.Audio || panel == PlayerPanel.Subtitles || panel == PlayerPanel.Details,
+            visible = sidePanelOpen,
             modifier = Modifier.align(Alignment.CenterEnd),
             enter = fadeIn() + slideInHorizontally { it / 3 },
             exit = fadeOut() + slideOutHorizontally { it / 3 },
         ) {
-            when (panel) {
+            when (sidePanel) {
                 PlayerPanel.Audio -> TrackPanel(
                     title = "Audio",
                     choices = playback.choices(C.TRACK_TYPE_AUDIO),

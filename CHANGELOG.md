@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.55
+
+**Two player fixes.**
+
+- **Next episode starts at the beginning.** Pressing Next (or the automatic next episode) kept the last episode's "start at X%" from a synced position, so the new episode began part-way in. Nothing from the last episode now carries over: the start percentage, sources that failed for it, and its retry count.
+- **No more Stream info flash.** Picking a subtitle (or sound) closed the side panel, and while it slid away it briefly showed Stream info. It now keeps showing the panel that was open. Fixed in the film player and the live TV player.
+- Not tried on a real TV yet; it only builds here.
+
 ## 0.99.54
 
 **Now Playing: the song's colour over the video, and lighter on the box.**

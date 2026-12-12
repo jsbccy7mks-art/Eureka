@@ -1151,7 +1151,12 @@ fun ZappRoot(vm: AppViewModel) {
                 onPlayNext = { next ->
                     vodOpen = false
                     playback.stop()
-                    playRequest = pr.copy(video = next, resumeMs = 0, autoPlay = true)
+                    // A new episode starts at the beginning: nothing that belonged to the last one carries over
+                    // (its synced "start at 45%", sources that failed for it, retry count, lighter-version search).
+                    playRequest = pr.copy(
+                        video = next, resumeMs = 0, resumePercent = null, failed = emptySet(),
+                        attempt = 0, notice = null, lighter = null, autoPlay = true,
+                    )
                 },
                 onClose = {
                     cancelStart()
