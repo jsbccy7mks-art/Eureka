@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.48
+
+**Live TV: a lighter corner preview (it lagged on 4K and HDR channels).**
+
+- **No picture behind Live TV or the Guide.** The programme artwork (with its slow drift and colour picking) is gone; the theme's own glow stays.
+- **The corner preview plays straight from the provider**, without the five-minute copy on disk. Going full screen reconnects the channel through the copy, so pause and rewind start then (a short pause on the way in, longer on an HDR channel). Back to the corner drops the copy again.
+- Not tried on a real TV yet; it only builds here.
+
 ## 0.99.47
 
 **Showcase look: polished, plus Continue watching, Top 10, spotlight rows and mood tiles.**

@@ -186,7 +186,7 @@ fun LiveScreen(
         previewStarted = true
         if (playback.channel == null) {
             delay(650)
-            playback.play(row.channel)
+            playback.play(row.channel, preview = true)
         }
     }
 
@@ -210,7 +210,7 @@ fun LiveScreen(
                 val row = rows.peekOrNull(at) ?: if (count != null) rows.peekOrNull(0) else null
                 if (row != null) {
                     delay(650)
-                    if (playback.channel == null && !channelsFocused) playback.play(row.channel)
+                    if (playback.channel == null && !channelsFocused) playback.play(row.channel, preview = true)
                 }
             }
             return@LaunchedEffect
@@ -252,15 +252,13 @@ fun LiveScreen(
         }
     }
 
-    // What's on the channel you're resting on (now and the next few), shared by the backdrop and preview.
+    // What's on the channel you're resting on (now and the next few), for the preview.
     val programmes by produceState(emptyList<Programme>(), focusedRow?.channel?.streamUrl, now / 60_000) {
         value = focusedRow?.let { vm.nowNext(it.channel) } ?: emptyList()
     }
-    val currentArt = programmes.firstOrNull { it.start <= now && it.stop > now }?.icon
     val canMove = scope.canReorder
-    // A Box, so the backdrop sits behind the page instead of taking up room above it.
+    // No picture behind the page (it was a lot for the box to draw beside the video): the theme's own glow only.
     Box(Modifier.fillMaxSize()) {
-    SoftBackdrop(currentArt, strength = 0.45f)
 
     val title = categories.firstOrNull { it.id == scope.categoryId }?.name ?: "All channels"
 
@@ -426,7 +424,7 @@ fun LiveScreen(
                             onClick = {
                                 if (row != null) {
                                     // Previews on: the first OK plays it in the preview, the second goes full screen.
-                                    if (vm.settings.preview && !playback.isOn(row.channel)) playback.play(row.channel) else onWatch(row)
+                                    if (vm.settings.preview && !playback.isOn(row.channel)) playback.play(row.channel, preview = true) else onWatch(row)
                                 }
                             },
                             onLongClick = { if (row != null) menuFor = index to row },

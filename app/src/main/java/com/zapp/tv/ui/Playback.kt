@@ -142,10 +142,23 @@ class Playback(
     /** Channels that wouldn't play through the rolling copy: played directly from then on. */
     private val directOnly = HashSet<String>()
 
-    /** The live channel's address: through the rolling copy when that's possible. */
+    /**
+     * The channel is playing only as a small preview (the Live TV or Guide corner): it plays straight
+     * from the provider, without the rolling copy on disk (a busy 4K or HDR channel made the box
+     * lag). Going full screen reconnects it through the copy, so pause and rewind start then.
+     */
+    private var previewOnly = false
+
+    /** Whether this channel can be kept for pause and rewind (and should be, when it's full screen). */
+    private fun wantsCopy(c: Channel): Boolean {
+        val url = resolve(c)
+        return settings.liveRewind && timeshift.suits(url) && !directOnly.contains(url)
+    }
+
+    /** The live channel's address: through the rolling copy when that's possible (never for a preview). */
     private fun liveSource(c: Channel): MediaItem {
         val url = resolve(c)
-        if (settings.liveRewind && timeshift.suits(url) && !directOnly.contains(url)) {
+        if (!previewOnly && wantsCopy(c)) {
             timeshiftOn = true
             tsFromPiece = 0
             val local = timeshift.start(url, mapOf("User-Agent" to USER_AGENT))
@@ -713,12 +726,17 @@ class Playback(
         else -> "${n}ch"
     }
 
-    fun play(c: Channel) {
+    fun play(c: Channel, preview: Boolean = false) {
         FilmStartBuffer.film = false
         if (isOn(c) && error == null && player.playbackState != Player.STATE_IDLE) {
-            channel = c
-            return
+            // Already playing. Going full screen from a corner preview is the one case that restarts it:
+            // through the rolling copy, so the channel can be paused and rewound.
+            if (preview || timeshiftOn || !wantsCopy(c)) {
+                channel = c
+                return
+            }
         }
+        previewOnly = preview
         retryJob?.cancel()
         replayJob?.cancel()
         replay = null
@@ -732,6 +750,24 @@ class Playback(
         liveRate.reset()
         applyPreferences()
         dataSourceFactory.setDefaultRequestProperties(emptyMap())
+        player.setMediaItem(liveSource(c))
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    /**
+     * Left full screen with the channel still playing in the corner: it carries on straight from
+     * the provider, without the rolling copy (a short reconnect), so the list stays light to move
+     * through. The next full screen starts a fresh copy.
+     */
+    fun backToPreview() {
+        val c = channel ?: return
+        if (media != null || !timeshiftOn || !settings.preview) return
+        previewOnly = true
+        retryJob?.cancel()
+        retries = 0
+        error = null
+        buffering = true
         player.setMediaItem(liveSource(c))
         player.prepare()
         player.playWhenReady = true

@@ -139,6 +139,7 @@ fun PlayerOverlay(
         onDispose {
             playback.fullscreen = false
             view.keepScreenOn = false
+            playback.backToPreview()
         }
     }
 

@@ -162,13 +162,11 @@ fun GuideScreen(
         val c = selection?.row?.channel ?: return@LaunchedEffect
         if (playback == null || !vm.settings.preview) return@LaunchedEffect
         delay(700)
-        playback.play(c)
+        playback.play(c, preview = true)
     }
 
-    // The programme you're on, softly behind the page (only the top, above the grid).
-    // A Box, so the backdrop sits behind the page instead of taking up room above it.
+    // No picture behind the page (it was a lot for the box to draw beside the video): the theme's own glow only.
     Box(Modifier.fillMaxSize()) {
-    SoftBackdrop(selection?.programme?.icon, strength = 0.35f)
 
     BoxWithConstraints(
         Modifier
