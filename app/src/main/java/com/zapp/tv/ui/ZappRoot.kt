@@ -103,7 +103,11 @@ fun ZappRoot(vm: AppViewModel) {
         (context.applicationContext as com.zapp.tv.ZappApp).musicPlayer.also { m ->
             m.owner = musicOwner
             m.onStart = { playback.stop() }
-            m.onPlayed = { t -> vm.musicHistory.add(t) }
+            m.onPlayed = { t ->
+                vm.musicHistory.add(t)
+                vm.musicPlays.add(t)
+            }
+            m.crossfadeSec = { vm.settings.musicCrossfade }
             m.moreLike = { t -> if (t.artist.isBlank()) emptyList() else vm.musicDiscovery.similarSongs(t.artist) }
             m.radioOf = { name -> if (name.isBlank()) emptyList() else vm.musicDiscovery.radio(name).ifEmpty { vm.ytMusic.songsBy(name) } }
             m.radioFor = { t -> vm.ytMusic.radioFor(t) }
@@ -116,6 +120,7 @@ fun ZappRoot(vm: AppViewModel) {
                 music.owner = null
                 music.onStart = {}
                 music.onPlayed = {}
+                music.crossfadeSec = { 0 }
                 music.moreLike = { emptyList() }
                 music.radioOf = { emptyList() }
                 music.radioFor = { emptyList() }

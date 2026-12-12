@@ -1,6 +1,19 @@
 # Changelog
 
+## 0.99.65
+
+**Music: crossfade, Daily Mixes, new releases from your artists, Music Wrapped, and a tidier Home.**
+
+- **Crossfade** (Settings, Music): Off, 3, 6 or 10 seconds. The end of a song fades out while the next fades in. It's Off by default, because it plays two songs at once for a moment and a weak box may stutter. It only blends when the next song's link is ready already; otherwise the songs follow each other as before. Skipping a song cancels the fade.
+- **Daily Mixes**: three mixes on Music Home, each built round a few of the artists you play and like most, with a different order each day. They need a few artists in your history first, and use Deezer for the songs like theirs.
+- **New from artists you like**: a row of albums released in the last six months by your top artists (from Deezer).
+- **Music Wrapped**: Axon now keeps a count of the songs you play, a month at a time. Once there's enough, a "Your music" row shows "Your <month>" (this month after 5 plays, last month after 10) and, in December and January, "Your <year>". Each opens your most played songs, with plays, different songs, minutes and top artists. It starts counting from this update, so the first one will be thin. Minutes are estimated from song length times plays.
+- **Top banner** on Music Home: the black box behind the picture is gone. The art fades out into the page on every side.
+- **Customise this page** (bottom of Music Home): OK on a row shows or hides it, including the top banner and "Jump back in". Saved per profile.
+- Not tried on a real TV yet; it only builds here. The Daily Mixes and new-releases rows rely on Deezer, which can't be reached from here, so those are untested too.
+
 ## 0.99.64
+
 
 **Search and Settings buttons gone from the top; Up goes to the mini player.**
 

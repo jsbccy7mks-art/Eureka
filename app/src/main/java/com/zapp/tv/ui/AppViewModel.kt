@@ -208,6 +208,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     val youtube get() = zapp.youtube
     val musicLibrary get() = zapp.musicLibrary
     val musicHistory get() = zapp.musicHistory
+    val musicPlays get() = zapp.musicPlays
 
     /** Bumped when music add-ons change, so the Music page re-reads them. */
     var musicTick by mutableStateOf(0)

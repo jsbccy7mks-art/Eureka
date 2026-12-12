@@ -304,6 +304,42 @@ class MusicDiscovery(private val http: OkHttpClient) {
         }
     }
 
+    /** The artists you like most, dealt into up to three groups (the 1st, 4th and 7th together, and so on). */
+    private fun dailyGroups(recent: List<MusicTrack>, liked: List<MusicTrack>): List<List<String>> {
+        val top = topArtists(recent, 9, liked)
+        if (top.size < 3) return emptyList()
+        return (0 until 3).map { k -> top.filterIndexed { i, _ -> i % 3 == k } }.filter { it.isNotEmpty() }
+    }
+
+    /** Three Daily Mixes for Home, each built round a few of the artists you like most (new songs every day). */
+    fun dailyMixes(recent: List<MusicTrack>, liked: List<MusicTrack>): List<MusicPlaylist> {
+        val pool = liked + recent
+        val art = { a: String -> pool.firstOrNull { it.artist.contains(a, true) && it.artwork != null }?.artwork }
+        return dailyGroups(recent, liked).mapIndexed { k, group ->
+            val names = if (group.size > 2) group.take(2).joinToString(", ") + " and more" else group.joinToString(", ")
+            MusicPlaylist("mix:daily:$k", "Daily Mix ${k + 1}", names, art(group[0]), null, MIX)
+        }
+    }
+
+    /** Albums by [artists] released in the last six months, newest first. */
+    suspend fun newFromArtists(artists: List<String>): List<MusicAlbum> = withContext(Dispatchers.IO) {
+        cached("newFrom:" + artists.joinToString("|"), 6 * 3_600_000L) {
+            val cutoff = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() - 180L * 86_400_000L))
+            artists.flatMap { a ->
+                val id = deezerArtistId(a) ?: return@flatMap emptyList()
+                val body = json("https://api.deezer.com/artist/$id/albums?limit=8") ?: return@flatMap emptyList()
+                runCatching {
+                    JSONObject(body).optJSONArray("data").objects().mapNotNull { o ->
+                        val date = o.s("release_date") ?: return@mapNotNull null
+                        if (date < cutoff) return@mapNotNull null
+                        val t = o.s("title") ?: return@mapNotNull null
+                        date to MusicAlbum("q:$t|$a", t, a, o.s("cover_xl") ?: o.s("cover_big"), date.take(4), null, UNMATCHED)
+                    }
+                }.getOrDefault(emptyList())
+            }.sortedByDescending { it.first }.map { it.second }.distinctBy { it.id }.take(20)
+        }
+    }
+
     /** The mood shortcuts on Home: a tile each, opening songs for that mood. */
     fun moodMixes(): List<MusicPlaylist> = MOODS.map { (id, label, _) -> MusicPlaylist("mix:mood:$id", label, "Mood", null, null, MIX) }
 
@@ -345,6 +381,20 @@ class MusicDiscovery(private val http: OkHttpClient) {
             id == "mix:discover" -> top.flatMap { similarSongs(it, perArtist = 2, artists = 6) }
                 .filterNot { t -> played.any { t.artist.lowercase().contains(it) } }
                 .distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }.shuffled().take(40)
+            id.startsWith("mix:daily:") -> {
+                val k = id.removePrefix("mix:daily:").toIntOrNull() ?: 0
+                val group = dailyGroups(recent, liked).getOrNull(k)
+                if (group == null) {
+                    emptyList()
+                } else {
+                    // A few of your own songs by them, woven with songs like theirs; a different order each day.
+                    val day = System.currentTimeMillis() / 86_400_000L
+                    val mine = (liked + recent).filter { t -> group.any { g -> t.artist.contains(g, true) } }
+                    (mine.shuffled(java.util.Random(day * 7 + k)).take(8) + woven(group))
+                        .distinctBy { it.title.lowercase() + "|" + it.artist.lowercase() }
+                        .shuffled(java.util.Random(day * 13 + k))
+                }
+            }
             id.startsWith("mix:artist:") -> radio(id.removePrefix("mix:artist:")).take(40)
             id.startsWith("mix:mood:") -> moodTracks(id.removePrefix("mix:mood:"))
             else -> emptyList()

@@ -77,6 +77,7 @@ class ZappApp : Application(), coil3.SingletonImageLoader.Factory {
     val musicDiscovery: com.zapp.tv.data.MusicDiscovery by lazy { com.zapp.tv.data.MusicDiscovery(httpClient) }
     val musicLibrary: com.zapp.tv.data.MusicLibrary by lazy { com.zapp.tv.data.MusicLibrary(settings) }
     val musicHistory: com.zapp.tv.data.MusicHistory by lazy { com.zapp.tv.data.MusicHistory(settings) }
+    val musicPlays: com.zapp.tv.data.MusicPlays by lazy { com.zapp.tv.data.MusicPlays(settings) }
     val ytMusic: com.zapp.tv.data.YouTubeMusic by lazy { com.zapp.tv.data.YouTubeMusic(httpClient, settings, youtube) }
     /**
      * Music's player lives with the app, not with the screen: if the screen is closed or started again

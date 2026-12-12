@@ -1117,6 +1117,15 @@ private fun YouTubeMusicRows(vm: AppViewModel, onPhone: () -> Unit) {
                 vm.musicTick++
             },
         )
+        val fades = listOf("Off", "3 seconds", "6 seconds", "10 seconds")
+        val fadeSecs = listOf(0, 3, 6, 10)
+        SettingRow(
+            title = "Crossfade",
+            body = "The end of one song fades into the start of the next. It plays two songs at once for a moment, so a weak box may stutter: Off if it does. It only blends songs whose next link is ready, so the odd gap can still happen.",
+            value = SettingValue.Choice(fades[fadeSecs.indexOf(s.musicCrossfade).coerceAtLeast(0)]),
+            options = fades,
+            onSelect = { s.musicCrossfade = fadeSecs[it] },
+        )
         if (s.ytMusicOn) {
             val modes = listOf("Off", "Song videos", "Song videos and artist clips")
             SettingRow(

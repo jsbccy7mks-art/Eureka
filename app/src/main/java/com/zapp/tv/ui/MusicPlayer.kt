@@ -19,6 +19,7 @@ import com.zapp.tv.data.MusicTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -27,14 +28,24 @@ import kotlinx.coroutines.launch
  * while you look around the app (films and live TV pause it).
  */
 @OptIn(UnstableApi::class)
-class MusicPlayer(context: Context, private val scope: CoroutineScope, private val addons: MusicAddons) {
-    val player: ExoPlayer = ExoPlayer.Builder(
+class MusicPlayer(private val context: Context, private val scope: CoroutineScope, private val addons: MusicAddons) {
+    private fun buildPlayer(handleFocus: Boolean): ExoPlayer = ExoPlayer.Builder(
         context,
         // FFmpeg steps in for formats the box can't decode itself (ALAC and the like).
         DefaultRenderersFactory(context).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON),
     )
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), handleFocus)
         .build()
+
+    /** The player with the song you hear. With crossfade on, the songs take turns between two players. */
+    var player: ExoPlayer = buildPlayer(true)
+        private set
+
+    /** The other player: idle, or fading out the song that has just handed over. (It doesn't ask for audio focus: two players asking would silence each other.) */
+    private var other: ExoPlayer? = null
+
+    /** Seconds the end of a song overlaps the start of the next (0: off), asked each time; the app sets it from Settings. */
+    var crossfadeSec: () -> Int = { 0 }
 
     var queue by mutableStateOf<List<MusicTrack>>(emptyList())
         private set
@@ -172,8 +183,7 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
 
     private var job: Job? = null
 
-    init {
-        player.addListener(object : Player.Listener {
+    private val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
             }
@@ -194,7 +204,10 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
                 // On to the next one rather than stopping the music.
                 if (index < queue.size - 1) next()
             }
-        })
+    }
+
+    init {
+        player.addListener(listener)
     }
 
     /** OK on a song: plays it, or, when it's the one already playing, opens Now Playing. */
@@ -233,6 +246,9 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
         if (!ownOnly) ownTried = false
         stream = null
         preparing = "Finding ${t.title}…"
+        // Anything fading out or in stops here; this song starts at full volume.
+        fadeGen++
+        player.volume = 1f
         player.stop()
         onStart()
         job = scope.launch {
@@ -245,6 +261,7 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
                 onPlayed(t)
                 prepareNext()
                 topUp()
+                watchForCrossfade()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -267,6 +284,72 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
             )
         }
         return b.build()
+    }
+
+    private var fadeWatch: Job? = null
+    private var fadeGen = 0
+    private var fading = false
+
+    /** Watches for the last seconds of the song, to start the next one under it (when crossfade is on). */
+    private fun watchForCrossfade() {
+        fadeWatch?.cancel()
+        fadeWatch = scope.launch {
+            while (true) {
+                delay(400)
+                val sec = crossfadeSec()
+                if (sec <= 0 || fading || !playing || preparing != null || index >= queue.size - 1) continue
+                val dur = player.duration
+                if (dur == C.TIME_UNSET || dur < sec * 2_000L + 4_000L) continue
+                val left = dur - player.currentPosition
+                if (left <= sec * 1_000L + 300L && left > 600L) crossfadeToNext(sec)
+            }
+        }
+    }
+
+    /**
+     * The next song starts on the other player while this one fades out and it fades in. Only when the
+     * next song's audio link is ready already; otherwise the songs follow each other as they always did.
+     */
+    private fun crossfadeToNext(sec: Int) {
+        val nextIndex = index + 1
+        val nt = queue.getOrNull(nextIndex) ?: return
+        val s = addons.cached(nt) ?: return
+        val out = player
+        val inn = other ?: buildPlayer(false)
+        other = null
+        fading = true
+        val gen = ++fadeGen
+        out.removeListener(listener)
+        player = inn
+        inn.addListener(listener)
+        index = nextIndex
+        error = null
+        ownTried = false
+        stream = s
+        preparing = null
+        inn.volume = 0f
+        inn.setMediaItem(item(s))
+        inn.prepare()
+        inn.play()
+        onPlayed(nt)
+        prepareNext()
+        topUp()
+        scope.launch {
+            val steps = (sec * 1_000L / 50L).toInt().coerceAtLeast(1)
+            for (i in 1..steps) {
+                if (gen != fadeGen) break
+                val f = i / steps.toFloat()
+                out.volume = kotlin.math.cos(f * kotlin.math.PI / 2).toFloat()
+                inn.volume = kotlin.math.sin(f * kotlin.math.PI / 2).toFloat()
+                delay(50)
+            }
+            out.stop()
+            out.clearMediaItems()
+            out.volume = 1f
+            inn.volume = 1f
+            other = out
+            fading = false
+        }
     }
 
     private var nextJob: Job? = null
@@ -338,6 +421,10 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
         job?.cancel()
         nextJob?.cancel()
         topUpJob?.cancel()
+        fadeWatch?.cancel()
+        fadeGen++
+        other?.stop()
+        player.volume = 1f
         player.stop()
         queue = emptyList()
         index = -1
@@ -347,6 +434,8 @@ class MusicPlayer(context: Context, private val scope: CoroutineScope, private v
 
     fun release() {
         job?.cancel()
+        fadeWatch?.cancel()
+        other?.release()
         player.release()
     }
 }

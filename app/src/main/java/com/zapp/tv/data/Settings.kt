@@ -503,6 +503,24 @@ class Settings(context: Context) {
             prefs.edit().putInt("musicVideoQuality", value).apply()
         }
 
+    private val musicCrossfadeState = mutableIntStateOf(prefs.getInt("musicCrossfade", 0))
+    /** Seconds the end of one song in Music overlaps the start of the next; 0 is off. */
+    var musicCrossfade: Int
+        get() = musicCrossfadeState.intValue
+        set(value) {
+            musicCrossfadeState.intValue = value
+            prefs.edit().putInt("musicCrossfade", value).apply()
+        }
+
+    /** Music Home rows this profile has hidden (their ids, with commas between). */
+    var musicHiddenRows: String
+        get() = prefs.getString(acct("musicHiddenRows"), "") ?: ""
+        set(value) { prefs.edit().putString(acct("musicHiddenRows"), value).apply() }
+
+    /** The songs played in one month ([ym] is like 2026-12), this profile, as JSON (for Music Wrapped). */
+    fun musicPlays(ym: String): String = prefs.getString(acct("musicPlays_$ym"), "") ?: ""
+    fun setMusicPlays(ym: String, json: String) { prefs.edit().putString(acct("musicPlays_$ym"), json).apply() }
+
     private val warmStreamState = mutableStateOf(prefs.getBoolean("warmStream", true))
     /** With a link prepared, load the first few seconds of the video too, so Play shows the picture at once. */
     var warmStream: Boolean
