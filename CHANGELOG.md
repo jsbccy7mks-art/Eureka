@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.99.51
+
+**Music: Videos on every artist page, a music video test, and a Now playing tab.**
+
+- **Now playing tab** at the top of Music (after Library), shown while something is playing. OK opens Now Playing full screen.
+- **Videos row on every artist page.** It was only on YouTube Music's own artist pages, so artists opened through Nebula never had it. Their videos are now found on YouTube by name, and the looping clip behind the page uses the same lookup.
+- **Music videos no longer need YouTube Music switched on in Music**: the video lookups (behind Now Playing, artist videos) work either way.
+- **Settings, Tools, Test music videos** looks a well-known song up on YouTube Music, finds its video and its artist's videos, and says which step stopped if one does. If videos still don't show, run it and send me what it says.
+- The question asked of YouTube Music for a song's video and radio now carries the two extra fields its own web page sends.
+- Not tried on a real TV yet; it only builds here.
+
 ## 0.99.50
 
 **Music: videos, a radio fix, a lyrics fix and a drawn mic key.**

@@ -211,7 +211,12 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                 Text("Music", fontSize = TextSize.Page, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(28.dp))
                 Box(Modifier.trackedFocusRequester(tabsFocus).focusGroup()) {
-                    Segmented(listOf("home" to "Home", "search" to "Search", "library" to "Library"), section) { section = it }
+                    // Now playing (while something is) opens the player full screen; the others change the page.
+                    Segmented(
+                        listOf("home" to "Home", "search" to "Search", "library" to "Library") +
+                            (if (music.current != null) listOf("now" to "Now playing") else emptyList()),
+                        section,
+                    ) { if (it == "now") music.fullScreen = true else section = it }
                 }
                 Spacer(Modifier.weight(1f))
                 if (searching) ZappLoader(16.dp)
@@ -949,13 +954,21 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
             if (!music.fullScreen) playFocus.tryRequest()
         }
     }
-    // A silent clip of the artist, looping behind the page (Settings, Music videos: "and artist clips").
-    val clip by produceState<MusicTrack?>(null, artist.name, vm.settings.musicVideos) {
-        value = null
-        if (vm.settings.musicVideos < 2 || MusicTestHooks.artist != null) return@produceState
-        delay(1_500)
-        value = runCatching { vm.ytMusic.artistClips(artist.name) }.getOrNull()?.firstOrNull()
+    // The artist's videos, found on YouTube by name (an artist opened through another add-on, such
+    // as Nebula, has no videos of its own).
+    val found by produceState(emptyList<MusicTrack>(), artist.name) {
+        value = emptyList()
+        if (MusicTestHooks.artist != null) return@produceState
+        value = runCatching { vm.ytMusic.artistClips(artist.name) }.getOrDefault(emptyList())
     }
+    // A silent clip of the artist, looping behind the page (Settings, Music videos: "and artist clips"),
+    // a moment after the page opens.
+    var settled by remember(artist.name) { mutableStateOf(false) }
+    LaunchedEffect(artist.name) {
+        delay(1_500)
+        settled = true
+    }
+    val clip = if (vm.settings.musicVideos >= 2 && settled) found.firstOrNull() else null
     Box(Modifier.fillMaxSize()) {
     info?.banner?.let { banner ->
         // Faded out at every edge, so it melts into the page rather than stopping in a line.
@@ -1015,12 +1028,13 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                     TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.playOrOpen(page.topTracks, i) }
                 }
             }
-            if (page.videos.isNotEmpty()) {
+            val videos = page.videos.ifEmpty { found }
+            if (videos.isNotEmpty()) {
                 item(key = "videos") {
                     Column(Modifier.showWholeOnFocus().padding(top = 18.dp)) {
                         MusicLabel("Videos")
                         MusicRow {
-                            itemsIndexed(page.videos, key = { i, v -> "$i:${v.id}" }) { _, v -> VideoCard(v.artwork, v.title) { music.watch(v) } }
+                            itemsIndexed(videos, key = { i, v -> "$i:${v.id}" }) { _, v -> VideoCard(v.artwork, v.title) { music.watch(v) } }
                         }
                     }
                 }

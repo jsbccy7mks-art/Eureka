@@ -864,6 +864,28 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
                 },
             )
             if (testShown && trailerTest != null) TextResultDialog("Trailer test", trailerTest.orEmpty()) { testShown = false }
+            var videoTest by remember { mutableStateOf<String?>(null) }
+            var videoTestShown by remember { mutableStateOf(false) }
+            SettingRow(
+                title = "Test music videos",
+                body = when (videoTest) {
+                    null -> "Looks a well-known song up on YouTube Music, finds its video and its artist's videos, and says where it stops if something fails."
+                    "Testing…" -> "Testing…"
+                    else -> "Done. Press OK to test again."
+                },
+                value = if (videoTest == "Testing…") SettingValue.Choice("Testing…") else SettingValue.Action,
+                onClick = {
+                    if (videoTest != "Testing…") {
+                        videoTest = "Testing…"
+                        testScope.launch {
+                            videoTest = runCatching { (context.applicationContext as com.zapp.tv.ZappApp).ytMusic.testVideos() }
+                                .getOrElse { "The test itself failed: ${it.message}" }
+                            videoTestShown = true
+                        }
+                    }
+                },
+            )
+            if (videoTestShown && videoTest != null) TextResultDialog("Music video test", videoTest.orEmpty()) { videoTestShown = false }
             SettingRow(
                 title = "Show frame rate",
                 body = "A small counter at the top of the screen: frames per second and how many were slow.",

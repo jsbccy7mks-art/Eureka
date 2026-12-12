@@ -137,8 +137,11 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
     }
 
     /** Just songs (for finding a song from elsewhere). */
-    suspend fun searchSongs(q: String): List<MusicTrack> = withContext(Dispatchers.IO) {
-        if (!enabled || q.trim().length < 2) return@withContext emptyList()
+    suspend fun searchSongs(q: String): List<MusicTrack> = if (enabled) searchSongsAny(q) else emptyList()
+
+    /** The same search whether or not YouTube Music is switched on in Music (the video lookups use it). */
+    private suspend fun searchSongsAny(q: String): List<MusicTrack> = withContext(Dispatchers.IO) {
+        if (q.trim().length < 2) return@withContext emptyList()
         ask("search", JSONObject().put("query", q.trim()).put("params", java.net.URLDecoder.decode(SONGS, "UTF-8")))
             ?.let { find(it, "musicResponsiveListItemRenderer") }.orEmpty().mapNotNull { song(it) }.take(10)
     }
@@ -228,10 +231,18 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
         return MusicTrack(id, title, artist, album, seconds(text(r.optJSONObject("lengthText"))), bestThumb(r), null, null, ID)
     }
 
+    /** The question music.youtube.com asks for what comes with a song: its radio, and its video if it has one. */
+    private fun nextBody(videoId: String) = JSONObject()
+        .put("videoId", videoId)
+        .put("playlistId", "RDAMVM$videoId")
+        .put("isAudioOnly", true)
+        .put("enablePersistentPlaylistPanel", true)
+        .put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL")
+
     /** What YouTube Music plays after the song [videoId] ("Start radio"). Empty when it can't be had. */
     suspend fun radio(videoId: String): List<MusicTrack> = withContext(Dispatchers.IO) {
         if (!enabled || videoId.isBlank()) return@withContext emptyList()
-        fun ask1() = ask("next", JSONObject().put("videoId", videoId).put("playlistId", "RDAMVM$videoId").put("isAudioOnly", true))
+        fun ask1() = ask("next", nextBody(videoId))
         val o = ask1() ?: ask1() ?: return@withContext emptyList()
         find(o, "playlistPanelVideoRenderer").mapNotNull { panelSong(it) }.filter { it.id != videoId }.distinctBy { it.id }
     }
@@ -239,7 +250,7 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
     /** The YouTube Music song that [t] is (looked for by name when it came from somewhere else). */
     private suspend fun songId(t: MusicTrack): String? {
         if (t.addonId == ID) return t.id
-        val found = searchSongs("${t.title} ${t.artist}".trim())
+        val found = searchSongsAny("${t.title} ${t.artist}".trim())
         return (found.firstOrNull { it.title.equals(t.title, true) } ?: found.firstOrNull { it.title.contains(t.title, true) })?.id
     }
 
@@ -258,19 +269,53 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
      * shows), as a video id. A track that is itself a video is its own picture.
      */
     suspend fun videoOf(t: MusicTrack): String? = withContext(Dispatchers.IO) {
-        if (!enabled) return@withContext null
         val key = t.addonId + "|" + t.id
         videoIds[key]?.let { return@withContext it.ifEmpty { null } }
         val id = songId(t)?.takeIf { it.isNotBlank() } ?: return@withContext null
-        val o = ask("next", JSONObject().put("videoId", id).put("playlistId", "RDAMVM$id").put("isAudioOnly", true)) ?: return@withContext null
+        val o = ask("next", nextBody(id)) ?: return@withContext null
+        val found = videoIn(o, id)
+        videoIds[key] = found.orEmpty()
+        found
+    }
+
+    /** The video for song [id] in a "next" answer: its counterpart video, or itself when it is a video. */
+    private fun videoIn(o: JSONObject, id: String): String? {
         val counterpart = find(o, "playlistPanelVideoWrapperRenderer").firstOrNull()
             ?.optJSONArray("counterpart")?.optJSONObject(0)?.optJSONObject("counterpartRenderer")?.optJSONObject("playlistPanelVideoRenderer")
             ?.optString("videoId")?.takeIf { it.isNotBlank() }
         val type = find(o, "watchEndpointMusicConfig").firstOrNull()?.optString("musicVideoType").orEmpty()
         val own = id.takeIf { type == "MUSIC_VIDEO_TYPE_OMV" || type == "MUSIC_VIDEO_TYPE_UGC" || type == "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC" }
-        val found = counterpart ?: own
-        videoIds[key] = found.orEmpty()
-        found
+        return counterpart ?: own
+    }
+
+    /** A step-by-step check of the music-video lookups, for Settings (Test music videos). */
+    suspend fun testVideos(): String = withContext(Dispatchers.IO) {
+        val lines = ArrayList<String>()
+        val song = searchSongsAny("Blinding Lights The Weeknd").firstOrNull()
+        lines += if (song == null) "1. Song search: nothing came back from YouTube Music (offline, or YouTube changed its answer)."
+        else "1. Song search: found \"${song.title}\" by ${song.artist}."
+        var video: String? = null
+        if (song != null) {
+            val o = ask("next", nextBody(song.id))
+            if (o == null) {
+                lines += "2. Video lookup: YouTube Music didn't answer."
+            } else {
+                video = videoIn(o, song.id)
+                val items = find(o, "playlistPanelVideoRenderer").size
+                val switches = find(o, "playlistPanelVideoWrapperRenderer").size
+                val type = find(o, "watchEndpointMusicConfig").firstOrNull()?.optString("musicVideoType").orEmpty().ifBlank { "none given" }
+                lines += "2. Video lookup: " + (video?.let { "found its video ($it)" } ?: "no video found") +
+                    ". The answer had $items queue items, $switches with a video switch; this song's type: $type."
+            }
+        }
+        video?.let { v ->
+            val s = youtube.resolve(v, 480)
+            lines += "3. Picture: " + (s?.let { "${if (it.hls) "stream" else "${it.height}p video"} ready to play." } ?: "YouTube wouldn't give the stream. ${youtube.lastReport}")
+        }
+        val clips = artistClips("The Weeknd")
+        lines += "4. Artist videos for The Weeknd: " + if (clips.isEmpty()) "none found." else "${clips.size} found (first: \"${clips.first().title}\")."
+        lines += "YouTube Music in Music: " + if (enabled) "on." else "off (videos don't need it)."
+        lines.joinToString("\n")
     }
 
     /** The videos on an artist's page (each a "song" whose id is the video's). */
@@ -287,7 +332,7 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
     /** An artist's videos, from their YouTube Music page (found by name; nothing if the name doesn't match exactly). */
     suspend fun artistClips(name: String): List<MusicTrack> = withContext(Dispatchers.IO) {
         val first = name.split(" & ", ", ", " feat. ", " ft. ").first().trim()
-        if (!enabled || first.length < 2) return@withContext emptyList()
+        if (first.length < 2) return@withContext emptyList()
         val key = first.lowercase()
         clipCache[key]?.let { return@withContext it }
         val hit = ask("search", JSONObject().put("query", first).put("params", java.net.URLDecoder.decode(ARTISTS, "UTF-8")))
