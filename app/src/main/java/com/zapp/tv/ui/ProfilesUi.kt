@@ -61,23 +61,28 @@ val AvatarColors = listOf(
     Color(0xFF8A8F9C) to Color(0xFFE6E6E6),
 )
 
-/** A round avatar: the profile's colours and first letter (a small "KIDS" tag for kids profiles). */
+/** A round avatar: the profile's drawn picture, or its colours and first letter (and a small "KIDS" tag for kids profiles). */
 @Composable
 fun Avatar(profile: Profile, size: Dp, modifier: Modifier = Modifier) {
     val (a, b) = AvatarColors[profile.color.mod(AvatarColors.size)]
+    val art = Avatars.get(profile.avatar)
     Box(
         modifier
             .size(size)
             .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(a, b))),
+            .then(if (art == null) Modifier.background(Brush.linearGradient(listOf(a, b))) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            profile.name.trim().take(1).uppercase().ifBlank { "?" },
-            fontFamily = TitleFont,
-            fontSize = (size.value * 0.46f).sp,
-            color = Color.White,
-        )
+        if (art != null) {
+            AvatarArt(art, size)
+        } else {
+            Text(
+                profile.name.trim().take(1).uppercase().ifBlank { "?" },
+                fontFamily = TitleFont,
+                fontSize = (size.value * 0.46f).sp,
+                color = Color.White,
+            )
+        }
         if (profile.kids && size >= 48.dp) {
             Box(
                 Modifier
@@ -355,6 +360,9 @@ private fun ProfileDialog(mvm: MediaViewModel, profile: Profile?, onClose: () ->
     var name by remember { mutableStateOf(profile?.name ?: "") }
     var color by remember { mutableStateOf(profile?.color ?: (mvm.profiles.value.size % AvatarColors.size)) }
     var kids by remember { mutableStateOf(profile?.kids ?: false) }
+    // A new profile starts with a picture picked at random; the picker can change it.
+    var avatar by remember { mutableStateOf(profile?.avatar ?: Avatars.random(false)) }
+    var pickingPicture by remember { mutableStateOf(false) }
     var limit by remember { mutableStateOf(profile?.let { mvm.settings.kidsLimit(it.id) } ?: 1) }
     var settingPin by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -376,29 +384,33 @@ private fun ProfileDialog(mvm: MediaViewModel, profile: Profile?, onClose: () ->
         ) {
             Text(if (profile == null) "New profile" else "Edit profile", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
             TvTextField("Name", name, { name = it.take(20) }, placeholder = "Name", focusRequester = field)
-            Text("Colour", color = ZappColors.Dim, fontSize = TextSize.Small)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AvatarColors.forEachIndexed { i, (a, b) ->
-                    FocusSurface(
-                        onClick = { color = i },
-                        modifier = Modifier
-                            .size(34.dp)
-                            .border(2.dp, if (i == color) Color.White else Color.Transparent, CircleShape),
-                        shape = CircleShape,
-                        focusScale = 1.15f,
-                        focusColor = Color.Transparent,
-                        ring = true,
-                        ringCorner = 17.dp,
-                    ) {
-                        Box(Modifier.fillMaxSize().padding(3.dp).clip(CircleShape).background(Brush.linearGradient(listOf(a, b))))
+            FocusSurface(
+                onClick = { pickingPicture = true },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                focusScale = 1f,
+            ) { focused ->
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(Profile(name = name, color = color, kids = kids, pin = null, sortOrder = 0, createdAt = 0, avatar = avatar), 44.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Picture", fontSize = TextSize.Body, fontWeight = FontWeight.Medium, color = if (focused) ZappColors.OnFocus else ZappColors.Text)
+                        Text(Avatars.get(avatar)?.name ?: "Letter and colour", fontSize = TextSize.Small, color = if (focused) ZappColors.OnFocusDim else ZappColors.Dim)
                     }
+                    Text("Change", fontSize = TextSize.Small, color = if (focused) ZappColors.OnFocusDim else ZappColors.Dim)
                 }
             }
             SettingRow(
                 title = "Kids profile",
                 body = "Only family and animation titles, no live TV, and Settings needs the main profile's PIN (if it has one).",
                 value = SettingValue.Toggle(kids),
-                onClick = { if (profile?.id != 1L) kids = !kids },
+                onClick = {
+                    if (profile?.id != 1L) {
+                        kids = !kids
+                        // Kids profiles only have the creatures: a picture from another group is swapped for one.
+                        if (!Avatars.allowed(avatar, kids)) avatar = Avatars.random(true)
+                    }
+                },
             )
             if (kids) {
                 SettingRow(
@@ -428,9 +440,9 @@ private fun ProfileDialog(mvm: MediaViewModel, profile: Profile?, onClose: () ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ZButton("Save", {
                     if (profile == null) {
-                        mvm.addProfile(name, color, kids, limit)
+                        mvm.addProfile(name, color, kids, limit, avatar)
                     } else {
-                        mvm.updateProfile(profile.copy(name = name.trim().ifBlank { profile.name }, color = color, kids = kids && profile.id != 1L))
+                        mvm.updateProfile(profile.copy(name = name.trim().ifBlank { profile.name }, color = color, kids = kids && profile.id != 1L, avatar = avatar))
                         if (kids) mvm.settings.setKidsLimit(profile.id, limit)
                     }
                     onClose()
@@ -448,6 +460,14 @@ private fun ProfileDialog(mvm: MediaViewModel, profile: Profile?, onClose: () ->
                 }
             }
         }
+    }
+
+    if (pickingPicture) {
+        AvatarPicker(kids, avatar, color, onPick = { a, c ->
+            avatar = a
+            color = c
+            pickingPicture = false
+        }) { pickingPicture = false }
     }
 
     if (settingPin && profile != null) {
@@ -472,6 +492,70 @@ private fun ProfileDialog(mvm: MediaViewModel, profile: Profile?, onClose: () ->
                 onCancel = { settingPin = false },
             )
         }
+    }
+}
+
+/** Choose a picture: the groups of drawn pictures (kids: only the creatures), then the letter on a colour. */
+@Composable
+private fun AvatarPicker(kids: Boolean, avatar: Int, color: Int, onPick: (avatar: Int, color: Int) -> Unit, onClose: () -> Unit) {
+    val start = remember { FocusRequester() }
+    val sets = if (kids) listOf(AvatarSet.Creatures) else AvatarSet.entries.toList()
+    val shown = sets.flatMap { Avatars.ids(it) }
+    // Focus starts on what's chosen now (or the first picture when that isn't shown).
+    val focusPicture = if (avatar != 0 && avatar in shown) avatar else if (avatar != 0) shown.first() else -1
+    LaunchedEffect(Unit) {
+        delay(60)
+        start.tryRequest()
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        DialogBlurBehind()
+        Column(
+            Modifier
+                .width(600.dp)
+                .clip(Shapes.Panel)
+                .background(ZappColors.Panel)
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Choose a picture", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
+            sets.forEach { set ->
+                Text(set.title, color = ZappColors.Dim, fontSize = TextSize.Small)
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Avatars.ids(set).forEach { id ->
+                        PickCircle(selected = id == avatar, requester = if (id == focusPicture) start else null, onClick = { onPick(id, color) }) {
+                            Avatars.get(id)?.let { AvatarArt(it, 46.dp) }
+                        }
+                    }
+                }
+            }
+            Text("Letter and colour", color = ZappColors.Dim, fontSize = TextSize.Small)
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                AvatarColors.forEachIndexed { i, (a, b) ->
+                    PickCircle(selected = avatar == 0 && i == color, requester = if (focusPicture == -1 && i == color) start else null, onClick = { onPick(0, i) }) {
+                        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(a, b))))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One round choice in the picture picker: a white ring marks the chosen one. */
+@Composable
+private fun PickCircle(selected: Boolean, requester: FocusRequester?, onClick: () -> Unit, content: @Composable () -> Unit) {
+    FocusSurface(
+        onClick = onClick,
+        modifier = Modifier
+            .size(52.dp)
+            .border(2.dp, if (selected) Color.White else Color.Transparent, CircleShape),
+        focusRequester = requester,
+        shape = CircleShape,
+        focusScale = 1.12f,
+        focusColor = Color.Transparent,
+        ring = true,
+        ringCorner = 26.dp,
+    ) {
+        Box(Modifier.fillMaxSize().padding(3.dp).clip(CircleShape)) { content() }
     }
 }
 

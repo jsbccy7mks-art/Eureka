@@ -219,8 +219,8 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         syncNuvio(quiet = true)
     }
 
-    fun addProfile(name: String, color: Int, kids: Boolean, kidsLimit: Int = 1) = viewModelScope.launch {
-        val id = profileStore.add(name, color, kids)
+    fun addProfile(name: String, color: Int, kids: Boolean, kidsLimit: Int = 1, avatar: Int = 0) = viewModelScope.launch {
+        val id = profileStore.add(name, color, kids, avatar)
         if (kids) settings.setKidsLimit(id, kidsLimit)
     }
 

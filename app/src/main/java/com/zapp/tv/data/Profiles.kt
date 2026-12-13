@@ -10,9 +10,9 @@ class ProfileStore(private val dao: ProfileDao, private val settings: Settings) 
 
     suspend fun current(): Profile? = dao.all().firstOrNull { it.id == settings.profileId } ?: dao.all().firstOrNull()
 
-    suspend fun add(name: String, color: Int, kids: Boolean): Long {
+    suspend fun add(name: String, color: Int, kids: Boolean, avatar: Int = 0): Long {
         val order = (dao.all().maxOfOrNull { it.sortOrder } ?: 0) + 1
-        return dao.insert(Profile(name = name.trim().ifBlank { "Profile" }, color = color, kids = kids, pin = null, sortOrder = order, createdAt = System.currentTimeMillis()))
+        return dao.insert(Profile(name = name.trim().ifBlank { "Profile" }, color = color, kids = kids, pin = null, sortOrder = order, createdAt = System.currentTimeMillis(), avatar = avatar))
     }
 
     suspend fun update(p: Profile) = dao.update(p)

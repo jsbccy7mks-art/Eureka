@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.68
+
+**Profile pictures, and a more vibrant TV banner.**
+
+- **Profile pictures:** 24 pictures drawn in the app, in three groups: Futuristic (mech, hologram, drone eye, neon mask, chip, hex core, equaliser, cube), Creatures (wolf, owl, cat, panda, fox, bear, bunny, dino) and Space and cinema (planet, portal, popcorn, film reel, rocket, constellation, clapperboard, 3D glasses). In the profile editor, the new Picture row opens the picker. The letter on a colour is still there at the bottom of the picker.
+- Existing profiles keep their letter until you pick a picture. A new profile starts with a random one. Kids profiles only have the creatures; turning Kids on swaps a picture from another group for a creature.
+- Pictures show everywhere the profile does: Who's watching, the sidebar, the top bar and the "getting ready" screen.
+- **TV banner:** the Axon banner on the Android TV launcher now has a livelier background (electric blue and hot pink glows) and stronger logo colours.
+- Not tried on a real TV; it only builds here. The pictures are simple flat drawings made to match a sketch, so how they look at small sizes is unconfirmed. Profiles have a new picture setting in the database, added with a normal upgrade that keeps all your profiles.
+
 ## 0.99.67
 
 **The profile picture beside the clock is gone.**

@@ -236,4 +236,6 @@ data class Profile(
     val pin: String?,
     val sortOrder: Int,
     val createdAt: Long,
+    /** A drawn picture (see Avatars; 0 = none, the letter on the colour). */
+    @ColumnInfo(defaultValue = "0") val avatar: Int = 0,
 )
