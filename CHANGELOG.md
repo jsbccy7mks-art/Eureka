@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.71
+
+**Sharing with a code: gentler upload, clearer errors.**
+
+- The upload to the file host no longer labels the file with a type, matching how other apps talk to it, after the host answered 500 to the first version.
+- If the host still refuses, the message now includes what the host said, so it's clear why.
+- Not tried against the real host or on a TV; it only builds here. The file route (Make a copy for someone else as a file) still works either way.
+
 ## 0.99.70
 
 **Share a copy with a code, instead of a file.**

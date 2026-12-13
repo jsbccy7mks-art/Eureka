@@ -1,6 +1,5 @@
 package com.zapp.tv.data
 
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -79,7 +78,7 @@ class ShareCode(private val backup: Backup, private val http: OkHttpClient) {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("reqtype", "fileupload")
             .addFormDataPart("time", "${HOURS}h")
-            .addFormDataPart("fileToUpload", "axon$EXT", bytes.toRequestBody("application/octet-stream".toMediaType()))
+            .addFormDataPart("fileToUpload", "axon$EXT", bytes.toRequestBody())
             .build()
         val request = Request.Builder().url(UPLOAD).header("User-Agent", "Axon").post(body).build()
         return try {
@@ -87,7 +86,10 @@ class ShareCode(private val backup: Backup, private val http: OkHttpClient) {
                 val text = r.body?.string().orEmpty().trim()
                 val id = text.removePrefix(BASE).removeSuffix(EXT)
                 if (!r.isSuccessful || !text.startsWith(BASE) || !text.endsWith(EXT) || !ID.matches(id)) {
-                    throw BackupException("The file host didn't take the copy (it answered ${r.code}). Try again later, or save it as a file instead.")
+                    // What the host said, plainly, so a failure says why.
+                    val said = text.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim().take(120)
+                    val why = if (said.isEmpty()) "${r.code}" else "${r.code}: $said"
+                    throw BackupException("The file host didn't take the copy (it answered $why). Try again later, or save it as a file instead.")
                 }
                 id
             }
