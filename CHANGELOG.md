@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.66
+
+**Fix: Search crashed when two add-ons shared a name.**
+
+- Searching could crash the app when the same add-on was installed twice with different links (AIOMetadata, say): both gave a results row with the same internal label, and the list couldn't tell them apart. Each results row now has its own label, so the add-on just shows twice.
+- A title repeated inside one row of results, or by a later page of a Home catalogue, no longer risks the same crash; repeats are dropped.
+- Not tried on a real TV; it only builds here, and I couldn't reproduce the crash without your add-ons.
+
 ## 0.99.65
 
 **Music: crossfade, Daily Mixes, new releases from your artists, Music Wrapped, and a tidier Home.**

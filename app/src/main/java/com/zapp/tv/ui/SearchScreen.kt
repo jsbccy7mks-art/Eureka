@@ -339,8 +339,10 @@ fun SearchScreen(
                             }
                         }
                     }
-                    mediaResults.orEmpty().forEach { (ref, metas) ->
-                        item(key = "m:" + ref.key) {
+                    // Two add-ons can share one catalogue key (the same add-on installed twice with different
+                    // links), so the row's position is part of its key; otherwise the list crashes.
+                    mediaResults.orEmpty().forEachIndexed { rowIndex, (ref, metas) ->
+                        item(key = "m:$rowIndex:" + ref.key) {
                             val memory = rememberFocusMemory()
                             Column {
                                 SectionTitle((if (ref.def.type == "movie") "Films" else "Series") + " · ${ref.addon.manifest.name}")
@@ -349,7 +351,7 @@ fun SearchScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp),
                                 ) {
-                                    items(metas, key = { it.id }) { meta ->
+                                    items(metas.distinctBy { it.id }, key = { it.id }) { meta ->
                                         PosterCard(
                                             meta = meta,
                                             modifier = Modifier.rememberFocus(memory, meta.id),

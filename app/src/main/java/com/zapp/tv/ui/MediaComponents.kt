@@ -938,7 +938,9 @@ fun CatalogRow(
                 }
                 // Things you disliked go to the back of the row.
                 val disliked = mvm.ratings.byId.filterValues { it.rating == com.zapp.tv.data.Rating.Dislike }.keys
-                val ordered = if (disliked.isEmpty()) items.toList() else items.sortedBy { if (it.id in disliked) 1 else 0 }
+                // A title repeated by a later page would crash the row (two cards with one key).
+                val unique = items.toList().distinctBy { it.id }
+                val ordered = if (disliked.isEmpty()) unique else unique.sortedBy { if (it.id in disliked) 1 else 0 }
                 itemsIndexed(ordered, key = { _, m -> m.id }) { index, meta ->
                     val requester = if (index == 0) rowStart.first else remember { FocusRequester() }
                     // An empty id means "the first card" (first start, nothing remembered yet).
