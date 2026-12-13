@@ -33,6 +33,11 @@ class BackupException(message: String) : Exception(message)
  * profiles (with their PINs), playlists, add-ons, settings, sign-ins and keys, Continue watching,
  * watched and library. Channel lists and guides aren't kept; they're downloaded again.
  *
+ * A copy "for someone else" ([snapshot] with forSomeoneElse) keeps the setup (add-ons, catalogues,
+ * Home layout, settings and keys) but leaves out what is about you: sync sign-ins, Continue watching,
+ * watched, My list, favourites, your stats and your profiles, and your IPTV playlists (with their
+ * logins and channel settings), so they start fresh.
+ *
  * Sign-ins are encrypted on this TV with a key that can't leave it, so the backup holds them as
  * plain values inside the passphrase-locked file, and a restore encrypts them again with the new
  * TV's own key. Nothing in a backup is ever logged.
@@ -64,6 +69,27 @@ class Backup(private val context: Context, private val db: AppDatabase) {
         /** Your own data in the database; channels, categories and guides come back from the provider. */
         private val TABLES = listOf("profiles", "playlists", "addons", "watch_progress", "library", "favorites", "live_prefs", "recent_channels")
         private val PLAYLIST_DATA = listOf("categories", "channels", "programmes", "programmes_staging")
+
+        /** Added to the file name of a copy made for someone else. */
+        const val SHARE_TAG = "-share"
+        /** Left out of a copy for someone else: watching totals and Your year. */
+        private val SHARE_DROP_FILES = setOf("watch_log", "wrapped", "aired_episodes")
+        /** Left out of a copy for someone else: whose Continue watching, My list and favourites these are, and IPTV playlists (with their logins). */
+        private val SHARE_DROP_TABLES = setOf("watch_progress", "library", "favorites", "recent_channels", "playlists", "live_prefs")
+        /** Sync sign-ins and your own history and taste; the rest of the settings go across. */
+        private val SHARE_DROP_KEYS = setOf(
+            "simklAccess", "simklRefresh", "simklUser", "simklActivities", "simklLastSync",
+            "stremioAuth", "stremioUser", "stremioLastSync",
+            "musicHistory", "musicLibrary", "musicSearches", "recentSearches",
+            "ratings", "rateAsked", "rateHidden", "reminders", "subOffsets", "lastSources", "watched",
+            "profileId", "currentPlaylist",
+        )
+        /** Settings that belong to a profile other than the first. */
+        private val OTHER_PROFILE = Regex("_p\\d+\$|^homeRows_\\d+\$")
+
+        private fun leftOutWhenSharing(key: String): Boolean =
+            key in SHARE_DROP_KEYS || key.startsWith("nuvio") || key.startsWith("musicPlays_") ||
+                key.startsWith("kidsLimit:") || OTHER_PROFILE.containsMatchIn(key)
 
         /** Set by a restore: playlists without channels are refreshed the next time Axon opens. */
         const val REFRESH_AFTER_RESTORE = "refreshAfterRestore"
@@ -123,18 +149,28 @@ class Backup(private val context: Context, private val db: AppDatabase) {
 
     // ---------------------------------------------------------------- making one
 
-    /** Everything worth keeping, as JSON. Sign-ins come out as plain values (see the class note). */
-    fun snapshot(): JSONObject {
+    /**
+     * Everything worth keeping, as JSON. Sign-ins come out as plain values (see the class note).
+     * With [forSomeoneElse], what is about you is left out (see the class note) and the first
+     * profile comes out blank, so whoever restores it starts fresh.
+     */
+    fun snapshot(forSomeoneElse: Boolean = false): JSONObject {
         val root = JSONObject()
             .put("format", "axon-backup")
             .put("version", 1)
             .put("createdAt", System.currentTimeMillis())
             .put("app", com.zapp.tv.BuildConfig.VERSION_NAME)
+        if (forSomeoneElse) root.put("shared", true)
         val prefs = JSONObject()
         for (file in PREF_FILES) {
             val o = JSONObject()
+            if (forSomeoneElse && file in SHARE_DROP_FILES) {
+                prefs.put(file, o)
+                continue
+            }
             for ((k, v) in context.getSharedPreferences(file, Context.MODE_PRIVATE).all) {
                 if (file == "zapp" && k in THIS_TV_ONLY) continue
+                if (forSomeoneElse && file == "zapp" && leftOutWhenSharing(k)) continue
                 val e = when (v) {
                     is Boolean -> JSONObject().put("t", "b").put("v", v)
                     is Int -> JSONObject().put("t", "i").put("v", v)
@@ -156,7 +192,13 @@ class Backup(private val context: Context, private val db: AppDatabase) {
         val tables = JSONObject()
         for (t in TABLES) {
             val rows = JSONArray()
-            sql.query("SELECT * FROM `$t`").use { c ->
+            if (forSomeoneElse && t in SHARE_DROP_TABLES) {
+                // Empty, not missing, so restoring it clears whatever was there.
+                tables.put(t, rows)
+                continue
+            }
+            val query = if (forSomeoneElse && t == "profiles") "SELECT * FROM `profiles` WHERE id = 1" else "SELECT * FROM `$t`"
+            sql.query(query).use { c ->
                 while (c.moveToNext()) {
                     val r = JSONObject()
                     for (i in 0 until c.columnCount) {
@@ -172,6 +214,9 @@ class Backup(private val context: Context, private val db: AppDatabase) {
                             else -> Unit
                         }
                     }
+                    if (forSomeoneElse && t == "profiles") {
+                        r.put("name", "Profile").put("kids", 0L).put("pin", JSONObject.NULL).put("avatar", 0L)
+                    }
                     rows.put(r)
                 }
             }
@@ -184,11 +229,14 @@ class Backup(private val context: Context, private val db: AppDatabase) {
     private fun fileName(at: Long, tag: String = ""): String =
         "axon-backup-" + SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.US).format(Date(at)) + tag + EXTENSION
 
-    /** Makes a backup and keeps it on this TV, and in Downloads/Axon where the TV allows. */
-    fun create(passphrase: String, alsoToDownloads: Boolean = true): Saved {
+    /**
+     * Makes a backup and keeps it on this TV, and in Downloads/Axon where the TV allows.
+     * With [forSomeoneElse] it is a copy of the setup without your sign-ins and history (see [snapshot]).
+     */
+    fun create(passphrase: String, alsoToDownloads: Boolean = true, forSomeoneElse: Boolean = false): Saved {
         if (passphrase.length < MIN_PASSPHRASE) throw BackupException("Use a passphrase of at least $MIN_PASSPHRASE characters.")
-        val bytes = seal(snapshot(), passphrase)
-        val name = fileName(System.currentTimeMillis())
+        val bytes = seal(snapshot(forSomeoneElse), passphrase)
+        val name = fileName(System.currentTimeMillis(), if (forSomeoneElse) SHARE_TAG else "")
         keepOnTv(name, bytes)
         val downloads = alsoToDownloads && runCatching { toDownloads(name, bytes) }.getOrDefault(false)
         return Saved(name, downloads, bytes)
@@ -197,7 +245,11 @@ class Backup(private val context: Context, private val db: AppDatabase) {
     private fun keepOnTv(name: String, bytes: ByteArray) {
         val dir = backupDir
         File(dir, "$name.part").apply { writeBytes(bytes); renameTo(File(dir, name)) }
-        dir.listFiles { f -> f.name.endsWith(EXTENSION) }?.sortedByDescending { it.lastModified() }?.drop(KEEP)?.forEach { it.delete() }
+        // Copies made for someone else don't push your own backups out.
+        val (shared, own) = dir.listFiles { f -> f.name.endsWith(EXTENSION) }.orEmpty()
+            .sortedByDescending { it.lastModified() }.partition { SHARE_TAG in it.name }
+        own.drop(KEEP).forEach { it.delete() }
+        shared.drop(2).forEach { it.delete() }
     }
 
     private fun toDownloads(name: String, bytes: ByteArray): Boolean {
@@ -256,7 +308,7 @@ class Backup(private val context: Context, private val db: AppDatabase) {
     // ---------------------------------------------------------------- restoring
 
     /** What a backup holds, for the "are you sure" question. */
-    data class Summary(val createdAt: Long, val profiles: Int, val playlists: Int, val addons: Int, val watched: Int)
+    data class Summary(val createdAt: Long, val profiles: Int, val playlists: Int, val addons: Int, val watched: Int, val shared: Boolean = false)
 
     fun summary(json: JSONObject): Summary {
         val t = json.optJSONObject("tables") ?: JSONObject()
@@ -266,6 +318,7 @@ class Backup(private val context: Context, private val db: AppDatabase) {
             t.optJSONArray("playlists")?.length() ?: 0,
             t.optJSONArray("addons")?.length() ?: 0,
             t.optJSONArray("watch_progress")?.length() ?: 0,
+            json.optBoolean("shared"),
         )
     }
 

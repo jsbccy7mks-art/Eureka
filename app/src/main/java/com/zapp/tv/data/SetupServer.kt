@@ -38,8 +38,8 @@ class SetupServer(private val context: Context, private val handler: Handler) {
         fun crashReport(): String?
         /** What's connected (no keys or passwords, just whether and as whom), for the phone page. */
         fun connectionsForPhone(): JSONObject = JSONObject()
-        /** A new backup locked with [passphrase]: its file name and bytes. */
-        suspend fun backupForPhone(passphrase: String): Pair<String, ByteArray> = throw IllegalStateException("Backups aren't available.")
+        /** A new backup locked with [passphrase]: its file name and bytes (a copy without your sign-ins and history when [forSomeoneElse]). */
+        suspend fun backupForPhone(passphrase: String, forSomeoneElse: Boolean = false): Pair<String, ByteArray> = throw IllegalStateException("Backups aren't available.")
         /** Restores a backup sent from the phone; Axon restarts shortly after answering. */
         suspend fun restoreFromPhone(bytes: ByteArray, passphrase: String): String = throw IllegalStateException("Backups aren't available.")
         /** Top 10 rows for the phone page; [change] (when sent) is applied first. */
@@ -232,8 +232,8 @@ class SetupServer(private val context: Context, private val handler: Handler) {
                         }
                         try {
                             if (path == "/api/backup") {
-                                val pass = runCatching { JSONObject(String(body, Charsets.UTF_8)).optString("passphrase") }.getOrDefault("")
-                                val (name, bytes) = handler.backupForPhone(pass)
+                                val asked = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrDefault(JSONObject())
+                                val (name, bytes) = handler.backupForPhone(asked.optString("passphrase"), asked.optBoolean("share"))
                                 respond(out, 200, "application/octet-stream", bytes, "X-File-Name: $name\r\nContent-Disposition: attachment; filename=\"$name\"\r\n")
                             } else {
                                 val pass = java.net.URLDecoder.decode(headers["x-passphrase"].orEmpty(), "UTF-8")

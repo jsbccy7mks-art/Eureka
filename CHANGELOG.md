@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.99.69
+
+**Make a copy for someone else.**
+
+- **Backup → Make a copy for someone else** (also on the phone page, under Backup): a passphrase-locked file that sets up another TV the way yours is, with her own fresh start. It keeps your add-ons and catalogues, Home layout, collections, settings and keys (TorBox, TMDB, debrid and so on).
+- It leaves out: your IPTV playlists and their logins, your Simkl, Stremio and Nuvio sign-ins, Continue watching, watched, My list, favourites, your stats and Your year, music history and likes, and your profiles (she gets one blank profile to name and style herself).
+- She restores it from Settings → Backup (Choose a backup file, or Restore from your phone), or from the phone page on her own TV.
+- Restoring one of these copies on a TV that already has your own setup asks first, and says it will replace everything with a blank profile.
+- Your keys do go across (TorBox is your account), so only share it with someone you trust.
+- Not tried on a real TV; it only builds here.
+
 ## 0.99.68
 
 **Profile pictures, and a more vibrant TV banner.**

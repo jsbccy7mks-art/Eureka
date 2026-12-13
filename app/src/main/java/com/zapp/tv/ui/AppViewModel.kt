@@ -1008,13 +1008,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         return zapp.top10.forPhone()
     }
 
-    override suspend fun backupForPhone(passphrase: String): Pair<String, ByteArray> = withContext(Dispatchers.Main) {
+    override suspend fun backupForPhone(passphrase: String, forSomeoneElse: Boolean): Pair<String, ByteArray> = withContext(Dispatchers.Main) {
         if (busy != null) fail("Your TV is busy right now. Try again in a moment.")
         if (passphrase.length < com.zapp.tv.data.Backup.MIN_PASSPHRASE) fail("Use a passphrase of at least ${com.zapp.tv.data.Backup.MIN_PASSPHRASE} characters.")
-        busy = "Making a backup for your phone…"
+        busy = if (forSomeoneElse) "Making a copy for your phone…" else "Making a backup for your phone…"
         try {
-            val saved = withContext(Dispatchers.IO) { zapp.backup.create(passphrase) }
-            showToast("Backup sent to your phone")
+            val saved = withContext(Dispatchers.IO) { zapp.backup.create(passphrase, forSomeoneElse = forSomeoneElse) }
+            showToast(if (forSomeoneElse) "Copy sent to your phone" else "Backup sent to your phone")
             saved.name to saved.bytes
         } finally {
             busy = null

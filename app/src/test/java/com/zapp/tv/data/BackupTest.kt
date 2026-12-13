@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -61,6 +62,38 @@ class BackupTest {
         assertTrue(prefs.getBoolean(Backup.REFRESH_AFTER_RESTORE, false))
         // A copy of how things were just before the restore is kept.
         assertTrue(backup.list().any { "before-restore" in it.name })
+        db.close()
+    }
+
+    @Test
+    fun copyForSomeoneElseLeavesOutYou() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
+        val backup = Backup(app, db)
+        app.getSharedPreferences("zapp", Context.MODE_PRIVATE).edit()
+            .putString("simklUser", "me").putString("nuvioRefresh", "x").putString("ratings", "{}")
+            .putString("homeRows_2", "kid").putString("tmdbKey", "keep-me").putInt("catchupLate", 9)
+            .putLong("profileId", 2L).commit()
+        app.getSharedPreferences("watch_log", Context.MODE_PRIVATE).edit().putString("total", "1").commit()
+        db.profileDao().insert(Profile(id = 1, name = "Dad", color = 3, kids = false, pin = null, sortOrder = 1, createdAt = 0, avatar = 5))
+        db.profileDao().insert(Profile(id = 2, name = "Kid", color = 1, kids = true, pin = null, sortOrder = 2, createdAt = 0, avatar = 9))
+        db.playlistDao().insert(Playlist(name = "One", type = "m3u", url = "http://one"))
+
+        val json = backup.snapshot(forSomeoneElse = true)
+        val zapp = json.getJSONObject("prefs").getJSONObject("zapp")
+        assertTrue(json.optBoolean("shared"))
+        assertTrue(zapp.has("tmdbKey") && zapp.has("catchupLate"))
+        for (k in listOf("simklUser", "nuvioRefresh", "ratings", "homeRows_2", "profileId")) assertFalse(k, zapp.has(k))
+        assertEquals(0, json.getJSONObject("prefs").getJSONObject("watch_log").length())
+        val profiles = json.getJSONObject("tables").getJSONArray("profiles")
+        assertEquals(1, profiles.length())
+        assertEquals("Profile", profiles.getJSONObject(0).getString("name"))
+        assertEquals(0, profiles.getJSONObject(0).getInt("avatar"))
+        assertTrue(profiles.getJSONObject(0).isNull("pin"))
+        // IPTV playlists stay with you.
+        assertEquals(0, backup.summary(json).playlists)
+        assertEquals(0, json.getJSONObject("tables").getJSONArray("live_prefs").length())
+        assertTrue(backup.summary(json).shared)
         db.close()
     }
 }

@@ -43,6 +43,7 @@ import java.util.Locale
 
 private sealed interface BackupStep {
     data object Create : BackupStep
+    data object CreateShare : BackupStep
     data class Unlock(val name: String, val read: () -> ByteArray) : BackupStep
     data class Confirm(val json: JSONObject, val passphrase: String, val summary: Backup.Summary) : BackupStep
 }
@@ -91,6 +92,12 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
                 SettingValue.Action,
                 onPhone,
             )
+            SettingRow(
+                "Make a copy for someone else",
+                "Your add-ons, catalogues, Home layout, settings and keys, without your sign-ins, watch history, My list, profiles or IPTV playlists. They start fresh. The phone page can send it to your phone.",
+                SettingValue.Action,
+                { step = BackupStep.CreateShare },
+            )
         }
         SettingsGroup("Restore", if (entries.isEmpty()) "No backups on this TV yet" else "${entries.size} backup" + (if (entries.size == 1) "" else "s") + " on this TV") {
             if (entries.isEmpty()) {
@@ -98,7 +105,10 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
             }
             entries.forEach { e ->
                 val where = when (e.where) {
-                    Backup.Where.Tv -> if ("before-restore" in e.name) "Saved automatically before a restore" else "On this TV"
+                    Backup.Where.Tv ->
+                        if ("before-restore" in e.name) "Saved automatically before a restore"
+                        else if (Backup.SHARE_TAG in e.name) "A copy made for someone else, on this TV"
+                        else "On this TV"
                     else -> "In Downloads/Axon"
                 }
                 SettingRow(
@@ -147,6 +157,28 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
                     reload++
                 } catch (e: Exception) {
                     fail((e as? BackupException)?.message ?: "The backup couldn't be saved.")
+                } finally {
+                    vm.busy = null
+                }
+            }
+        }
+        BackupStep.CreateShare -> PassphraseDialog(
+            title = "Make a copy for someone else",
+            note = "Choose a passphrase of at least ${Backup.MIN_PASSPHRASE} characters and give it to them with the file. Your sign-ins, watch history, profiles and IPTV playlists are left out.",
+            confirm = true,
+            action = "Make copy",
+            onClose = { step = null },
+        ) { pass, fail ->
+            scope.launch {
+                vm.busy = "Making a copy…"
+                try {
+                    val saved = withContext(Dispatchers.IO) { backup.create(pass, forSomeoneElse = true) }
+                    step = null
+                    last = "Copy saved " + (if (saved.inDownloads) "on this TV and in Downloads/Axon." else "on this TV.") + " To get it onto your phone, open the phone page and use Make a copy for someone else."
+                    vm.showToast("Copy saved")
+                    reload++
+                } catch (e: Exception) {
+                    fail((e as? BackupException)?.message ?: "The copy couldn't be saved.")
                 } finally {
                     vm.busy = null
                 }
@@ -262,6 +294,14 @@ private fun ConfirmRestoreDialog(summary: Backup.Summary, onClose: () -> Unit, o
                 ).joinToString(", ") + ".",
                 fontSize = TextSize.Body,
             )
+            if (summary.shared) {
+                Text(
+                    "This is a copy made for someone else, so it has no profiles, watch history, sign-ins or IPTV playlists. Restoring it here replaces yours with a blank profile and removes your playlists.",
+                    color = ZappColors.Dim,
+                    fontSize = TextSize.Small,
+                    lineHeight = 18.sp,
+                )
+            }
             Text(
                 "This replaces what's on this TV now. A copy of how things are now is kept, so you can go back. Axon restarts afterwards and downloads your channel lists again.",
                 color = ZappColors.Dim,

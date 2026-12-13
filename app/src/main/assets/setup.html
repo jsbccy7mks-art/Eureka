@@ -442,6 +442,20 @@
       <div class="status" id="bkStatus"></div>
     </div>
     <div class="card" style="margin-top:14px">
+      <h2>Make a copy for someone else</h2>
+      <p>Your add-ons, catalogues, Home layout, settings and keys (TorBox, TMDB and the rest), so their TV looks just like yours. It leaves out your IPTV playlists and their logins, your Simkl, Stremio and Nuvio sign-ins, Continue watching, watched, My list, favourites, your stats and your profiles; they start with one fresh profile. Your keys do go across, so only give it to someone you trust. They restore it from this page on their own TV.</p>
+      <div class="field">
+        <label for="cpPass">Passphrase for the copy (at least 6 characters)</label>
+        <input id="cpPass" type="password" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="cpPass2">Type it again</label>
+        <input id="cpPass2" type="password" autocomplete="new-password">
+      </div>
+      <button class="primary" type="button" id="cpSave">Download the copy</button>
+      <div class="status" id="cpStatus"></div>
+    </div>
+    <div class="card" style="margin-top:14px">
       <h2>Restore a backup on the TV</h2>
       <p>Replaces what's on the TV now with the backup (a copy of how things are is kept on the TV first). Axon restarts afterwards.</p>
       <div class="field">
@@ -727,21 +741,24 @@
     t10Call({ action: b.dataset.a, country: r.country, service: r.service, type: r.type });
   });
 
-  $('bkSave').addEventListener('click', async () => {
+  // A backup of everything ('bk') or a copy for someone else ('cp', without your sign-ins and history).
+  function wireBackup(p, share) {
+    const btn = $(p + 'Save'), status = p + 'Status';
+    btn.addEventListener('click', async () => {
     const t = currentToken();
-    if (!t) { boxStatus('bkStatus', 'err', 'Enter the code shown on your TV.'); return; }
-    const pass = $('bkPass').value;
-    if (pass.length < 6) { boxStatus('bkStatus', 'err', 'Use a passphrase of at least 6 characters.'); return; }
-    if (pass !== $('bkPass2').value) { boxStatus('bkStatus', 'err', "The two passphrases don't match."); return; }
-    $('bkSave').disabled = true;
-    boxStatus('bkStatus', 'work', 'Making the backup on your TV…');
+    if (!t) { boxStatus(status, 'err', 'Enter the code shown on your TV.'); return; }
+    const pass = $(p + 'Pass').value;
+    if (pass.length < 6) { boxStatus(status, 'err', 'Use a passphrase of at least 6 characters.'); return; }
+    if (pass !== $(p + 'Pass2').value) { boxStatus(status, 'err', "The two passphrases don't match."); return; }
+    btn.disabled = true;
+    boxStatus(status, 'work', share ? 'Making the copy on your TV…' : 'Making the backup on your TV…');
     try {
       const r = await fetch('/api/backup?t=' + encodeURIComponent(t), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passphrase: pass }),
+        body: JSON.stringify({ passphrase: pass, share: share }),
       });
-      if (!r.ok) { const d = await r.json(); boxStatus('bkStatus', 'err', d.error || "That didn't work."); return; }
+      if (!r.ok) { const d = await r.json(); boxStatus(status, 'err', d.error || "That didn't work."); return; }
       const name = r.headers.get('X-File-Name') || 'axon-backup.axonbackup';
       const blob = await r.blob();
       const a = document.createElement('a');
@@ -751,14 +768,17 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-      $('bkPass').value = ''; $('bkPass2').value = '';
-      boxStatus('bkStatus', 'ok', 'Saved as ' + name + '. It\'s also kept on the TV.');
+      $(p + 'Pass').value = ''; $(p + 'Pass2').value = '';
+      boxStatus(status, 'ok', 'Saved as ' + name + '. It\'s also kept on the TV.' + (share ? ' Send it to them with the passphrase.' : ''));
     } catch (e) {
-      boxStatus('bkStatus', 'err', "Couldn't reach your TV. Keep your phone on the same Wi-Fi and try again.");
+      boxStatus(status, 'err', "Couldn't reach your TV. Keep your phone on the same Wi-Fi and try again.");
     } finally {
-      $('bkSave').disabled = false;
+      btn.disabled = false;
     }
-  });
+    });
+  }
+  wireBackup('bk', false);
+  wireBackup('cp', true);
 
   $('rsGo').addEventListener('click', async () => {
     const t = currentToken();
