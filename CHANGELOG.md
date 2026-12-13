@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.67
+
+**The profile picture beside the clock is gone.**
+
+- The small profile picture next to the clock at the top right of Home, Discover and Picks is removed. Your profile is still in the sidebar (press it to switch profile), and in the top bar in the Showcase look.
+- Not tried on a real TV; it only builds here.
+
 ## 0.99.66
 
 **Fix: Search crashed when two add-ons shared a name.**

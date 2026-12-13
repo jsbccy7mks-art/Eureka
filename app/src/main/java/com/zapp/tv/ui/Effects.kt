@@ -233,7 +233,7 @@ fun DialogBlurBehind() {
 
 // ---------------------------------------------------------------------------- clock
 
-/** Small clock (and avatar when there are profiles) for the top right of Home, Movies and Series. */
+/** Small clock (with the "Your month" button when there is one) for the top right of Home, Movies and Series. */
 /** Set by the app so headers can open Search and Settings. */
 object NavShortcuts {
     var search: () -> Unit = {}
@@ -302,16 +302,10 @@ fun HeaderShortcuts() {
 fun ClockAndAvatar(mvm: MediaViewModel) {
     val now = rememberNow(15_000)
     val fmt = rememberTimeFormat()
-    val profiles = mvm.profiles.value
     Row(verticalAlignment = Alignment.CenterVertically) {
         HeaderShortcuts()
         Spacer(Modifier.width(14.dp))
         Text(fmt.format(now), fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, color = ZappColors.Text)
-        val p = mvm.currentProfile
-        if (p != null && profiles.size > 1) {
-            Spacer(Modifier.width(12.dp))
-            Avatar(p, 26.dp)
-        }
     }
 }
 
