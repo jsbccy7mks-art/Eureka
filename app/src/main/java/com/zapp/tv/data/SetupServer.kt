@@ -40,6 +40,10 @@ class SetupServer(private val context: Context, private val handler: Handler) {
         fun connectionsForPhone(): JSONObject = JSONObject()
         /** A new backup locked with [passphrase]: its file name and bytes (a copy without your sign-ins and history when [forSomeoneElse]). */
         suspend fun backupForPhone(passphrase: String, forSomeoneElse: Boolean = false): Pair<String, ByteArray> = throw IllegalStateException("Backups aren't available.")
+        /** Makes a copy for someone else, uploads it, and returns the code that opens it. */
+        suspend fun shareCodeForPhone(): String = throw IllegalStateException("Backups aren't available.")
+        /** Restores the copy a code points to; Axon restarts shortly after answering. */
+        suspend fun restoreFromCode(code: String): String = throw IllegalStateException("Backups aren't available.")
         /** Restores a backup sent from the phone; Axon restarts shortly after answering. */
         suspend fun restoreFromPhone(bytes: ByteArray, passphrase: String): String = throw IllegalStateException("Backups aren't available.")
         /** Top 10 rows for the phone page; [change] (when sent) is applied first. */
@@ -243,6 +247,29 @@ class SetupServer(private val context: Context, private val handler: Handler) {
                                 }
                                 val message = handler.restoreFromPhone(body, pass)
                                 respondJson(out, 200, JSONObject().put("ok", true).put("message", message))
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            respondJson(out, 400, error(e.message ?: "That didn't work."))
+                        }
+                    }
+
+                    path == "/api/sharecode" || path == "/api/restorecode" -> {
+                        if (query["t"]?.trim()?.uppercase() != token) {
+                            respondJson(out, 403, error("That code doesn't match. Check the code on your TV."))
+                            return
+                        }
+                        if (method != "POST") {
+                            respondJson(out, 405, error("Method not allowed."))
+                            return
+                        }
+                        try {
+                            if (path == "/api/sharecode") {
+                                respondJson(out, 200, JSONObject().put("ok", true).put("code", handler.shareCodeForPhone()))
+                            } else {
+                                val code = runCatching { JSONObject(String(body, Charsets.UTF_8)).optString("code") }.getOrDefault("")
+                                respondJson(out, 200, JSONObject().put("ok", true).put("message", handler.restoreFromCode(code)))
                             }
                         } catch (e: CancellationException) {
                             throw e

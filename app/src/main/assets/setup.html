@@ -442,7 +442,13 @@
       <div class="status" id="bkStatus"></div>
     </div>
     <div class="card" style="margin-top:14px">
-      <h2>Make a copy for someone else</h2>
+      <h2>Share a copy with a code</h2>
+      <p>The easy way to set up someone else's TV like yours. Your TV makes a copy (your add-ons, catalogues, Home layout, settings and keys; no IPTV playlists, sign-ins, watch history or profiles), locks it, and gives you a code. Send them the code. On their TV they open Settings → Backup → Restore from a code, or use this page on their phone. The copy is kept for 3 days on a free file host, locked, and the code is the only way to open it, so only send it to the person it's for.</p>
+      <button class="primary" type="button" id="scGo">Get a code</button>
+      <div class="status" id="scStatus"></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Make a copy for someone else as a file</h2>
       <p>Your add-ons, catalogues, Home layout, settings and keys (TorBox, TMDB and the rest), so their TV looks just like yours. It leaves out your IPTV playlists and their logins, your Simkl, Stremio and Nuvio sign-ins, Continue watching, watched, My list, favourites, your stats and your profiles; they start with one fresh profile. Your keys do go across, so only give it to someone you trust. They restore it from this page on their own TV.</p>
       <div class="field">
         <label for="cpPass">Passphrase for the copy (at least 6 characters)</label>
@@ -454,6 +460,16 @@
       </div>
       <button class="primary" type="button" id="cpSave">Download the copy</button>
       <div class="status" id="cpStatus"></div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Restore from a code</h2>
+      <p>Got a code from someone? Type it here and this TV sets itself up from their copy. It replaces what's on the TV now (a copy of how things are is kept first). Axon restarts afterwards.</p>
+      <div class="field">
+        <label for="rcCode">Code</label>
+        <input id="rcCode" type="text" autocomplete="off" autocapitalize="characters" placeholder="B57Y2B-7K2PQ-9XMNR">
+      </div>
+      <button class="primary" type="button" id="rcGo">Restore on TV</button>
+      <div class="status" id="rcStatus"></div>
     </div>
     <div class="card" style="margin-top:14px">
       <h2>Restore a backup on the TV</h2>
@@ -779,6 +795,49 @@
   }
   wireBackup('bk', false);
   wireBackup('cp', true);
+
+  $('scGo').addEventListener('click', async () => {
+    const t = currentToken();
+    if (!t) { boxStatus('scStatus', 'err', 'Enter the code shown on your TV.'); return; }
+    $('scGo').disabled = true;
+    boxStatus('scStatus', 'work', 'Making the copy and uploading it. This can take a moment…');
+    try {
+      const r = await fetch('/api/sharecode?t=' + encodeURIComponent(t), { method: 'POST' });
+      const d = await r.json();
+      if (d.ok) {
+        let copied = '';
+        try { await navigator.clipboard.writeText(d.code); copied = ' (copied)'; } catch (e) {}
+        boxStatus('scStatus', 'ok', 'Your code: ' + d.code + copied + '. Send it to them. It works for 3 days.');
+      } else boxStatus('scStatus', 'err', d.error || "That didn't work.");
+    } catch (e) {
+      boxStatus('scStatus', 'err', "Couldn't reach your TV. Keep your phone on the same Wi-Fi and try again.");
+    } finally {
+      $('scGo').disabled = false;
+    }
+  });
+
+  $('rcGo').addEventListener('click', async () => {
+    const t = currentToken();
+    if (!t) { boxStatus('rcStatus', 'err', 'Enter the code shown on your TV.'); return; }
+    const code = $('rcCode').value.trim();
+    if (!code) { boxStatus('rcStatus', 'err', 'Type the code you were given.'); return; }
+    $('rcGo').disabled = true;
+    boxStatus('rcStatus', 'work', 'Your TV is fetching the copy…');
+    try {
+      const r = await fetch('/api/restorecode?t=' + encodeURIComponent(t), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: code }),
+      });
+      const d = await r.json();
+      if (d.ok) { $('rcCode').value = ''; boxStatus('rcStatus', 'ok', d.message); }
+      else boxStatus('rcStatus', 'err', d.error || "That didn't work.");
+    } catch (e) {
+      boxStatus('rcStatus', 'err', "Couldn't reach your TV. Keep your phone on the same Wi-Fi and try again.");
+    } finally {
+      $('rcGo').disabled = false;
+    }
+  });
 
   $('rsGo').addEventListener('click', async () => {
     const t = currentToken();

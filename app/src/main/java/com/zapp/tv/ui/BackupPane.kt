@@ -44,6 +44,8 @@ import java.util.Locale
 private sealed interface BackupStep {
     data object Create : BackupStep
     data object CreateShare : BackupStep
+    data object EnterCode : BackupStep
+    data class ShowCode(val code: String) : BackupStep
     data class Unlock(val name: String, val read: () -> ByteArray) : BackupStep
     data class Confirm(val json: JSONObject, val passphrase: String, val summary: Backup.Summary) : BackupStep
 }
@@ -60,6 +62,7 @@ private fun sizeText(bytes: Long): String = when {
 internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
     val context = LocalContext.current
     val backup = remember { (context.applicationContext as ZappApp).backup }
+    val shareCode = remember { (context.applicationContext as ZappApp).shareCode }
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf<BackupStep?>(null) }
     var entries by remember { mutableStateOf<List<Backup.Entry>>(emptyList()) }
@@ -93,8 +96,26 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
                 onPhone,
             )
             SettingRow(
-                "Make a copy for someone else",
-                "Your add-ons, catalogues, Home layout, settings and keys, without your sign-ins, watch history, My list, profiles or IPTV playlists. They start fresh. The phone page can send it to your phone.",
+                "Share a copy with a code",
+                "Sets someone else's TV up like yours. You get a code to send them, good for ${com.zapp.tv.data.ShareCode.HOURS} hours. Your add-ons, catalogues, Home layout, settings and keys go across, not your sign-ins, watch history, profiles or IPTV playlists.",
+                SettingValue.Action,
+                {
+                    scope.launch {
+                        vm.busy = "Making a copy to share…"
+                        try {
+                            val code = withContext(Dispatchers.IO) { shareCode.make() }
+                            step = BackupStep.ShowCode(code)
+                        } catch (e: Exception) {
+                            vm.showToast((e as? BackupException)?.message ?: "The copy couldn't be shared.")
+                        } finally {
+                            vm.busy = null
+                        }
+                    }
+                },
+            )
+            SettingRow(
+                "Make a copy for someone else as a file",
+                "The same copy, as a passphrase-locked file instead of a code. The phone page can send it to your phone.",
                 SettingValue.Action,
                 { step = BackupStep.CreateShare },
             )
@@ -118,6 +139,12 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
                     { step = BackupStep.Unlock(whenText(e.at)) { backup.read(e) } },
                 )
             }
+            SettingRow(
+                "Restore from a code",
+                "Got a code from someone? Type it here to set this TV up from their copy.",
+                SettingValue.Action,
+                { step = BackupStep.EnterCode },
+            )
             SettingRow(
                 "Restore from your phone",
                 "Opens the phone page, where you can send a backup file from your phone to this TV.",
@@ -179,6 +206,20 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
                     reload++
                 } catch (e: Exception) {
                     fail((e as? BackupException)?.message ?: "The copy couldn't be saved.")
+                } finally {
+                    vm.busy = null
+                }
+            }
+        }
+        is BackupStep.ShowCode -> ShowCodeDialog(s.code, onClose = { step = null })
+        BackupStep.EnterCode -> EnterCodeDialog(onClose = { step = null }) { code, fail ->
+            scope.launch {
+                vm.busy = "Fetching the copy…"
+                try {
+                    val (json, secret) = withContext(Dispatchers.IO) { shareCode.fetch(code) }
+                    step = BackupStep.Confirm(json, secret, backup.summary(json))
+                } catch (e: Exception) {
+                    fail((e as? BackupException)?.message ?: "That code didn't work.")
                 } finally {
                     vm.busy = null
                 }
@@ -268,6 +309,78 @@ private fun PassphraseDialog(
 }
 
 @Composable
+private fun ShowCodeDialog(code: String, onClose: () -> Unit) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(60)
+        first.tryRequest()
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier.wrapFocus()
+                .width(560.dp)
+                .clip(Shapes.Panel)
+                .background(ZappColors.Panel)
+                .padding(horizontal = 24.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Your code", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
+            Text(
+                code,
+                fontSize = TextSize.Title,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                letterSpacing = 2.sp,
+            )
+            Text(
+                "Send this to them. It works for ${com.zapp.tv.data.ShareCode.HOURS} hours. On their TV they open Settings, Backup, Restore from a code (or the phone page). Anyone with the code can open the copy, so only send it to the person it's for.",
+                color = ZappColors.Dim,
+                fontSize = TextSize.Small,
+                lineHeight = 18.sp,
+            )
+            ZButton("Done", onClose, style = ButtonStyle.Primary, focusRequester = first)
+        }
+    }
+}
+
+@Composable
+private fun EnterCodeDialog(onClose: () -> Unit, onDone: (code: String, fail: (String) -> Unit) -> Unit) {
+    var code by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(60)
+        first.tryRequest()
+    }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier.wrapFocus()
+                .width(520.dp)
+                .clip(Shapes.Panel)
+                .background(ZappColors.Panel)
+                .padding(horizontal = 24.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Restore from a code", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Type the code you were given. It looks like B57Y2B-7K2PQ-9XMNR. Capital letters or small, dashes or not.",
+                color = ZappColors.Dim,
+                fontSize = TextSize.Small,
+                lineHeight = 18.sp,
+            )
+            TvTextField("Code", code, { code = it; problem = null }, placeholder = "B57Y2B-7K2PQ-9XMNR", last = true, focusRequester = first)
+            problem?.let { Text(it, color = ZappColors.Error, fontSize = TextSize.Small) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ZButton("Open", {
+                    if (code.isBlank()) problem = "Type the code first." else onDone(code) { problem = it }
+                }, style = ButtonStyle.Primary)
+                ZButton("Cancel", onClose)
+            }
+        }
+    }
+}
+
+@Composable
 private fun ConfirmRestoreDialog(summary: Backup.Summary, onClose: () -> Unit, onRestore: () -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -296,7 +409,7 @@ private fun ConfirmRestoreDialog(summary: Backup.Summary, onClose: () -> Unit, o
             )
             if (summary.shared) {
                 Text(
-                    "This is a copy made for someone else, so it has no profiles, watch history, sign-ins or IPTV playlists. Restoring it here replaces yours with a blank profile and removes your playlists.",
+                    "This is a copy made for someone else, so it has no profiles, watch history, sign-ins or IPTV playlists. Restoring it replaces those on this TV with a blank start.",
                     color = ZappColors.Dim,
                     fontSize = TextSize.Small,
                     lineHeight = 18.sp,

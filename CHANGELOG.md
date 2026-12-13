@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.70
+
+**Share a copy with a code, instead of a file.**
+
+- **Backup → Share a copy with a code** (also on the phone page, under Backup): makes the same copy for someone else as 0.99.69 (add-ons, catalogues, Home layout, settings and keys; no IPTV playlists, sign-ins, watch history or profiles), locks it with a random secret, and gives you a code like `B57Y2B-7K2PQ-9XMNR` to send them. No file to save or pick.
+- **Restore from a code** (Settings → Backup, or the phone page on their TV): type the code and the TV fetches the copy and sets itself up.
+- How it works: the locked copy is uploaded to Litterbox, a free temporary file host, which keeps it for 72 hours. The host only ever holds the locked file, and the code is the only way to open it, so send it only to the person it's for. The file route from 0.99.69 is still there if the host is down.
+- Not tried on a real TV, and not tried against the real file host (it only builds here, and the host can't be reached from where this was made). If the code doesn't work, Axon says why, and the file route still does.
+
 ## 0.99.69
 
 **Make a copy for someone else.**

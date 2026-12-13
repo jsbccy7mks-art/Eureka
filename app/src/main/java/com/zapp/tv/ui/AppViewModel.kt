@@ -1021,6 +1021,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         }
     }
 
+    override suspend fun shareCodeForPhone(): String = withContext(Dispatchers.Main) {
+        if (busy != null) fail("Your TV is busy right now. Try again in a moment.")
+        busy = "Making a copy to share…"
+        try {
+            val code = withContext(Dispatchers.IO) { zapp.shareCode.make() }
+            showToast("Code ready")
+            code
+        } finally {
+            busy = null
+        }
+    }
+
+    override suspend fun restoreFromCode(code: String): String = withContext(Dispatchers.Main) {
+        if (busy != null) fail("Your TV is busy right now. Try again in a moment.")
+        busy = "Restoring from the code…"
+        try {
+            withContext(Dispatchers.IO) {
+                val (json, secret) = zapp.shareCode.fetch(code)
+                zapp.backup.restore(json, secret)
+            }
+        } catch (e: Exception) {
+            busy = null
+            throw e
+        }
+        busy = "Restored. Axon is restarting…"
+        viewModelScope.launch { delay(1_500); zapp.backup.restart() }
+        "Restored. Your TV is restarting Axon with the copy."
+    }
+
     override suspend fun restoreFromPhone(bytes: ByteArray, passphrase: String): String = withContext(Dispatchers.Main) {
         if (busy != null) fail("Your TV is busy right now. Try again in a moment.")
         busy = "Restoring the backup from your phone…"
