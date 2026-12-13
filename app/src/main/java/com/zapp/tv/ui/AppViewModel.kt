@@ -1021,13 +1021,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         }
     }
 
-    override suspend fun shareCodeForPhone(): String = withContext(Dispatchers.Main) {
+    override suspend fun shareCodeForPhone(): Pair<String, Int> = withContext(Dispatchers.Main) {
         if (busy != null) fail("Your TV is busy right now. Try again in a moment.")
         busy = "Making a copy to share…"
         try {
-            val code = withContext(Dispatchers.IO) { zapp.shareCode.make() }
+            val made = withContext(Dispatchers.IO) { zapp.shareCode.make() }
             showToast("Code ready")
-            code
+            made.code to made.hours
         } finally {
             busy = null
         }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.72
+
+**Sharing with a code: a second file host as a fallback.**
+
+- **Share a copy with a code** now tries Litterbox first (code like `B57Y2B-7K2PQ-9XMNR`, kept 72 hours) and, if that refuses, tfLink (a longer code starting `T-`, kept 7 days). Paste the long one rather than typing it.
+- **Restore from a code** understands both kinds.
+- If both hosts refuse, the message says what each one answered, with the web page styling stripped out.
+- Not tried against the real hosts or on a TV; it only builds here. The file route (Make a copy for someone else as a file) still works either way.
+
 ## 0.99.71
 
 **Sharing with a code: gentler upload, clearer errors.**

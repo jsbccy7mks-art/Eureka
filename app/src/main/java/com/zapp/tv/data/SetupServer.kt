@@ -41,7 +41,7 @@ class SetupServer(private val context: Context, private val handler: Handler) {
         /** A new backup locked with [passphrase]: its file name and bytes (a copy without your sign-ins and history when [forSomeoneElse]). */
         suspend fun backupForPhone(passphrase: String, forSomeoneElse: Boolean = false): Pair<String, ByteArray> = throw IllegalStateException("Backups aren't available.")
         /** Makes a copy for someone else, uploads it, and returns the code that opens it. */
-        suspend fun shareCodeForPhone(): String = throw IllegalStateException("Backups aren't available.")
+        suspend fun shareCodeForPhone(): Pair<String, Int> = throw IllegalStateException("Backups aren't available.")
         /** Restores the copy a code points to; Axon restarts shortly after answering. */
         suspend fun restoreFromCode(code: String): String = throw IllegalStateException("Backups aren't available.")
         /** Restores a backup sent from the phone; Axon restarts shortly after answering. */
@@ -266,7 +266,8 @@ class SetupServer(private val context: Context, private val handler: Handler) {
                         }
                         try {
                             if (path == "/api/sharecode") {
-                                respondJson(out, 200, JSONObject().put("ok", true).put("code", handler.shareCodeForPhone()))
+                                val (code, hours) = handler.shareCodeForPhone()
+                                respondJson(out, 200, JSONObject().put("ok", true).put("code", code).put("hours", hours))
                             } else {
                                 val code = runCatching { JSONObject(String(body, Charsets.UTF_8)).optString("code") }.getOrDefault("")
                                 respondJson(out, 200, JSONObject().put("ok", true).put("message", handler.restoreFromCode(code)))

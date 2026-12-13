@@ -443,7 +443,7 @@
     </div>
     <div class="card" style="margin-top:14px">
       <h2>Share a copy with a code</h2>
-      <p>The easy way to set up someone else's TV like yours. Your TV makes a copy (your add-ons, catalogues, Home layout, settings and keys; no IPTV playlists, sign-ins, watch history or profiles), locks it, and gives you a code. Send them the code. On their TV they open Settings → Backup → Restore from a code, or use this page on their phone. The copy is kept for 3 days on a free file host, locked, and the code is the only way to open it, so only send it to the person it's for.</p>
+      <p>The easy way to set up someone else's TV like yours. Your TV makes a copy (your add-ons, catalogues, Home layout, settings and keys; no IPTV playlists, sign-ins, watch history or profiles), locks it, and gives you a code. Send them the code. On their TV they open Settings → Backup → Restore from a code, or use this page on their phone. The copy is kept for a few days (3 to 7) on a free file host, locked, and the code is the only way to open it, so only send it to the person it's for.</p>
       <button class="primary" type="button" id="scGo">Get a code</button>
       <div class="status" id="scStatus"></div>
     </div>
@@ -807,7 +807,8 @@
       if (d.ok) {
         let copied = '';
         try { await navigator.clipboard.writeText(d.code); copied = ' (copied)'; } catch (e) {}
-        boxStatus('scStatus', 'ok', 'Your code: ' + d.code + copied + '. Send it to them. It works for 3 days.');
+        const lasts = d.hours >= 48 && d.hours % 24 === 0 ? (d.hours / 24) + ' days' : d.hours + ' hours';
+        boxStatus('scStatus', 'ok', 'Your code: ' + d.code + copied + '. Send it to them. It works for ' + lasts + '.');
       } else boxStatus('scStatus', 'err', d.error || "That didn't work.");
     } catch (e) {
       boxStatus('scStatus', 'err', "Couldn't reach your TV. Keep your phone on the same Wi-Fi and try again.");

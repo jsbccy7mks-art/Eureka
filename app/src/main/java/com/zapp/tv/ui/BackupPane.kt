@@ -45,7 +45,7 @@ private sealed interface BackupStep {
     data object Create : BackupStep
     data object CreateShare : BackupStep
     data object EnterCode : BackupStep
-    data class ShowCode(val code: String) : BackupStep
+    data class ShowCode(val made: com.zapp.tv.data.ShareCode.Made) : BackupStep
     data class Unlock(val name: String, val read: () -> ByteArray) : BackupStep
     data class Confirm(val json: JSONObject, val passphrase: String, val summary: Backup.Summary) : BackupStep
 }
@@ -97,14 +97,14 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
             )
             SettingRow(
                 "Share a copy with a code",
-                "Sets someone else's TV up like yours. You get a code to send them, good for ${com.zapp.tv.data.ShareCode.HOURS} hours. Your add-ons, catalogues, Home layout, settings and keys go across, not your sign-ins, watch history, profiles or IPTV playlists.",
+                "Sets someone else's TV up like yours. You get a code to send them, good for a few days. Your add-ons, catalogues, Home layout, settings and keys go across, not your sign-ins, watch history, profiles or IPTV playlists.",
                 SettingValue.Action,
                 {
                     scope.launch {
                         vm.busy = "Making a copy to share…"
                         try {
-                            val code = withContext(Dispatchers.IO) { shareCode.make() }
-                            step = BackupStep.ShowCode(code)
+                            val made = withContext(Dispatchers.IO) { shareCode.make() }
+                            step = BackupStep.ShowCode(made)
                         } catch (e: Exception) {
                             vm.showToast((e as? BackupException)?.message ?: "The copy couldn't be shared.")
                         } finally {
@@ -211,7 +211,7 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
                 }
             }
         }
-        is BackupStep.ShowCode -> ShowCodeDialog(s.code, onClose = { step = null })
+        is BackupStep.ShowCode -> ShowCodeDialog(s.made, onClose = { step = null })
         BackupStep.EnterCode -> EnterCodeDialog(onClose = { step = null }) { code, fail ->
             scope.launch {
                 vm.busy = "Fetching the copy…"
@@ -309,7 +309,8 @@ private fun PassphraseDialog(
 }
 
 @Composable
-private fun ShowCodeDialog(code: String, onClose: () -> Unit) {
+private fun ShowCodeDialog(made: com.zapp.tv.data.ShareCode.Made, onClose: () -> Unit) {
+    val lasts = if (made.hours >= 48 && made.hours % 24 == 0) "${made.hours / 24} days" else "${made.hours} hours"
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(60)
@@ -326,14 +327,14 @@ private fun ShowCodeDialog(code: String, onClose: () -> Unit) {
         ) {
             Text("Your code", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
             Text(
-                code,
-                fontSize = TextSize.Title,
+                made.code,
+                fontSize = if (made.code.length > 30) TextSize.Body else TextSize.Title,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 letterSpacing = 2.sp,
             )
             Text(
-                "Send this to them. It works for ${com.zapp.tv.data.ShareCode.HOURS} hours. On their TV they open Settings, Backup, Restore from a code (or the phone page). Anyone with the code can open the copy, so only send it to the person it's for.",
+                "Send this to them. It works for $lasts. On their TV they open Settings, Backup, Restore from a code (or the phone page). Anyone with the code can open the copy, so only send it to the person it's for.",
                 color = ZappColors.Dim,
                 fontSize = TextSize.Small,
                 lineHeight = 18.sp,
