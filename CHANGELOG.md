@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.73
+
+**Restore from a link, and the code sharing is gone.**
+
+- **Restore from a link** (Settings → Backup, and the phone page): paste the link to a backup file on Google Drive or Dropbox (shared with "anyone with the link"), type the passphrase, and the TV fetches the file and restores from it. Drive and Dropbox share links are turned into direct downloads; any other link that goes straight to the file works too. If a link opens a web page instead of the file, Axon says so.
+- To set up someone else's TV: Make a copy for someone else (as before, a file without your sign-ins, watch history, profiles or IPTV playlists), put the file on Drive or Dropbox, and send them the link and the passphrase.
+- Removed: Share a copy with a code and Restore from a code (0.99.70 to 0.99.72). The free file hosts they relied on didn't work.
+- Not tried on a real TV, and not tried against Google Drive or Dropbox (it only builds here).
+
 ## 0.99.72
 
 **Sharing with a code: a second file host as a fallback.**

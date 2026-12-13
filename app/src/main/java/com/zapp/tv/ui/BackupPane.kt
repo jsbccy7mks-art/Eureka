@@ -44,8 +44,7 @@ import java.util.Locale
 private sealed interface BackupStep {
     data object Create : BackupStep
     data object CreateShare : BackupStep
-    data object EnterCode : BackupStep
-    data class ShowCode(val made: com.zapp.tv.data.ShareCode.Made) : BackupStep
+    data object EnterLink : BackupStep
     data class Unlock(val name: String, val read: () -> ByteArray) : BackupStep
     data class Confirm(val json: JSONObject, val passphrase: String, val summary: Backup.Summary) : BackupStep
 }
@@ -62,7 +61,7 @@ private fun sizeText(bytes: Long): String = when {
 internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
     val context = LocalContext.current
     val backup = remember { (context.applicationContext as ZappApp).backup }
-    val shareCode = remember { (context.applicationContext as ZappApp).shareCode }
+    val backupLink = remember { (context.applicationContext as ZappApp).backupLink }
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf<BackupStep?>(null) }
     var entries by remember { mutableStateOf<List<Backup.Entry>>(emptyList()) }
@@ -96,26 +95,8 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
                 onPhone,
             )
             SettingRow(
-                "Share a copy with a code",
-                "Sets someone else's TV up like yours. You get a code to send them, good for a few days. Your add-ons, catalogues, Home layout, settings and keys go across, not your sign-ins, watch history, profiles or IPTV playlists.",
-                SettingValue.Action,
-                {
-                    scope.launch {
-                        vm.busy = "Making a copy to share…"
-                        try {
-                            val made = withContext(Dispatchers.IO) { shareCode.make() }
-                            step = BackupStep.ShowCode(made)
-                        } catch (e: Exception) {
-                            vm.showToast((e as? BackupException)?.message ?: "The copy couldn't be shared.")
-                        } finally {
-                            vm.busy = null
-                        }
-                    }
-                },
-            )
-            SettingRow(
-                "Make a copy for someone else as a file",
-                "The same copy, as a passphrase-locked file instead of a code. The phone page can send it to your phone.",
+                "Make a copy for someone else",
+                "Your add-ons, catalogues, Home layout, settings and keys, without your sign-ins, watch history, My list, profiles or IPTV playlists, as a passphrase-locked file. They start fresh. The phone page can send it to your phone.",
                 SettingValue.Action,
                 { step = BackupStep.CreateShare },
             )
@@ -140,10 +121,10 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
                 )
             }
             SettingRow(
-                "Restore from a code",
-                "Got a code from someone? Type it here to set this TV up from their copy.",
+                "Restore from a link",
+                "Got a link to a backup on Google Drive or Dropbox? Enter it with the passphrase. Pasting is easier on the phone page.",
                 SettingValue.Action,
-                { step = BackupStep.EnterCode },
+                { step = BackupStep.EnterLink },
             )
             SettingRow(
                 "Restore from your phone",
@@ -211,15 +192,14 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
                 }
             }
         }
-        is BackupStep.ShowCode -> ShowCodeDialog(s.made, onClose = { step = null })
-        BackupStep.EnterCode -> EnterCodeDialog(onClose = { step = null }) { code, fail ->
+        BackupStep.EnterLink -> EnterLinkDialog(onClose = { step = null }) { link, pass, fail ->
             scope.launch {
-                vm.busy = "Fetching the copy…"
+                vm.busy = "Fetching the backup…"
                 try {
-                    val (json, secret) = withContext(Dispatchers.IO) { shareCode.fetch(code) }
-                    step = BackupStep.Confirm(json, secret, backup.summary(json))
+                    val json = withContext(Dispatchers.IO) { Backup.open(backupLink.download(link), pass) }
+                    step = BackupStep.Confirm(json, pass, backup.summary(json))
                 } catch (e: Exception) {
-                    fail((e as? BackupException)?.message ?: "That code didn't work.")
+                    fail((e as? BackupException)?.message ?: "That link didn't work.")
                 } finally {
                     vm.busy = null
                 }
@@ -309,8 +289,10 @@ private fun PassphraseDialog(
 }
 
 @Composable
-private fun ShowCodeDialog(made: com.zapp.tv.data.ShareCode.Made, onClose: () -> Unit) {
-    val lasts = if (made.hours >= 48 && made.hours % 24 == 0) "${made.hours / 24} days" else "${made.hours} hours"
+private fun EnterLinkDialog(onClose: () -> Unit, onDone: (link: String, passphrase: String, fail: (String) -> Unit) -> Unit) {
+    var link by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(60)
@@ -325,55 +307,24 @@ private fun ShowCodeDialog(made: com.zapp.tv.data.ShareCode.Made, onClose: () ->
                 .padding(horizontal = 24.dp, vertical = 22.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Your code", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
+            Text("Restore from a link", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
             Text(
-                made.code,
-                fontSize = if (made.code.length > 30) TextSize.Body else TextSize.Title,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                letterSpacing = 2.sp,
-            )
-            Text(
-                "Send this to them. It works for $lasts. On their TV they open Settings, Backup, Restore from a code (or the phone page). Anyone with the code can open the copy, so only send it to the person it's for.",
+                "Enter the link to the backup file (Google Drive or Dropbox, shared with anyone who has the link) and the passphrase it was locked with. The phone page makes pasting easier.",
                 color = ZappColors.Dim,
                 fontSize = TextSize.Small,
                 lineHeight = 18.sp,
             )
-            ZButton("Done", onClose, style = ButtonStyle.Primary, focusRequester = first)
-        }
-    }
-}
-
-@Composable
-private fun EnterCodeDialog(onClose: () -> Unit, onDone: (code: String, fail: (String) -> Unit) -> Unit) {
-    var code by remember { mutableStateOf("") }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(60)
-        first.tryRequest()
-    }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
-        Column(
-            Modifier.wrapFocus()
-                .width(520.dp)
-                .clip(Shapes.Panel)
-                .background(ZappColors.Panel)
-                .padding(horizontal = 24.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Restore from a code", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Type the code you were given. It looks like B57Y2B-7K2PQ-9XMNR. Capital letters or small, dashes or not.",
-                color = ZappColors.Dim,
-                fontSize = TextSize.Small,
-                lineHeight = 18.sp,
-            )
-            TvTextField("Code", code, { code = it; problem = null }, placeholder = "B57Y2B-7K2PQ-9XMNR", last = true, focusRequester = first)
+            TvTextField("Link", link, { link = it; problem = null }, placeholder = "https://drive.google.com/file/d/…", focusRequester = first)
+            TvTextField("Passphrase", pass, { pass = it; problem = null }, password = true, last = true)
             problem?.let { Text(it, color = ZappColors.Error, fontSize = TextSize.Small) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ZButton("Open", {
-                    if (code.isBlank()) problem = "Type the code first." else onDone(code) { problem = it }
+                    problem = when {
+                        link.isBlank() -> "Enter the link first."
+                        pass.isEmpty() -> "Enter the passphrase."
+                        else -> null
+                    }
+                    if (problem == null) onDone(link, pass) { problem = it }
                 }, style = ButtonStyle.Primary)
                 ZButton("Cancel", onClose)
             }
