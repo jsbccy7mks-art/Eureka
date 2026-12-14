@@ -133,6 +133,8 @@ fun ClipBackdrop(
     shade: Brush? = Brush.horizontalGradient(listOf(Color(0xD0000000), Color(0xE8000000))),
     edge: Color? = MusicPageDark,
     tint: Color? = null,
+    /** How much of the dimming is left, 1 for all of it. Read while drawing, so it can change smoothly. */
+    dim: () -> Float = { 1f },
 ) {
     val context = LocalContext.current
     val player = remember(url) {
@@ -173,7 +175,13 @@ fun ClipBackdrop(
             onRelease = { view -> player.clearVideoTextureView(view) },
             modifier = Modifier.requiredSize(w, h),
         )
-        BackdropOverlay(shade, tint, edge, Modifier.fillMaxSize())
+        BackdropOverlay(
+            shade, tint, edge,
+            Modifier.fillMaxSize().graphicsLayer {
+                this.alpha = dim()
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+            },
+        )
     }
 }
 
@@ -194,6 +202,8 @@ fun MusicVideoBackdrop(
     shade: Brush? = Brush.horizontalGradient(listOf(Color(0xD0000000), Color(0xE8000000))),
     edge: Color? = MusicPageDark,
     tint: Color? = null,
+    /** How much of the dimming is left, 1 for all of it. Read while drawing, so it can change smoothly. */
+    dim: () -> Float = { 1f },
     /** Called when YouTube won't give (or won't play) this video, so the caller can show something else. */
     onUnavailable: () -> Unit = {},
 ) {
@@ -221,7 +231,13 @@ fun MusicVideoBackdrop(
             )
             if (shade != null || edge != null || tint != null) {
                 val a by animateFloatAsState(if (shown) 1f else 0f, tween(900), label = "dim")
-                BackdropOverlay(shade, tint, edge, Modifier.fillMaxSize().graphicsLayer { alpha = a })
+                BackdropOverlay(
+                    shade, tint, edge,
+                    Modifier.fillMaxSize().graphicsLayer {
+                        alpha = a * dim()
+                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                    },
+                )
             }
         }
         // Stay within a moment of the song (a different cut of it is fine: it just re-joins now and then).

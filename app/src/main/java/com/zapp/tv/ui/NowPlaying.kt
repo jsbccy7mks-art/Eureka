@@ -152,10 +152,21 @@ private fun clock(ms: Long): String {
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s / 60) % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
+/** How long a song plays over its video before the cover and the buttons go down into the strip. */
+private const val DOCK_AFTER_MS = 10_000L
+
+/** The remote's buttons that wake the player from the strip (that first press only wakes it). */
+private val DockWakeKeys = setOf(
+    Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight,
+    Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Menu,
+)
+
 /**
  * Now Playing: the cover on the left (it settles back a little while paused), the song on the right
  * with the seek bar, the play buttons (stop at their end) and a row of buttons, what's next underneath,
- * all over the music video, or a slow wash of the cover's own colours.
+ * all over the music video, or a slow wash of the cover's own colours. Ten seconds into a song over its
+ * video, the cover and the buttons slide down into a slim strip (cover, song, quality, progress) so the
+ * video shows; a press of the remote brings them back.
  */
 @Composable
 fun NowPlayingScreen(
@@ -174,7 +185,6 @@ fun NowPlayingScreen(
     val playFocus = remember { FocusRequester() }
     val lyricsFocus = remember { FocusRequester() }
     val lyricsPane = remember { FocusRequester() }
-    val videoFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(80)
         // Opened with the lyrics already showing, the play button is hidden: start on the lyrics
@@ -234,7 +244,7 @@ fun NowPlayingScreen(
         }
     }
 
-    // After a video watched full screen closes, focus comes back to its button.
+    // After a video watched full screen (from an artist's page) closes, focus comes back to the play button.
     var wasWatching by remember { mutableStateOf(false) }
     LaunchedEffect(music.watching) {
         if (music.watching != null) {
@@ -242,7 +252,7 @@ fun NowPlayingScreen(
         } else if (wasWatching) {
             wasWatching = false
             delay(150)
-            if (pick?.canWatch == true) videoFocus.tryRequest() else playFocus.tryRequest()
+            playFocus.tryRequest()
         }
     }
 
@@ -267,6 +277,34 @@ fun NowPlayingScreen(
     // With a video behind the page the colour wash is hidden, so it stops drifting: redrawing it on
     // every frame behind a video is wasted work on a weak box.
     val videoBehind = music.watching == null && (pick != null || music.stream?.video != null)
+    // Ten seconds into a song over its video, the cover and the buttons slide down into a slim strip along
+    // the bottom and the video's dimming eases off, so the video can be seen. A press of the arrows or OK
+    // brings them back (that first press only wakes them, it isn't used on them); ten quiet seconds send
+    // them down again. Not while paused, with the lyrics open, or with the queue or stream info open.
+    var docked by remember { mutableStateOf(false) }
+    // When a button was last pressed. A plain holder, not state: a held arrow key (seeking) repeats many
+    // times a second, and nothing on this screen should be redrawn for each.
+    val lastPress = remember { longArrayOf(0L) }
+    val swallowed = remember { mutableSetOf<Key>() }
+    val canDock = (music.playing || music.preparing != null) && videoBehind && !music.showLyrics && !info && !queueOpen
+    // A new song, or playing again after a pause or a closed panel, starts with the full player up.
+    LaunchedEffect(canDock, t.id) {
+        docked = false
+        if (!canDock) return@LaunchedEffect
+        lastPress[0] = System.currentTimeMillis()
+        while (true) {
+            val left = lastPress[0] + DOCK_AFTER_MS - System.currentTimeMillis()
+            if (left > 0) {
+                delay(left)
+            } else {
+                docked = true
+                delay(400)
+            }
+        }
+    }
+    val dock by animateFloatAsState(if (docked) 1f else 0f, tween(if (docked) 700 else 250), label = "dock")
+    // How much of the video's dimming is left. Read while drawing, so the slide doesn't redraw this screen.
+    val dimLevel: () -> Float = { 1f - 0.65f * dock }
     // A page with nothing focused can't be used at all (only Back works). If focus is ever lost, it goes
     // back to where you were: the play button or the lyrics.
     var screenFocused by remember { mutableStateOf(false) }
@@ -280,16 +318,39 @@ fun NowPlayingScreen(
             }
         }
     }
-    Box(Modifier.fillMaxSize().onFocusChanged { screenFocused = it.hasFocus }.trapFocus()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { e ->
+                val k = e.key
+                // Back is never held up: it leaves Now Playing as it always did.
+                if (k == Key.Back) return@onPreviewKeyEvent false
+                if (e.type == KeyEventType.KeyUp) return@onPreviewKeyEvent swallowed.remove(k)
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                // A fresh press (not a held key repeating) is never a leftover of an earlier wake.
+                if (e.nativeKeyEvent.repeatCount == 0) swallowed.remove(k)
+                if (docked && k in DockWakeKeys) {
+                    // The press that wakes the player isn't also used on it.
+                    swallowed.add(k)
+                    docked = false
+                    lastPress[0] = System.currentTimeMillis()
+                    return@onPreviewKeyEvent true
+                }
+                lastPress[0] = System.currentTimeMillis()
+                k in swallowed
+            }
+            .onFocusChanged { screenFocused = it.hasFocus }
+            .trapFocus(),
+    ) {
         ColourWash(colors, music.playing && !videoBehind)
         // The song's music video, silent behind everything, when the add-on has one; else YouTube
         // Music's video for it, or a looping clip of the artist.
         if (music.watching == null) {
-            music.stream?.video?.let { v -> BackgroundVideo(music, v) }
+            music.stream?.video?.let { v -> BackgroundVideo(music, v, dimLevel) }
             pick?.let { p ->
                 androidx.compose.runtime.key(p.clipUrl, p.id) {
                     if (p.clipUrl != null) {
-                        ClipBackdrop(p.clipUrl, Modifier.fillMaxSize(), paused = !music.playing, tint = songTint)
+                        ClipBackdrop(p.clipUrl, Modifier.fillMaxSize(), paused = !music.playing, tint = songTint, dim = dimLevel)
                     } else if (p.id != null) {
                         // If YouTube won't give the video (it goes quiet now and then), Apple's preview of it stands in.
                         var unavailable by remember { mutableStateOf(false) }
@@ -297,12 +358,12 @@ fun NowPlayingScreen(
                             value = if (unavailable) runCatching { app.musicDiscovery.videoPreview(t.title, t.artist) }.getOrNull() else null
                         }
                         if (unavailable) {
-                            stand?.let { ClipBackdrop(it, Modifier.fillMaxSize(), paused = !music.playing, tint = songTint) }
+                            stand?.let { ClipBackdrop(it, Modifier.fillMaxSize(), paused = !music.playing, tint = songTint, dim = dimLevel) }
                         } else {
                             MusicVideoBackdrop(
                                 p.id, Modifier.fillMaxSize(), music = music, follow = p.follow,
                                 startMs = if (p.follow) 0L else 25_000L, paused = !music.playing,
-                                tint = songTint, onUnavailable = { unavailable = true },
+                                tint = songTint, dim = dimLevel, onUnavailable = { unavailable = true },
                             )
                         }
                     }
@@ -311,8 +372,15 @@ fun NowPlayingScreen(
         }
         val cinema = LookState.look == Look.Cinema
         // The cover and the controls sit together in the middle of the page, the video showing round them.
+        // Down in the strip they fade away (still in place, so focus stays where it was).
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 72.dp, vertical = 40.dp),
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    this.alpha = 1f - dock
+                    translationY = dock * 48.dp.toPx()
+                }
+                .padding(horizontal = 72.dp, vertical = 40.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -481,7 +549,7 @@ fun NowPlayingScreen(
                             }
                         }
                         Spacer(Modifier.height(12.dp))
-                        // Like, lyrics, queue, video, radio and ⓘ (where it's playing from).
+                        // Like, lyrics, queue, radio and ⓘ (where it's playing from).
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -493,16 +561,6 @@ fun NowPlayingScreen(
                             }
                             MusicRoundButton(MusicIcon.Lyrics, 40.dp, on = music.showLyrics, focusRequester = lyricsFocus) { music.showLyrics = !music.showLyrics }
                             MusicRoundButton(MusicIcon.Queue, 40.dp, on = queueOpen) { queueOpen = true }
-                            // Watch the song's music video full screen, with its sound: the full one from YouTube
-                            // (Apple's short preview stands in if that won't play), or just the preview.
-                            pick?.takeIf { it.canWatch }?.let { p ->
-                                MusicRoundButton(MusicIcon.Video, 40.dp, focusRequester = videoFocus) {
-                                    music.watch(
-                                        if (p.watchId != null) t.copy(id = p.watchId, streamUrl = p.clipUrl)
-                                        else t.copy(addonId = com.zapp.tv.data.MusicDiscovery.CLIP, streamUrl = p.clipUrl),
-                                    )
-                                }
-                            }
                             MusicRoundButton(MusicIcon.Radio, 40.dp) { music.startRadio(t) }
                             MusicRoundButton(MusicIcon.Info, 40.dp, on = info) { info = !info }
                         }
@@ -529,6 +587,82 @@ fun NowPlayingScreen(
                 }
             }
         }
+        // ---- the strip the cover and the buttons go down into, over the video
+        androidx.compose.animation.AnimatedVisibility(
+            visible = docked,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = androidx.compose.animation.fadeIn(tween(700)) + androidx.compose.animation.slideInVertically(tween(700)) { it / 3 },
+            exit = androidx.compose.animation.fadeOut(tween(200)),
+        ) {
+            DockStrip(t, music.stream?.quality, position, duration)
+        }
+    }
+}
+
+/**
+ * The strip along the bottom while the video has the page: a small cover, the song and artist, the quality
+ * tag (Lossless...) and a thin progress line with the time played and the length. Nothing in it takes
+ * focus: a press of the remote brings the full player back.
+ */
+@Composable
+private fun DockStrip(
+    t: com.zapp.tv.data.MusicTrack,
+    quality: String?,
+    positionState: androidx.compose.runtime.LongState,
+    durationState: androidx.compose.runtime.LongState,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6070810))))
+            .padding(start = 72.dp, end = 72.dp, top = 56.dp, bottom = 26.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).clip(lookShape(RoundedCornerShape(8.dp))).background(Color(0xFF1A1C24))) {
+                t.artwork?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        t.title,
+                        fontSize = TextSize.Heading,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (quality != null) {
+                        Spacer(Modifier.width(10.dp))
+                        QualityTag(quality, small = true)
+                    }
+                }
+                if (t.artist.isNotBlank()) {
+                    Text(t.artist, fontSize = TextSize.Small, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        DockProgress(positionState, durationState)
+    }
+}
+
+/** The strip's progress line, with the time played at one end and the song's length at the other. */
+@Composable
+private fun DockProgress(positionState: androidx.compose.runtime.LongState, durationState: androidx.compose.runtime.LongState) {
+    val position = positionState.longValue
+    val duration = durationState.longValue
+    val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val cinema = LookState.look == Look.Cinema
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(clock(position), fontSize = TextSize.Label, color = Color.White.copy(alpha = 0.7f))
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.25f))) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(if (cinema) LookState.Gold else Color.White.copy(alpha = 0.9f)))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(if (duration > 0) clock(duration) else "", fontSize = TextSize.Label, color = Color.White.copy(alpha = 0.7f))
     }
 }
 
@@ -734,7 +868,7 @@ private fun LyricsView(lyrics: com.zapp.tv.data.Lyrics?, position: androidx.comp
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun BackgroundVideo(music: MusicPlayer, v: com.zapp.tv.data.MusicVideo) {
+private fun BackgroundVideo(music: MusicPlayer, v: com.zapp.tv.data.MusicVideo, dim: () -> Float = { 1f }) {
     val context = LocalContext.current
     val player = remember(v.url) {
         androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
@@ -774,23 +908,33 @@ private fun BackgroundVideo(music: MusicPlayer, v: com.zapp.tv.data.MusicVideo) 
             update = { view -> player.setVideoTextureView(view) },
             modifier = Modifier.fillMaxSize(),
         )
-        // Darker on the right where the words are, lighter over the left.
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xD0000000), Color(0xE8000000)))))
+        // Darker on the right where the words are, lighter over the left (and lighter all over while the
+        // player is down in the strip).
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    this.alpha = dim()
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                }
+                .background(Brush.horizontalGradient(listOf(Color(0xD0000000), Color(0xE8000000)))),
+        )
     }
 }
 
 @Composable
-private fun QualityTag(text: String) {
+private fun QualityTag(text: String, small: Boolean = false) {
     Text(
         text.uppercase(),
-        fontSize = TextSize.Tag,
+        fontSize = if (small) 9.sp else TextSize.Tag,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 1.2.sp,
+        letterSpacing = if (small) 1.sp else 1.2.sp,
         color = Color.White.copy(alpha = 0.85f),
+        maxLines = 1,
         modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
+            .clip(RoundedCornerShape(if (small) 4.dp else 5.dp))
             .background(Color(0x26FFFFFF))
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .padding(horizontal = if (small) 6.dp else 7.dp, vertical = if (small) 2.dp else 3.dp),
     )
 }
 

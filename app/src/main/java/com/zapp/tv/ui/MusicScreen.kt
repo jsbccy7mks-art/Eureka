@@ -281,14 +281,14 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                 // What's playing, in the top right: cover, song, play/pause, next, stop.
                 if (music.current != null && !music.fullScreen) MusicMiniBar(music) { tabsFocus.tryRequest() }
             }
-            Text(
-                (listOfNotNull(com.zapp.tv.data.YouTubeMusic.NAME.takeIf { vm.ytMusic.enabled }) + addons.map { it.name }).let { from ->
-                    if (from.isEmpty()) "Switch on YouTube Music (Settings, Add-ons), or add a music add-on from your phone (Phone setup, Add-on, Music add-on)."
-                    else "From " + from.joinToString(", ")
-                },
-                color = ZappColors.Dim,
-                fontSize = TextSize.Small,
-            )
+            // With no music source on, the way to add one; otherwise nothing here (it used to list the sources).
+            if (!vm.ytMusic.enabled && addons.isEmpty()) {
+                Text(
+                    "Switch on YouTube Music (Settings, Add-ons), or add a music add-on from your phone (Phone setup, Add-on, Music add-on).",
+                    color = ZappColors.Dim,
+                    fontSize = TextSize.Small,
+                )
+            }
         }
     }
     Column(Modifier.fillMaxSize()) {

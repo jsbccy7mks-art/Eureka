@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.99.74
+
+**Now Playing steps down so the video shows, and the video button is gone.**
+
+- **The player goes down into a strip.** Ten seconds into a song playing over its music video, the cover and the buttons slide down into a slim strip along the bottom: a small cover, the song and artist, the quality tag (Lossless and so on) and a thin progress line with the time played and the song's length. The video's dimming eases off at the same time.
+- **A press brings it back.** Press an arrow or OK and the full player returns. That first press only wakes it, so it doesn't also press a button. After ten quiet seconds it goes down again. The remote's play/pause key still works straight away, and Back leaves Now Playing as before.
+- It only happens while a song is playing over a video: not while paused, with the lyrics open, or with the queue or stream info open, and not when the page is only the cover's colours. A new song starts with the full player up for ten seconds.
+- **Removed the video button** from Now Playing's row of buttons (it only played previews). The Videos row on an artist's page is unchanged.
+- **Removed the "From YouTube Music, Nebula" line** under the Music tabs. With no music source switched on, the line that says how to add one is still there.
+- Not tried on a real TV; it only builds here. The strip's size, the ten seconds and how far the dimming eases off are first guesses to tune.
+
 ## 0.99.73
 
 **Restore from a link, and the code sharing is gone.**
