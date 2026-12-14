@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.78
+
+**Up next cards keep a picture, and new installs start in Brass.**
+
+- **A card is never left with only its logo.** Up next and Continue watching cards try the episode's still, then the show's wide artwork, then its poster, moving on if one won't load. Before, a still that failed (an episode just out, or not out yet) left a dark card with the logo on it.
+- **New installs start in Cinema, lit in Brass** instead of Sage. Installs that already exist are untouched.
+- Not tried on a real TV; it only builds here. If a still loads but is itself blank, this won't help, and the Up next cards would need to use the show's artwork first.
+
 ## 0.99.77
 
 **A fresh install starts in Cinema and Sage, and the sidebar no longer squashes Settings.**

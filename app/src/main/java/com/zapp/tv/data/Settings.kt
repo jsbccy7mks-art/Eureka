@@ -9,7 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 class Settings(context: Context) {
     private val prefs = context.getSharedPreferences("zapp", Context.MODE_PRIVATE)
 
-    // A brand-new install (nothing saved yet) starts in Cinema, lit in Sage. Anyone who has used the
+    // A brand-new install (nothing saved yet) starts in Cinema, lit in Brass. Anyone who has used the
     // app keeps what they have, and so do the screen tests.
     private val freshInstall = prefs.all.isEmpty() && android.os.Build.FINGERPRINT != "robolectric"
 
@@ -894,11 +894,11 @@ class Settings(context: Context) {
     private val detailStyleState = mutableStateOf(prefs.getString("detailStyle", "auto") ?: "auto")
     private val gradientState = mutableStateOf(prefs.getString("lookGradient", "aurora") ?: "aurora")
     private val brightnessState = mutableIntStateOf(prefs.getInt("pageBrightness", 100))
-    private val cinemaToneState = mutableStateOf(prefs.getString("cinemaTone", null) ?: if (freshInstall) "sage" else "gold")
+    private val cinemaToneState = mutableStateOf(prefs.getString("cinemaTone", null) ?: if (freshInstall) "brass" else "gold")
 
     init {
         // Saved at once, so later launches and updates keep it.
-        if (freshInstall) prefs.edit().putString("look", "cinema").putString("cinemaTone", "sage").apply()
+        if (freshInstall) prefs.edit().putString("look", "cinema").putString("cinemaTone", "brass").apply()
     }
 
     /** The Look: "axon" (today's style) or "cinema", "bold", "adaptive" (see ui/Look.kt). */

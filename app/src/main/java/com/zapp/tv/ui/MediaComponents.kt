@@ -429,7 +429,11 @@ fun ContinueCard(
         ring = true,
         ringCorner = 12.dp,
     ) {
-        Artwork(if (note != null) progress.background ?: art?.background ?: progress.poster else art?.background ?: progress.background ?: progress.poster, name)
+        // The pictures to try in order (Up next: the episode's still first; Continue watching: the show's own
+        // artwork first). If one won't load, the next is used, so a card is never left with just its logo.
+        val pics = (if (note != null) listOf(progress.background, art?.background, progress.poster) else listOf(art?.background, progress.background, progress.poster))
+            .filterNotNull().filter { it.isNotBlank() }.distinct()
+        Artwork(pics.getOrNull(0), name, fallback = pics.getOrNull(1), lastResort = pics.getOrNull(2))
         Box(
             Modifier
                 .fillMaxSize()
@@ -509,7 +513,7 @@ fun NewEpisodeCard(
         ring = true,
         ringCorner = 12.dp,
     ) {
-        Artwork(meta.background ?: meta.poster, meta.name)
+        Artwork(meta.background ?: meta.poster, meta.name, fallback = meta.poster)
         Box(
             Modifier
                 .fillMaxSize()
