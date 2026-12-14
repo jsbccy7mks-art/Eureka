@@ -2234,7 +2234,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         KIDS_ROWS.forEach { (id, title) -> add(HomeRowSetting(id, title, true)) }
         add(3.coerceAtMost(size), HomeRowSetting(SEASON_ROW, currentSeason()?.title ?: "In season", true))
         add(HomeRowSetting(LOVED_ROW, "Because you loved…", true))
-        add(HomeRowSetting(LIBRARY_ROW, "Your library", true))
+        add(HomeRowSetting(LIBRARY_ROW, "Watch later", true))
     }
 
     /** A kids row's titles, and its name when that depends on what's in it ("Because they watched …"). */
@@ -2828,7 +2828,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         (0..2).forEach { available["$TASTE_ROW$it"] = "Your tastes: " + listOf("first", "second", "third")[it] }
         available[SEASON_ROW] = currentSeason()?.title ?: "In season (Christmas and other times of year)"
         catalogs.forEach { available[it.key] = it.title }
-        available[LIBRARY_ROW] = "Your library"
+        available[LIBRARY_ROW] = "Watch later"
         available[COLLECTIONS_ROW] = "Your collections"
         COLLECTION_SHELVES.drop(1).forEach { (id, title) -> available["collections:$id"] = "Collections: $title" }
         available[SPORTS_ROW] = "Your teams"

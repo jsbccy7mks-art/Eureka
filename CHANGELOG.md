@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.80
+
+**Library shows what you haven't watched, and Home gets a Watch later row.**
+
+- **Library opens on All, showing only what you haven't watched.** A new Unwatched or Everything switch sits beside Sort and works with every tab (unwatched Films, unwatched Loved and so on). "Unwatched" means never played in Axon: a title watched in another app still counts as unwatched. If the filter leaves nothing, the page says so and points you to Everything.
+- **The tabs are in a new order: All, Films, Series, Loved.**
+- To make room, the sort choices are shorter (Added, A–Z, Year, Watched) and Rate films moved up beside your month on Axon.
+- **Home's "Your library" row is now "Watch later":** only the titles you saved and haven't played, the ones waiting longest first. It hides itself when there's nothing left. It's still moved or switched off from Home layout like any row.
+- Not tried on a real TV; it only builds here. The new Library row of controls is the part most worth a look, since I couldn't see how it fits on your screen.
+
 ## 0.99.79
 
 **A video button on Now Playing, a centred player over deep moving colours, and a Deep shade for Cinema.**

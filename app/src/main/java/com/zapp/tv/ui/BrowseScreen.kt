@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.zapp.tv.addons.CatalogRef
 import com.zapp.tv.addons.MetaPreview
 
-/** Saved films and series: All, Films or Series, sorted how you like (both remembered). */
+/** Saved films and series: All, Films, Series or Loved; only what you haven't watched, or everything; sorted how you like. */
 @Composable
 fun LibraryScreen(
     mvm: MediaViewModel,
@@ -46,8 +46,9 @@ fun LibraryScreen(
 ) {
     val library by mvm.library.collectAsState()
     val lastWatched by mvm.lastWatched.collectAsState()
-    // Always opens on Films.
-    var tab by remember { mutableStateOf("movie") }
+    // Always opens on All, showing only what you haven't watched yet.
+    var tab by remember { mutableStateOf("all") }
+    var only by remember { mutableStateOf("unwatched") }
     var sort by remember { mutableStateOf(mvm.settings.librarySort) }
     var menuFor by remember { mutableStateOf<MetaPreview?>(null) }
     menuFor?.let { m -> TitleMenu(mvm, m) { menuFor = null } }
@@ -64,13 +65,15 @@ fun LibraryScreen(
     }
 
     val loved = mvm.ratings.all().filter { it.rating == com.zapp.tv.data.Rating.Love }
-    val shown = remember(library, tab, sort, lastWatched, mvm.libraryYears.toMap(), loved) {
+    val shown = remember(library, tab, only, sort, lastWatched, mvm.libraryYears.toMap(), loved) {
         // Loved: everything you've loved, saved or not.
-        val filtered = if (tab == "loved") {
+        val ofTab = if (tab == "loved") {
             loved.map { com.zapp.tv.data.LibraryItem(metaId = it.metaId, type = it.type, name = it.name, poster = it.poster, addedAt = it.at) }
         } else {
             library.filter { tab == "all" || it.type == tab }
         }
+        // Unwatched: never played in Axon.
+        val filtered = if (only == "unwatched") ofTab.filter { it.metaId !in lastWatched } else ofTab
         when (sort) {
             "title" -> filtered.sortedBy { it.name.lowercase().removePrefix("the ") }
             "year" -> filtered.sortedByDescending { mvm.libraryYears[it.metaId] ?: 0 }
@@ -96,6 +99,8 @@ fun LibraryScreen(
                 modifier = Modifier.padding(bottom = 4.dp),
             )
             Spacer(Modifier.weight(1f))
+            ZButton("Rate films", onRateAFew, style = ButtonStyle.Quiet)
+            Spacer(Modifier.width(8.dp))
             // Your month (and, from mid-December, your year) on Axon.
             val lastMonth = WrappedPeriod.lastMonth()
             ZButton("✦  Your ${lastMonth.title}", { WrappedState.open = lastMonth }, style = ButtonStyle.Quiet)
@@ -109,7 +114,7 @@ fun LibraryScreen(
         Spacer(Modifier.height(14.dp))
         Row(Modifier.padding(start = 40.dp, end = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             Segmented(
-                listOf("movie" to "Films", "series" to "Series", "all" to "All", "loved" to "Loved"),
+                listOf("all" to "All", "movie" to "Films", "series" to "Series", "loved" to "Loved"),
                 tab,
             ) {
                 tab = it
@@ -118,19 +123,20 @@ fun LibraryScreen(
                 Spacer(Modifier.width(18.dp))
                 Text("Sort", color = ZappColors.Faint, fontSize = TextSize.Small)
                 Spacer(Modifier.width(8.dp))
-                Segmented(listOf("added" to "Date added", "title" to "A–Z", "year" to "Year", "watched" to "Recently watched"), sort) {
+                Segmented(listOf("added" to "Added", "title" to "A–Z", "year" to "Year", "watched" to "Watched"), sort) {
                     sort = it
                     mvm.settings.librarySort = it
                 }
+                Spacer(Modifier.width(18.dp))
+                Segmented(listOf("unwatched" to "Unwatched", "everything" to "Everything"), only) { only = it }
             }
-            Spacer(Modifier.weight(1f))
-            ZButton("Rate films", onRateAFew, style = ButtonStyle.Quiet)
         }
         Spacer(Modifier.height(18.dp))
         if (shown.isEmpty()) {
             Text(
-                if (library.isEmpty()) "Open a film or series and choose Add to library, or hold OK on any title."
-                else if (tab == "loved") "Nothing loved yet. Hold OK on any title and choose the heart."
+                if (library.isEmpty() && tab != "loved") "Open a film or series and choose Add to library, or hold OK on any title."
+                else if (tab == "loved" && loved.isEmpty()) "Nothing loved yet. Hold OK on any title and choose the heart."
+                else if (only == "unwatched") "Nothing unwatched in ${when (tab) { "movie" -> "films"; "series" -> "series"; "loved" -> "your loved titles"; else -> "your library" }}. Choose Everything to see them all."
                 else "No ${if (tab == "movie") "films" else "series"} saved yet.",
                 color = ZappColors.Dim,
                 fontSize = TextSize.Body,

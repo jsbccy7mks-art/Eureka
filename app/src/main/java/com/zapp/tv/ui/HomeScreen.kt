@@ -179,7 +179,10 @@ fun HomeScreen(
     val noRatings = hasTaste == false && ratedCount < 5
     val queued = continueAll.filter { (it.percent ?: 0.0) < 0 }
     val upNext by retrying(emptyList<MediaViewModel.UpNextItem>(), libraryItems.map { it.metaId }, queued.map { it.videoId }, mvm.upNextVersion, mvm.settings.upNextSoonDays, enough = { true }) { mvm.upNext(libraryItems, queued) }
-    val libraryPreviews = libraryItems.map { MetaPreview(it.metaId, it.type, it.name, it.poster, "poster", null, null, null, null, null, emptyList()) }
+    // Watch later: what you saved and haven't played in Axon yet, the one waiting longest first.
+    val playedBefore by mvm.lastWatched.collectAsState()
+    val libraryPreviews = libraryItems.filter { it.metaId !in playedBefore }.sortedBy { it.addedAt }
+        .map { MetaPreview(it.metaId, it.type, it.name, it.poster, "poster", null, null, null, null, null, emptyList()) }
 
     // Your teams: what's on now or in the next 24 hours.
     LaunchedEffect(Unit) { vm.refreshSports() }
@@ -637,7 +640,7 @@ fun HomeScreen(
                 val title = row.name ?: when (row.id) {
                     BECAUSE_ROW -> "Because you watched ${because?.first.orEmpty()}"
                     NEW_EPISODES_ROW -> "Up next"
-                    else -> "Your library"
+                    else -> "Watch later"
                 }
                 val items = when (row.id) {
                     BECAUSE_ROW -> because?.second.orEmpty()
