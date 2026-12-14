@@ -1424,11 +1424,19 @@ private fun Sidebar(
         .onFocusChanged { if (it.isFocused) glideOn = key else if (glideOn == key) glideOn = null }
 
     // Closed: a slim column of icons floating over the page. Open: labels slide out over a soft fade.
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier
             .width(openWidth + 120.dp)
             .fillMaxHeight(),
     ) {
+        // Everything keeps its size unless the column wouldn't fit (the Now Playing cover is one more
+        // item): then the gaps and rows shrink evenly, to four fifths at the least, so Settings at the
+        // bottom is never squashed.
+        val itemH = when (look) { Look.Cinema -> 38.dp; Look.Bold -> 36.dp; else -> 42.dp }
+        val others = dests.count { it != Dest.Settings }
+        val needed = 52.dp + 24.dp + (if (profile != null) 62.dp else 0.dp) + (if (nowPlaying != null) 54.dp else 0.dp) +
+            itemH * others + 4.dp * (others - 1).coerceAtLeast(0) + (if (Dest.Settings in dests) itemH + 6.dp else 0.dp)
+        val fit = (maxHeight.value / needed.value).coerceIn(0.8f, 1f)
         Box(
             Modifier
                 .matchParentSize()
@@ -1522,7 +1530,7 @@ private fun Sidebar(
                     drawOutline(outline, ZappColors.Focus.copy(alpha = ZappColors.Focus.alpha * glideAlpha))
                     drawContext.canvas.restore()
                 }
-                .padding(start = 16.dp, end = 12.dp, top = 26.dp, bottom = 26.dp),
+                .padding(start = 16.dp, end = 12.dp, top = 26.dp * fit, bottom = 26.dp * fit),
         ) {
             Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 LogoMark(24.dp)
@@ -1532,7 +1540,7 @@ private fun Sidebar(
             }
             // Who's watching, at the top: tap to switch profile.
             if (profile != null) {
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(18.dp * fit))
                 FocusSurface(
                     onClick = onProfiles,
                     modifier = Modifier
@@ -1543,7 +1551,7 @@ private fun Sidebar(
                     focusScale = 1f,
                     focusColor = Color.Transparent,
                 ) { focused ->
-                    Row(Modifier.height(44.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.height(44.dp * fit).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(profile, 28.dp)
                         AnimatedVisibility(visible = open, enter = fadeIn(tween(120)), exit = fadeOut(tween(70))) {
                             Column(Modifier.padding(start = 12.dp)) {
@@ -1556,7 +1564,7 @@ private fun Sidebar(
             }
             // What's playing in Music: its cover, and OK opens Now Playing (from any page).
             if (nowPlaying != null) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(10.dp * fit))
                 FocusSurface(
                     onClick = onNowPlaying,
                     modifier = Modifier
@@ -1567,7 +1575,7 @@ private fun Sidebar(
                     focusScale = 1f,
                     focusColor = Color.Transparent,
                 ) { focused ->
-                    Row(Modifier.height(44.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.height(44.dp * fit).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(32.dp).clip(RoundedCornerShape(7.dp)).background(Color(0x22FFFFFF))) {
                             nowPlaying.artwork?.let { coil3.compose.AsyncImage(model = it, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                         }
@@ -1621,7 +1629,7 @@ private fun Sidebar(
                         )
                         Row(
                             // Cinema and Bold are a little more compact.
-                            Modifier.height(when (look) { Look.Cinema -> 38.dp; Look.Bold -> 36.dp; else -> 42.dp }),
+                            Modifier.height(itemH * fit),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             // The current page: a short gradient bar beside its icon.
@@ -1666,14 +1674,14 @@ private fun Sidebar(
                         }
                     }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp * fit)) {
                 dests.filter { it != Dest.Settings }.forEach { Item(it) }
             }
             Spacer(Modifier.weight(1.3f))
             // Settings stays at the bottom.
             if (Dest.Settings in dests) {
                 Item(Dest.Settings)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(6.dp * fit))
             }
         }
     }

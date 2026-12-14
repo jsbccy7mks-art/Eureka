@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.77
+
+**A fresh install starts in Cinema and Sage, and the sidebar no longer squashes Settings.**
+
+- **New installs start in Cinema, lit in Sage**, with the Billboard header on Home and on title pages (Cinema's own, as the header settings stay on Automatic). It's saved at the first launch, so updates keep it. Installs that already exist are untouched: nothing you've chosen changes.
+- **Settings is no longer squashed while music is playing.** The Now Playing cover in the sidebar is one more row, which used up the room. If the sidebar wouldn't fit, its rows and gaps now shrink evenly (to four fifths at the least), so Settings keeps its full size. Nothing is hidden.
+- Not tried on a real TV; it only builds here. The most the sidebar will shrink is a guess, and I couldn't see your TV's screen height.
+
 ## 0.99.76
 
 **Lyrics back as they were, Latest releases sturdier, and Down at the bottom stays put.**
