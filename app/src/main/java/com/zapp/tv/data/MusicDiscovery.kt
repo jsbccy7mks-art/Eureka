@@ -340,6 +340,35 @@ class MusicDiscovery(private val http: OkHttpClient) {
         }
     }
 
+    /**
+     * An artist's releases, newest first: albums, singles and EPs, each with its exact date (from Deezer,
+     * which knows the dates and the kind). Releases that haven't come out yet are left out, and so are
+     * repeats of the same title (deluxe and radio-edit versions).
+     */
+    suspend fun latestReleases(name: String): List<MusicRelease> = withContext(Dispatchers.IO) {
+        cached("releases:$name", 6 * 3_600_000L) {
+            val id = deezerArtistId(name) ?: return@cached emptyList()
+            val body = json("https://api.deezer.com/artist/$id/albums?limit=100") ?: return@cached emptyList()
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            val extra = Regex("\\s*[(\\[].*$")
+            runCatching {
+                JSONObject(body).optJSONArray("data").objects().mapNotNull { o ->
+                    val date = o.s("release_date") ?: return@mapNotNull null
+                    if (date > today) return@mapNotNull null
+                    val t = o.s("title") ?: return@mapNotNull null
+                    val type = when (o.s("record_type")?.lowercase()) {
+                        "single" -> "Single"
+                        "ep" -> "EP"
+                        else -> "Album"
+                    }
+                    MusicRelease(MusicAlbum("q:$t|$name", t, name, o.s("cover_xl") ?: o.s("cover_big"), date.take(4), null, UNMATCHED), type, date)
+                }
+                    .sortedByDescending { it.date }
+                    .distinctBy { it.type + ":" + it.album.title.lowercase().replace(extra, "").trim() }
+            }.getOrDefault(emptyList())
+        }
+    }
+
     /** The mood shortcuts on Home: a tile each, opening songs for that mood. */
     fun moodMixes(): List<MusicPlaylist> = MOODS.map { (id, label, _) -> MusicPlaylist("mix:mood:$id", label, "Mood", null, null, MIX) }
 

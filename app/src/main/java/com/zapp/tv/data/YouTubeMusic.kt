@@ -2,6 +2,7 @@ package com.zapp.tv.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
@@ -198,14 +199,51 @@ class YouTubeMusic(private val http: OkHttpClient, private val settings: Setting
         val bio = text(header?.optJSONObject("description")).ifBlank { null }
         val top = find(o, "musicShelfRenderer").firstOrNull()?.let { find(it, "musicResponsiveListItemRenderer") }.orEmpty()
             .mapNotNull { song(it) }.map { if (it.artist.isBlank()) it.copy(artist = name) else it }
-        val albums = find(o, "musicTwoRowItemRenderer").mapNotNull { r ->
-            val id = browseId(r)?.takeIf { it.startsWith("MPRE") } ?: return@mapNotNull null
+        // The page's Albums and Singles & EPs are separate shelves: read each shelf's own title. (If no shelf
+        // is named like that, say in another language, everything with an album link goes under Albums, and
+        // a card that says Single or EP goes under Singles & EPs.)
+        val albums = ArrayList<MusicAlbum>()
+        val singles = ArrayList<MusicAlbum>()
+        fun release(r: JSONObject, single: Boolean) {
+            val id = browseId(r)?.takeIf { it.startsWith("MPRE") } ?: return
             val sub = text(r.optJSONObject("subtitle"))
-            MusicAlbum(id, text(r.optJSONObject("title")), name, bestThumb(r.optJSONObject("thumbnailRenderer")), sub.split(" • ").lastOrNull { it.length == 4 && it.all(Char::isDigit) }, null, ID)
-        }.distinctBy { it.id }
+            val kind = sub.split(" • ").firstOrNull()?.trim().orEmpty()
+            val one = single || kind.equals("Single", true) || kind.equals("EP", true)
+            val al = MusicAlbum(id, text(r.optJSONObject("title")), name, bestThumb(r.optJSONObject("thumbnailRenderer")), sub.split(" • ").lastOrNull { it.length == 4 && it.all(Char::isDigit) }, null, ID)
+            (if (one) singles else albums).add(al)
+        }
+        var named = false
+        for (shelf in find(o, "musicCarouselShelfRenderer")) {
+            val title = text(find(shelf, "musicCarouselShelfBasicHeaderRenderer").firstOrNull()?.optJSONObject("title"))
+            val isSingles = title.contains("single", true) || title.split(' ', '&', ',').any { it.equals("EP", true) || it.equals("EPs", true) }
+            val isAlbums = !isSingles && title.contains("album", true)
+            if (!isSingles && !isAlbums) continue
+            named = true
+            for (r in find(shelf, "musicTwoRowItemRenderer")) release(r, isSingles)
+        }
+        if (!named) for (r in find(o, "musicTwoRowItemRenderer")) release(r, false)
         val videos = videosIn(o, name)
         if (videos.isNotEmpty()) clipCache[name.split(" & ", ", ", " feat. ", " ft. ").first().trim().lowercase()] = videos
-        MusicArtistPage(a.copy(name = name, artwork = photo), bio, top, albums, videos)
+        MusicArtistPage(a.copy(name = name, artwork = photo), bio, top, albums.distinctBy { it.id }, videos, singles.distinctBy { it.id })
+    }
+
+    /**
+     * Songs where [name] is a guest: credited on the song, or named in its title (feat. ...), but not its
+     * lead artist. Found by searching YouTube Music for them, so it's best-effort: a few songs, in no
+     * particular order.
+     */
+    suspend fun features(name: String): List<MusicTrack> = withContext(Dispatchers.IO) {
+        if (!enabled || name.trim().length < 2) return@withContext emptyList()
+        val me = name.trim().lowercase()
+        val found = kotlinx.coroutines.coroutineScope {
+            listOf("$name feat", "$name ft", "feat. $name", name).map { q -> async { runCatching { searchSongsAny(q) }.getOrDefault(emptyList()) } }.awaitAll().flatten()
+        }
+        found.distinctBy { it.id }.filter { t ->
+            val a = t.artist.lowercase()
+            val ti = t.title.lowercase()
+            val inTitle = ti.contains(me) && (ti.contains("feat") || ti.contains("ft.") || ti.contains("with"))
+            (a.contains(me) || inTitle) && !a.startsWith(me)
+        }.take(12)
     }
 
     suspend fun playlist(p: MusicPlaylist): MusicPlaylistPage = withContext(Dispatchers.IO) {

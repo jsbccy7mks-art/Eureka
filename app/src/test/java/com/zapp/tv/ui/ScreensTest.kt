@@ -565,6 +565,55 @@ class ScreensTest {
         MusicTestHooks.similar = null
     }
 
+    /** An artist page with Latest releases beside Popular, then Albums, Singles and EPs, Features: across and back down. */
+    @Test fun musicArtistPageLatest() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        val vm = AppViewModel(app)
+        fun tr(n: Int) = com.zapp.tv.data.MusicTrack("s$n", "Song number $n", "Test Artist", "Album", 200, null, null, null, "test")
+        fun al(c: Int) = com.zapp.tv.data.MusicAlbum("al$c", "Album $c", "Test Artist", null, "20$c", null, "test")
+        val me = com.zapp.tv.data.MusicArtist("q:Test Artist", "Test Artist", null, emptyList(), "test")
+        val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        fun rel(n: Int) = com.zapp.tv.data.MusicRelease(
+            com.zapp.tv.data.MusicAlbum("r$n", "Release number $n", "Test Artist", null, "2026", null, ""),
+            if (n % 2 == 0) "Single" else "Album",
+            day.format(java.util.Date(System.currentTimeMillis() - n * 20L * 86_400_000L)),
+        )
+        MusicTestHooks.rows = emptyList()
+        MusicTestHooks.artist = com.zapp.tv.data.MusicArtistPage(me, "A made-up artist for the screen tests.", (1..10).map(::tr), (1..9).map(::al), singles = (1..6).map(::al))
+        MusicTestHooks.latest = (1..6).map(::rel)
+        MusicTestHooks.features = (11..16).map(::tr)
+        MusicTestHooks.similar = (1..9).map { com.zapp.tv.data.MusicArtist("sim$it", "Similar Artist Number $it", null, emptyList(), "test") }
+        rule.mainClock.autoAdvance = false
+        lateinit var music: MusicPlayer
+        rule.setContent {
+            ZappTheme {
+                val scope = rememberCoroutineScope()
+                music = remember { MusicPlayer(app, scope, app.music) }
+                Box(Modifier.fillMaxSize().background(ZappColors.Bg)) { MusicScreen(vm, music, 0) }
+            }
+        }
+        settle(1200)
+        rule.runOnUiThread { music.openArtist = "Test Artist" }
+        settle(1500)
+        save("artist-10-latest-top")
+        key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        settle(300)
+        key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        settle(400)
+        save("artist-11-latest-across")
+        key(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+        settle(300)
+        repeat(14) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+        settle(600)
+        save("artist-12-latest-lower")
+        MusicTestHooks.rows = null
+        MusicTestHooks.artist = null
+        MusicTestHooks.similar = null
+        MusicTestHooks.latest = null
+        MusicTestHooks.features = null
+    }
+
     /** Music search: our keyboard, with recent searches, then typing. */
     @Test fun musicSearch() {
         assumeTrue(System.getenv("SCREENS") == "1")

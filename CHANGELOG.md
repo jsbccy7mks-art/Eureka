@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.99.75
+
+**Artist pages show what's new, and the lyrics step down with the player.**
+
+- **Latest releases beside Popular.** The artist's songs stay on the left; their six newest releases (albums, singles and EPs, newest first) sit beside them in two columns, each with its type and date, and a white "New" tag on anything out in the last month. Right goes across to them, Left comes back. If an artist has no release dates, Popular keeps the whole width as before.
+- **Albums and Singles & EPs are separate rows.** Singles and EPs no longer sit mixed in with the albums.
+- **A Features row** of songs the artist guests on, found by searching YouTube Music. It's a best guess: search results are ordered by relevance, so some will be missing and an odd one may slip in.
+- **Removed the Videos row** from artist pages. The artist's clip still plays quietly behind the page.
+- **Lyrics step down too.** With the lyrics open, the cover and buttons drop into the bottom strip after ten seconds, the lyrics stay where they are, and the video dims a little less so they stay readable. Any arrow or OK press brings the buttons back, like pressing Down does.
+- The releases come from Deezer and the features from YouTube Music, neither of which could be reached while building, and nothing has been tried on a real TV; it only builds here. How the two columns take focus is the part most worth checking first.
+
 ## 0.99.74
 
 **Now Playing steps down so the video shows, and the video button is gone.**

@@ -70,10 +70,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Tells the Music page which cover has focus, so the page can take on its colours. */
-/** Cards on Music pages: a cover, a round artist, a music video. */
+/** Cards on Music pages: a cover and a round artist. */
 private val CoverSize = 144.dp
 private val ArtistSize = 112.dp
-private val VideoWidth = 208.dp
 
 private val LocalArtFocus = androidx.compose.runtime.staticCompositionLocalOf<(String?) -> Unit> { {} }
 
@@ -687,6 +686,8 @@ internal object MusicTestHooks {
     var rows: List<com.zapp.tv.data.MusicRow>? = null
     var artist: MusicArtistPage? = null
     var similar: List<MusicArtist>? = null
+    var latest: List<com.zapp.tv.data.MusicRelease>? = null
+    var features: List<MusicTrack>? = null
     /** The card with focus, and the page's scroll position. */
     var focused: androidx.compose.ui.layout.LayoutCoordinates? = null
     var focusedRow: Int = -1
@@ -955,8 +956,22 @@ private fun TrackRow(t: MusicTrack, number: Int?, current: Boolean, requester: F
     }
 }
 
+/** "Single · 12 Nov" for this year's releases, "Album · Mar 2023" for earlier ones. */
+private fun releaseLine(r: com.zapp.tv.data.MusicRelease): String {
+    val d = runCatching { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(r.date) }.getOrNull() ?: return r.type
+    val thisYear = r.date.take(4) == java.text.SimpleDateFormat("yyyy", java.util.Locale.US).format(java.util.Date())
+    return r.type + " · " + java.text.SimpleDateFormat(if (thisYear) "d MMM" else "MMM yyyy", java.util.Locale.UK).format(d)
+}
+
+/** Out in the last month. */
+private fun isNewRelease(date: String): Boolean {
+    val d = runCatching { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(date) }.getOrNull() ?: return false
+    return System.currentTimeMillis() - d.time in 0..(30L * 86_400_000L)
+}
+
+/** A cover with its title and a line under it; [badge] (say "New") sits in the cover's top left corner. */
 @Composable
-private fun CoverCard(art: String?, title: String, sub: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun CoverCard(art: String?, title: String, sub: String, onLongClick: (() -> Unit)? = null, badge: String? = null, onClick: () -> Unit) {
     val setFocus = LocalArtFocus.current
     Column(Modifier.width(CoverSize)) {
         FocusSurface(
@@ -970,31 +985,22 @@ private fun CoverCard(art: String?, title: String, sub: String, onLongClick: (()
             focusColor = ZappColors.Glass,
             ring = true,
         ) {
-            art?.let { AsyncImage(model = it, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+            Box(Modifier.fillMaxSize()) {
+                art?.let { AsyncImage(model = it, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                badge?.let {
+                    Text(
+                        it,
+                        fontSize = TextSize.Tag,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF101218),
+                        modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Color.White).padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(title, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (sub.isNotBlank()) Text(sub, color = ZappColors.Dim, fontSize = TextSize.Tag, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** A music video in a row: its picture (16:9), and its title underneath. OK watches it full screen. */
-@Composable
-private fun VideoCard(art: String?, title: String, onClick: () -> Unit) {
-    Column(Modifier.width(VideoWidth)) {
-        FocusSurface(
-            onClick = onClick,
-            modifier = Modifier.inRow().fillMaxWidth().aspectRatio(16f / 9f),
-            shape = RoundedCornerShape(10.dp),
-            focusScale = 1f,
-            restColor = ZappColors.Glass,
-            focusColor = ZappColors.Glass,
-            ring = true,
-        ) {
-            art?.let { AsyncImage(model = it, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(title, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1144,26 +1150,32 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
     // Photo, banner and story from TheAudioDB, and artists like them.
     val info by produceState<com.zapp.tv.data.ArtistInfo?>(null, artist.name) { value = vm.musicDiscovery.artistInfo(artist.name) }
     val similar by produceState(emptyList<MusicArtist>(), artist.name) { value = MusicTestHooks.similar ?: vm.musicDiscovery.similarArtists(artist.name) }
-    // After a music video watched from here closes, focus comes back to the page.
-    var wasWatching by remember { mutableStateOf(false) }
-    LaunchedEffect(music.watching) {
-        if (music.watching != null) {
-            wasWatching = true
-        } else if (wasWatching) {
-            wasWatching = false
-            delay(150)
-            if (!music.fullScreen) playFocus.tryRequest()
+    // Their newest releases (albums, singles and EPs, with dates), and the songs they're a guest on.
+    val latest by produceState(emptyList<com.zapp.tv.data.MusicRelease>(), artist.name) {
+        value = emptyList()
+        if (MusicTestHooks.artist != null) {
+            value = MusicTestHooks.latest.orEmpty()
+            return@produceState
         }
+        value = runCatching { vm.musicDiscovery.latestReleases(artist.name) }.getOrDefault(emptyList())
     }
-    // The artist's videos, found on YouTube by name (an artist opened through another add-on, such
-    // as Nebula, has no videos of its own).
+    val features by produceState(emptyList<MusicTrack>(), artist.name) {
+        value = emptyList()
+        if (MusicTestHooks.artist != null) {
+            value = MusicTestHooks.features.orEmpty()
+            return@produceState
+        }
+        value = runCatching { vm.ytMusic.features(artist.name) }.getOrDefault(emptyList())
+    }
+    // A clip of the artist for behind the page, found on YouTube by name (an artist opened through
+    // another add-on, such as Nebula, has no videos of its own).
     val found by produceState(emptyList<MusicTrack>(), artist.name) {
         value = emptyList()
         if (MusicTestHooks.artist != null) return@produceState
         value = runCatching { vm.ytMusic.artistClips(artist.name) }.getOrDefault(emptyList())
     }
-    // Apple's short previews of the artist's music videos: a light loop for behind the page, and
-    // videos to watch when YouTube has none.
+    // Apple's short previews of the artist's music videos: a light loop for behind the page, when
+    // YouTube has none.
     val previews by produceState(emptyList<com.zapp.tv.data.MusicClip>(), artist.name) {
         value = emptyList()
         if (MusicTestHooks.artist != null) return@produceState
@@ -1247,23 +1259,46 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                     )
                 }
             }
-            if (page.topTracks.isNotEmpty()) {
+            val popular = page.topTracks.take(10)
+            val newest = latest.take(6)
+            if (popular.isNotEmpty() && newest.isNotEmpty()) {
+                // The songs on the left, the newest releases beside them (Right goes across, Left comes back).
+                item(key = "popular") {
+                    Row(Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
+                            MusicLabel("Popular")
+                            popular.forEachIndexed { i, t ->
+                                TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.playOrOpen(page.topTracks, i) }
+                            }
+                        }
+                        Spacer(Modifier.width(28.dp))
+                        Column(Modifier.width(CoverSize * 2 + 14.dp)) {
+                            MusicLabel("Latest releases")
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                newest.chunked(2).forEach { pair ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                        pair.forEach { r ->
+                                            CoverCard(r.album.artwork, r.album.title, releaseLine(r), badge = if (isNewRelease(r.date)) "New" else null) { open(MusicPage.Album(r.album)) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (popular.isNotEmpty()) {
                 item(key = "popular") { MusicLabel("Popular") }
-                itemsIndexed(page.topTracks.take(10), key = { i, t -> "p$i:${t.id}" }) { i, t ->
+                itemsIndexed(popular, key = { i, t -> "p$i:${t.id}" }) { i, t ->
                     TrackRow(t, i + 1, music.current?.id == t.id, onLongClick = { onMenu(t) }) { music.playOrOpen(page.topTracks, i) }
                 }
-            }
-            val appleVideos = previews.map { c ->
-                MusicTrack("clip:" + c.url, c.title, c.artist, null, null, c.art, null, c.url, com.zapp.tv.data.MusicDiscovery.CLIP)
-            }
-            // While YouTube is refusing Axon (a bot check), its videos can't play, so Apple's come first.
-            val videos = if (vm.youtube.blocked && appleVideos.isNotEmpty()) appleVideos else page.videos.ifEmpty { found }.ifEmpty { appleVideos }
-            if (videos.isNotEmpty()) {
-                item(key = "videos") {
-                    Column(Modifier.showWholeOnFocus().padding(top = 18.dp)) {
-                        MusicLabel("Videos")
+            } else if (newest.isNotEmpty()) {
+                item(key = "latest") {
+                    Column(Modifier.showWholeOnFocus()) {
+                        MusicLabel("Latest releases")
                         MusicRow {
-                            itemsIndexed(videos, key = { i, v -> "$i:${v.id}" }) { _, v -> VideoCard(v.artwork, v.title) { music.watch(v) } }
+                            itemsIndexed(newest, key = { i, r -> "$i:${r.album.id}" }) { _, r ->
+                                CoverCard(r.album.artwork, r.album.title, releaseLine(r), badge = if (isNewRelease(r.date)) "New" else null) { open(MusicPage.Album(r.album)) }
+                            }
                         }
                     }
                 }
@@ -1274,6 +1309,28 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                         MusicLabel("Albums")
                         MusicRow {
                             itemsIndexed(page.albums, key = { i, a -> "$i:${a.id}" }) { _, a -> CoverCard(a.artwork, a.title, a.year.orEmpty()) { open(MusicPage.Album(a)) } }
+                        }
+                    }
+                }
+            }
+            if (page.singles.isNotEmpty()) {
+                item(key = "singles") {
+                    Column(Modifier.showWholeOnFocus().padding(top = 18.dp)) {
+                        MusicLabel("Singles & EPs")
+                        MusicRow {
+                            itemsIndexed(page.singles, key = { i, a -> "$i:${a.id}" }) { _, a -> CoverCard(a.artwork, a.title, a.year.orEmpty()) { open(MusicPage.Album(a)) } }
+                        }
+                    }
+                }
+            }
+            if (features.isNotEmpty()) {
+                item(key = "features") {
+                    Column(Modifier.showWholeOnFocus().padding(top = 18.dp)) {
+                        MusicLabel("Features")
+                        MusicRow {
+                            itemsIndexed(features, key = { i, t -> "$i:${t.id}" }) { i, t ->
+                                CoverCard(t.artwork, t.title, t.artist, onLongClick = { onMenu(t) }) { music.playOrOpen(features, i) }
+                            }
                         }
                     }
                 }
