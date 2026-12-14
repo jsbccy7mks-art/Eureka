@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.76
+
+**Lyrics back as they were, Latest releases sturdier, and Down at the bottom stays put.**
+
+- **Lyrics are back to how they were.** They no longer drop the cover and buttons into the bottom strip. With the lyrics open, any arrow or OK press now brings up the bar and buttons (that first press only wakes them, it isn't used on them). Up from the bar still sends them away. The strip over a music video only happens on the normal player now.
+- **Latest releases: asked again and backed up.** If Deezer gives nothing, Axon asks once more a moment later. It no longer drops releases dated after the box's own clock. If there's still nothing, the row is built from the albums and singles the artist's page already has, newest year first (no exact dates or "New" tag, and EPs are labelled Single).
+- **Down at the bottom of an artist, album or playlist page stays where it is** instead of jumping back to the top.
+- Not tried on a real TV; it only builds here. The cause of Latest releases being empty isn't confirmed, since Deezer can't be reached while building, so if it's still empty, the fallback row should at least show.
+
 ## 0.99.75
 
 **Artist pages show what's new, and the lyrics step down with the player.**

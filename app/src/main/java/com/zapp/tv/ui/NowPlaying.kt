@@ -155,6 +155,9 @@ private fun clock(ms: Long): String {
 /** How long a song plays over its video before the cover and the buttons go down into the strip. */
 private const val DOCK_AFTER_MS = 10_000L
 
+/** The remote's buttons that bring the lyrics page's controls up (that press only wakes them). */
+private val LyricsWakeKeys = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
+
 /** The remote's buttons that wake the player from the strip (that first press only wakes it). */
 private val DockWakeKeys = setOf(
     Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight,
@@ -280,15 +283,13 @@ fun NowPlayingScreen(
     // Ten seconds into a song over its video, the cover and the buttons slide down into a slim strip along
     // the bottom and the video's dimming eases off, so the video can be seen. A press of the arrows or OK
     // brings them back (that first press only wakes them, it isn't used on them); ten quiet seconds send
-    // them down again. With the lyrics open, the cover, the song's name and the buttons go down too (the
-    // lyrics stay), and a press brings the buttons back the way Down does. Not while paused, or with the
-    // queue or stream info open.
+    // them down again. Not while paused, with the lyrics open, or with the queue or stream info open.
     var docked by remember { mutableStateOf(false) }
     // When a button was last pressed. A plain holder, not state: a held arrow key (seeking) repeats many
     // times a second, and nothing on this screen should be redrawn for each.
     val lastPress = remember { longArrayOf(0L) }
     val swallowed = remember { mutableSetOf<Key>() }
-    val canDock = (music.playing || music.preparing != null) && videoBehind && !info && !queueOpen
+    val canDock = (music.playing || music.preparing != null) && videoBehind && !music.showLyrics && !info && !queueOpen
     // A new song, or playing again after a pause or a closed panel, starts with the full player up.
     LaunchedEffect(canDock, t.id) {
         docked = false
@@ -299,19 +300,14 @@ fun NowPlayingScreen(
             if (left > 0) {
                 delay(left)
             } else {
-                if (!docked) {
-                    docked = true
-                    // With the lyrics open the buttons step aside too (they come back with a press).
-                    if (music.showLyrics) controlsAwake = false
-                }
+                docked = true
                 delay(400)
             }
         }
     }
     val dock by animateFloatAsState(if (docked) 1f else 0f, tween(if (docked) 700 else 250), label = "dock")
     // How much of the video's dimming is left. Read while drawing, so the slide doesn't redraw this screen.
-    // It eases off less behind the lyrics, so they stay easy to read.
-    val dimLevel: () -> Float = { 1f - (if (music.showLyrics) 0.3f else 0.65f) * dock }
+    val dimLevel: () -> Float = { 1f - 0.65f * dock }
     // A page with nothing focused can't be used at all (only Back works). If focus is ever lost, it goes
     // back to where you were: the play button or the lyrics.
     var screenFocused by remember { mutableStateOf(false) }
@@ -341,15 +337,6 @@ fun NowPlayingScreen(
                     swallowed.add(k)
                     docked = false
                     lastPress[0] = System.currentTimeMillis()
-                    if (music.showLyrics) {
-                        // With the lyrics open, the buttons come back the way Down brings them.
-                        controlsAwake = true
-                        wakeScope.launch {
-                            withFrameNanos { }
-                            withFrameNanos { }
-                            playFocus.tryRequest()
-                        }
-                    }
                     return@onPreviewKeyEvent true
                 }
                 lastPress[0] = System.currentTimeMillis()
@@ -393,10 +380,8 @@ fun NowPlayingScreen(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    // With the lyrics open they stay where they are; the cover and the song's name go by themselves.
-                    val d = if (music.showLyrics) 0f else dock
-                    this.alpha = 1f - d
-                    translationY = d * 48.dp.toPx()
+                    this.alpha = 1f - dock
+                    translationY = dock * 48.dp.toPx()
                 }
                 .padding(horizontal = 72.dp, vertical = 40.dp),
             horizontalArrangement = Arrangement.Center,
@@ -408,13 +393,7 @@ fun NowPlayingScreen(
             Box(
                 Modifier
                     .fillMaxHeight(0.58f)
-                    .aspectRatio(1f)
-                    // With the lyrics open the cover goes down into the strip by itself (otherwise the whole row does).
-                    .graphicsLayer {
-                        val d = if (music.showLyrics) dock else 0f
-                        this.alpha = 1f - d
-                        translationY = d * 48.dp.toPx()
-                    },
+                    .aspectRatio(1f),
                 contentAlignment = Alignment.Center,
             ) {
                 Crossfade(targetState = t.artwork, animationSpec = tween(500), label = "cover") { art ->
@@ -451,9 +430,8 @@ fun NowPlayingScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // The song's name and artist go down into the strip with the cover (with the lyrics open too).
                 Column(
-                    Modifier.fillMaxWidth().graphicsLayer { this.alpha = 1f - (if (music.showLyrics) dock else 0f) },
+                    Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (!music.showLyrics) {
@@ -513,14 +491,16 @@ fun NowPlayingScreen(
                 if (queueOpen) QueuePanel(music) { queueOpen = false }
                 if (music.showLyrics) {
                     Spacer(Modifier.height(10.dp))
-                    // The lyrics are what you're on: Down brings the bar, play buttons and the other buttons.
+                    // The lyrics are what you're on: any arrow or OK brings the bar, play buttons and the other
+                    // buttons (that press only wakes them; it isn't used on them).
                     Box(
                         Modifier
                             .weight(1f)
                             .fillMaxWidth()
                             .focusRequester(lyricsPane)
                             .onPreviewKeyEvent { e ->
-                                if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) {
+                                if (e.type == KeyEventType.KeyDown && e.key in LyricsWakeKeys) {
+                                    swallowed.add(e.key)
                                     controlsAwake = true
                                     wakeScope.launch {
                                         withFrameNanos { }

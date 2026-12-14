@@ -546,10 +546,10 @@ class ScreensTest {
         File(File("build/screens").apply { mkdirs() }, "artist-focus.txt").writeText(alog.toString())
         settle(600)
         save("artist-03-similar")
-        // Down at the very end: back to the top.
+        // Down at the very end stays where it is (it no longer jumps back to the top).
         key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
         settle(800)
-        save("artist-02-end-to-top")
+        save("artist-02-end-stays")
         repeat(12) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
         settle(600)
         key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)

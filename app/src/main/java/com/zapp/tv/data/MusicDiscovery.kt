@@ -349,12 +349,10 @@ class MusicDiscovery(private val http: OkHttpClient) {
         cached("releases:$name", 6 * 3_600_000L) {
             val id = deezerArtistId(name) ?: return@cached emptyList()
             val body = json("https://api.deezer.com/artist/$id/albums?limit=100") ?: return@cached emptyList()
-            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
             val extra = Regex("\\s*[(\\[].*$")
             runCatching {
                 JSONObject(body).optJSONArray("data").objects().mapNotNull { o ->
                     val date = o.s("release_date") ?: return@mapNotNull null
-                    if (date > today) return@mapNotNull null
                     val t = o.s("title") ?: return@mapNotNull null
                     val type = when (o.s("record_type")?.lowercase()) {
                         "single" -> "Single"

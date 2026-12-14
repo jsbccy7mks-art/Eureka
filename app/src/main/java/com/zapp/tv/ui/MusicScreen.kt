@@ -656,27 +656,6 @@ private fun Modifier.showWholeOnFocus(): Modifier {
         }
 }
 
-/**
- * Down at the very end of a page goes back to its top (the page's Play button), scrolling there
- * first: the songs above aren't all laid out, so stepping up through them one by one can't work.
- * Holding Down stops at the end.
- */
-@Composable
-private fun Modifier.downAtEndToTop(state: androidx.compose.foundation.lazy.LazyListState, scope: kotlinx.coroutines.CoroutineScope, top: FocusRequester): Modifier {
-    val fm = androidx.compose.ui.platform.LocalFocusManager.current
-    return onKeyEvent { e ->
-        if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || e.key != androidx.compose.ui.input.key.Key.DirectionDown) return@onKeyEvent false
-        if (fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)) return@onKeyEvent true
-        if (e.nativeKeyEvent.repeatCount > 0) return@onKeyEvent true
-        scope.launch {
-            state.scrollToItem(0)
-            androidx.compose.runtime.withFrameNanos { }
-            top.tryRequest()
-        }
-        true
-    }
-}
-
 /** A page's header: coming up to it shows the whole page top, not just its buttons. */
 private fun Modifier.toTopOnFocus(state: androidx.compose.foundation.lazy.LazyListState, scope: kotlinx.coroutines.CoroutineScope): Modifier =
     onFocusChanged { if (it.hasFocus && (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0)) scope.launch { state.animateScrollToItem(0) } }
@@ -958,10 +937,16 @@ private fun TrackRow(t: MusicTrack, number: Int?, current: Boolean, requester: F
 
 /** "Single · 12 Nov" for this year's releases, "Album · Mar 2023" for earlier ones. */
 private fun releaseLine(r: com.zapp.tv.data.MusicRelease): String {
+    if (r.date.length == 4) return r.type + " · " + r.date
     val d = runCatching { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(r.date) }.getOrNull() ?: return r.type
     val thisYear = r.date.take(4) == java.text.SimpleDateFormat("yyyy", java.util.Locale.US).format(java.util.Date())
     return r.type + " · " + java.text.SimpleDateFormat(if (thisYear) "d MMM" else "MMM yyyy", java.util.Locale.UK).format(d)
 }
+
+/** When Deezer has nothing: this page's own albums and singles, newest year first (no exact dates). */
+private fun fallbackReleases(page: MusicArtistPage): List<com.zapp.tv.data.MusicRelease> =
+    (page.albums.map { com.zapp.tv.data.MusicRelease(it, "Album", it.year.orEmpty()) } + page.singles.map { com.zapp.tv.data.MusicRelease(it, "Single", it.year.orEmpty()) })
+        .sortedByDescending { it.date.ifBlank { "0" } }
 
 /** Out in the last month. */
 private fun isNewRelease(date: String): Boolean {
@@ -1124,7 +1109,7 @@ private fun TrackListPage(music: MusicPlayer, art: String?, round: Boolean, kick
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     MinimalScrolling { LazyColumn(
-        Modifier.fillMaxSize().downAtEndToTop(listState, scope, playFocus),
+        Modifier.fillMaxSize(),
         state = listState,
         verticalArrangement = Arrangement.spacedBy(2.dp),
         contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 24.dp),
@@ -1151,13 +1136,20 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
     val info by produceState<com.zapp.tv.data.ArtistInfo?>(null, artist.name) { value = vm.musicDiscovery.artistInfo(artist.name) }
     val similar by produceState(emptyList<MusicArtist>(), artist.name) { value = MusicTestHooks.similar ?: vm.musicDiscovery.similarArtists(artist.name) }
     // Their newest releases (albums, singles and EPs, with dates), and the songs they're a guest on.
-    val latest by produceState(emptyList<com.zapp.tv.data.MusicRelease>(), artist.name) {
-        value = emptyList()
+    // (null while it's still asking; if Deezer gives nothing it asks once more a moment later.)
+    val latest by produceState<List<com.zapp.tv.data.MusicRelease>?>(null, artist.name) {
+        value = null
         if (MusicTestHooks.artist != null) {
             value = MusicTestHooks.latest.orEmpty()
             return@produceState
         }
-        value = runCatching { vm.musicDiscovery.latestReleases(artist.name) }.getOrDefault(emptyList())
+        var r = runCatching { vm.musicDiscovery.latestReleases(artist.name) }.getOrDefault(emptyList())
+        value = r
+        if (r.isEmpty()) {
+            delay(2_500)
+            r = runCatching { vm.musicDiscovery.latestReleases(artist.name) }.getOrDefault(emptyList())
+            if (r.isNotEmpty()) value = r
+        }
     }
     val features by produceState(emptyList<MusicTrack>(), artist.name) {
         value = emptyList()
@@ -1240,7 +1232,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
         val listState = androidx.compose.foundation.lazy.rememberLazyListState().also { MusicTestHooks.list = it }
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         MinimalScrolling { LazyColumn(
-            Modifier.fillMaxSize().downAtEndToTop(listState, scope, playFocus),
+            Modifier.fillMaxSize(),
             state = listState,
             verticalArrangement = Arrangement.spacedBy(2.dp),
             contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 48.dp),
@@ -1260,7 +1252,9 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
                 }
             }
             val popular = page.topTracks.take(10)
-            val newest = latest.take(6)
+            // Deezer's dated list; if it has nothing, the albums and singles this page already has, newest first.
+            val dated = latest
+            val newest = (dated ?: emptyList()).ifEmpty { if (dated == null) emptyList() else fallbackReleases(page) }.take(6)
             if (popular.isNotEmpty() && newest.isNotEmpty()) {
                 // The songs on the left, the newest releases beside them (Right goes across, Left comes back).
                 item(key = "popular") {
