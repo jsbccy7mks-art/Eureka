@@ -105,8 +105,10 @@ internal fun rememberCoverColors(url: String?): List<Color>? {
  * through a room. Drawn as plain gradients (no blur), so it's cheap even on a TV box.
  */
 @Composable
-internal fun ColourWash(colors: List<Color>?, playing: Boolean) {
-    val base = colors ?: listOf(ZappColors.Brand1, ZappColors.Brand2, ZappColors.Brand1, ZappColors.Brand2)
+internal fun ColourWash(colors: List<Color>?, playing: Boolean, deep: Boolean = false) {
+    val raw = colors ?: listOf(ZappColors.Brand1, ZappColors.Brand2, ZappColors.Brand1, ZappColors.Brand2)
+    // Deep: the cover's colours made richer and darker, and the clouds drift further and faster.
+    val base = if (deep) raw.map { deepen(it, 0.55f) } else raw
     val c0 by animateColorAsState(base[0], tween(1600), label = "w0")
     val c1 by animateColorAsState(base.getOrElse(1) { base[0] }, tween(1600), label = "w1")
     val c2 by animateColorAsState(base.getOrElse(2) { base[0] }, tween(1600), label = "w2")
@@ -134,11 +136,13 @@ internal fun ColourWash(colors: List<Color>?, playing: Boolean) {
                 center = Offset(cx, cy),
             )
         }
-        val s = t / 22f
-        pool(c0, w * (0.22f + 0.10f * kotlin.math.sin(s * 1.0f)), h * (0.30f + 0.12f * kotlin.math.cos(s * 0.8f)), w * 0.55f, 0.55f)
-        pool(c1, w * (0.78f + 0.08f * kotlin.math.cos(s * 0.7f)), h * (0.25f + 0.10f * kotlin.math.sin(s * 1.1f)), w * 0.50f, 0.45f)
-        pool(c2, w * (0.65f + 0.12f * kotlin.math.sin(s * 0.6f + 2f)), h * (0.85f + 0.08f * kotlin.math.cos(s * 0.9f)), w * 0.55f, 0.42f)
-        pool(c3, w * (0.15f + 0.08f * kotlin.math.cos(s * 0.5f + 1f)), h * (0.90f + 0.06f * kotlin.math.sin(s * 0.7f)), w * 0.45f, 0.35f)
+        val s = t / (if (deep) 9f else 22f)
+        val a = if (deep) 1.8f else 1f
+        val k = if (deep) 1.4f else 1f
+        pool(c0, w * (0.22f + 0.10f * a * kotlin.math.sin(s * 1.0f)), h * (0.30f + 0.12f * a * kotlin.math.cos(s * 0.8f)), w * 0.55f, 0.55f * k)
+        pool(c1, w * (0.78f + 0.08f * a * kotlin.math.cos(s * 0.7f)), h * (0.25f + 0.10f * a * kotlin.math.sin(s * 1.1f)), w * 0.50f, 0.45f * k)
+        pool(c2, w * (0.65f + 0.12f * a * kotlin.math.sin(s * 0.6f + 2f)), h * (0.85f + 0.08f * a * kotlin.math.cos(s * 0.9f)), w * 0.55f, 0.42f * k)
+        pool(c3, w * (0.15f + 0.08f * a * kotlin.math.cos(s * 0.5f + 1f)), h * (0.90f + 0.06f * a * kotlin.math.sin(s * 0.7f)), w * 0.45f, 0.35f * k)
         // A gentle darkening so white text always reads.
         drawRect(Brush.verticalGradient(listOf(Color(0x33000000), Color(0x66000000))))
         // Page brightness (Settings, Appearance, Style) darkens it further.
@@ -214,9 +218,11 @@ fun NowPlayingScreen(
     // full video on YouTube is looked for as well, for the Watch button.
     val app = LocalContext.current.applicationContext as com.zapp.tv.ZappApp
     val videoMode = app.settings.musicVideos
+    // The video button's on/off: off hides every background video here (the Music videos setting still says which kind).
+    val videoOn = app.settings.musicVideoOn
     // Sharp and Sharpest need YouTube to answer; while it is refusing, Apple's preview comes first.
     val sharp = app.settings.musicVideoQuality >= 1 && !app.youtube.blocked
-    val wantVideo = videoMode >= 1 && music.stream?.video == null
+    val wantVideo = videoMode >= 1 && videoOn && music.stream?.video == null
     val pick by androidx.compose.runtime.produceState<MusicVideoPick?>(null, t.id, wantVideo, videoMode, sharp) {
         value = null
         if (!wantVideo) return@produceState
@@ -279,17 +285,18 @@ fun NowPlayingScreen(
     val songTint = androidx.compose.ui.graphics.lerp(MusicPageDark, colors?.firstOrNull() ?: ZappColors.Brand1, 0.2f)
     // With a video behind the page the colour wash is hidden, so it stops drifting: redrawing it on
     // every frame behind a video is wasted work on a weak box.
-    val videoBehind = music.watching == null && (pick != null || music.stream?.video != null)
+    val videoBehind = music.watching == null && videoOn && (pick != null || music.stream?.video != null)
     // Ten seconds into a song over its video, the cover and the buttons slide down into a slim strip along
-    // the bottom and the video's dimming eases off, so the video can be seen. A press of the arrows or OK
-    // brings them back (that first press only wakes them, it isn't used on them); ten quiet seconds send
-    // them down again. Not while paused, with the lyrics open, or with the queue or stream info open.
+    // the bottom and the video's dimming eases off, so the video can be seen. With no video behind the
+    // page, they fade and the cover, seek bar and song stay centred over the moving colours instead. A press
+    // of the arrows or OK brings the player back (that first press only wakes it, it isn't used on it); ten
+    // quiet seconds send it away again. Not while paused, with the lyrics open, or with the queue or info open.
     var docked by remember { mutableStateOf(false) }
     // When a button was last pressed. A plain holder, not state: a held arrow key (seeking) repeats many
     // times a second, and nothing on this screen should be redrawn for each.
     val lastPress = remember { longArrayOf(0L) }
     val swallowed = remember { mutableSetOf<Key>() }
-    val canDock = (music.playing || music.preparing != null) && videoBehind && !music.showLyrics && !info && !queueOpen
+    val canDock = (music.playing || music.preparing != null) && !music.showLyrics && !info && !queueOpen
     // A new song, or playing again after a pause or a closed panel, starts with the full player up.
     LaunchedEffect(canDock, t.id) {
         docked = false
@@ -345,10 +352,10 @@ fun NowPlayingScreen(
             .onFocusChanged { screenFocused = it.hasFocus }
             .trapFocus(),
     ) {
-        ColourWash(colors, music.playing && !videoBehind)
+        ColourWash(colors, music.playing && !videoBehind, deep = true)
         // The song's music video, silent behind everything, when the add-on has one; else YouTube
         // Music's video for it, or a looping clip of the artist.
-        if (music.watching == null) {
+        if (music.watching == null && videoOn) {
             music.stream?.video?.let { v -> BackgroundVideo(music, v, dimLevel) }
             pick?.let { p ->
                 androidx.compose.runtime.key(p.clipUrl, p.id) {
@@ -381,7 +388,8 @@ fun NowPlayingScreen(
                 .fillMaxSize()
                 .graphicsLayer {
                     this.alpha = 1f - dock
-                    translationY = dock * 48.dp.toPx()
+                    // Down into the strip over a video; with none, it just fades.
+                    translationY = if (videoBehind) dock * 48.dp.toPx() else 0f
                 }
                 .padding(horizontal = 72.dp, vertical = 40.dp),
             horizontalArrangement = Arrangement.Center,
@@ -578,6 +586,10 @@ fun NowPlayingScreen(
                             MusicRoundButton(MusicIcon.Queue, 40.dp, on = queueOpen) { queueOpen = true }
                             MusicRoundButton(MusicIcon.Radio, 40.dp) { music.startRadio(t) }
                             MusicRoundButton(MusicIcon.Info, 40.dp, on = info) { info = !info }
+                            // Background video on or off (only when there's a video to switch).
+                            if (videoMode >= 1 || music.stream?.video != null) {
+                                MusicRoundButton(MusicIcon.Video, 40.dp, on = videoOn) { app.settings.musicVideoOn = !videoOn }
+                            }
                         }
                     }
                 }
@@ -604,12 +616,84 @@ fun NowPlayingScreen(
         }
         // ---- the strip the cover and the buttons go down into, over the video
         androidx.compose.animation.AnimatedVisibility(
-            visible = docked,
+            visible = docked && videoBehind,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = androidx.compose.animation.fadeIn(tween(700)) + androidx.compose.animation.slideInVertically(tween(700)) { it / 3 },
             exit = androidx.compose.animation.fadeOut(tween(200)),
         ) {
             DockStrip(t, music.stream?.quality, position, duration)
+        }
+        // ---- with no video, what stays centred over the colours
+        androidx.compose.animation.AnimatedVisibility(
+            visible = docked && !videoBehind,
+            enter = androidx.compose.animation.fadeIn(tween(700)),
+            exit = androidx.compose.animation.fadeOut(tween(250)),
+        ) {
+            AmbientPlayer(t, music.stream?.quality, position, duration)
+        }
+    }
+}
+
+/**
+ * With no video behind the page, ten seconds into a song: the buttons and the song's details go and this is
+ * what stays over the moving colours, all centred: the cover, the seek bar under it, then the song's name
+ * with its quality tag, and the artist. Nothing in it takes focus: a press of the remote brings the player back.
+ */
+@Composable
+private fun AmbientPlayer(
+    t: com.zapp.tv.data.MusicTrack,
+    quality: String?,
+    positionState: androidx.compose.runtime.LongState,
+    durationState: androidx.compose.runtime.LongState,
+) {
+    val cinema = LookState.look == Look.Cinema
+    val coverShape = lookShape(RoundedCornerShape(18.dp))
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 72.dp, vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.fillMaxHeight(0.56f).aspectRatio(1f), contentAlignment = Alignment.Center) {
+            Crossfade(targetState = t.artwork, animationSpec = tween(500), label = "ambientCover") { art ->
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .shadow(64.dp, coverShape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
+                        .shadow(16.dp, coverShape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
+                        .clip(coverShape)
+                        .background(Color(0xFF1A1C24)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (art != null) {
+                        AsyncImage(model = art, contentDescription = t.album ?: t.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    } else {
+                        GlyphIcon(Glyph.Music, Color.White.copy(alpha = 0.35f), 120.dp)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Box(Modifier.width(340.dp)) { DockProgress(positionState, durationState) }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.widthIn(max = 560.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Text(
+                t.title,
+                fontSize = 24.sp,
+                fontWeight = if (cinema) FontWeight.SemiBold else FontWeight.Bold,
+                fontFamily = if (cinema) CinemaFont else null,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (quality != null) {
+                Spacer(Modifier.width(10.dp))
+                QualityTag(quality, small = true)
+            }
+        }
+        if (t.artist.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(t.artist, fontSize = TextSize.Heading, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -498,6 +498,15 @@ class Settings(context: Context) {
             prefs.edit().putInt("musicVideos", value).apply()
         }
 
+    /** The button on Now Playing: off hides every background video there, whatever "Music videos" is set to. */
+    private val musicVideoOnState = mutableStateOf(prefs.getBoolean("musicVideoOn", true))
+    var musicVideoOn: Boolean
+        get() = musicVideoOnState.value
+        set(value) {
+            musicVideoOnState.value = value
+            prefs.edit().putBoolean("musicVideoOn", value).apply()
+        }
+
     private val musicVideoQualityState = mutableIntStateOf(prefs.getInt("musicVideoQuality", 0))
     /** Picture quality of music videos behind Music: 0 light (Apple previews, small YouTube), 1 sharp (YouTube 720p), 2 sharpest (YouTube 1080p). */
     var musicVideoQuality: Int
@@ -896,6 +905,8 @@ class Settings(context: Context) {
     private val brightnessState = mutableIntStateOf(prefs.getInt("pageBrightness", 100))
     private val cinemaToneState = mutableStateOf(prefs.getString("cinemaTone", null) ?: if (freshInstall) "brass" else "gold")
 
+    private val cinemaDeepState = mutableStateOf(prefs.getBoolean("cinemaDeep", false))
+
     init {
         // Saved at once, so later launches and updates keep it.
         if (freshInstall) prefs.edit().putString("look", "cinema").putString("cinemaTone", "brass").apply()
@@ -934,6 +945,15 @@ class Settings(context: Context) {
         set(value) {
             cinemaToneState.value = value
             prefs.edit().putString("cinemaTone", value).apply()
+            applyLook()
+        }
+
+    /** Cinema's colour in its deep shade (richer and darker), instead of normal. */
+    var cinemaDeep: Boolean
+        get() = cinemaDeepState.value
+        set(value) {
+            cinemaDeepState.value = value
+            prefs.edit().putBoolean("cinemaDeep", value).apply()
             applyLook()
         }
 
@@ -1022,7 +1042,7 @@ class Settings(context: Context) {
     private fun applyLook() {
         applyTheme()
         loadAppearance()
-        com.zapp.tv.ui.LookState.apply(com.zapp.tv.ui.Look.byId(look), com.zapp.tv.ui.HeroStyle.byId(heroStyle), com.zapp.tv.ui.DetailStyle.byId(detailStyle), com.zapp.tv.ui.GradientStyle.byId(lookGradient), pageBrightness / 100f, com.zapp.tv.ui.CinemaTone.byId(cinemaTone))
+        com.zapp.tv.ui.LookState.apply(com.zapp.tv.ui.Look.byId(look), com.zapp.tv.ui.HeroStyle.byId(heroStyle), com.zapp.tv.ui.DetailStyle.byId(detailStyle), com.zapp.tv.ui.GradientStyle.byId(lookGradient), pageBrightness / 100f, com.zapp.tv.ui.CinemaTone.byId(cinemaTone), cinemaDeep)
         applyCards()
     }
 

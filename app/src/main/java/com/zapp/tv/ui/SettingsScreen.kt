@@ -1708,7 +1708,14 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
             value = SettingValue.Choice(CinemaTone.byId(s.cinemaTone)?.label ?: CinemaTone.Gold.label),
             options = CinemaTone.values().map { it.label },
             onSelect = { s.cinemaTone = CinemaTone.values()[it].id },
-            swatches = CinemaTone.values().map { it.brand1 },
+            swatches = CinemaTone.values().map { it.main(s.cinemaDeep) },
+        )
+        SettingRow(
+            title = "Shade",
+            body = "Normal, or Deep: the same colour, richer and darker (Cobalt in Deep is a deep navy). Deep is a little dimmer on the black page.",
+            value = SettingValue.Choice(if (s.cinemaDeep) "Deep" else "Normal"),
+            options = listOf("Normal", "Deep"),
+            onSelect = { s.cinemaDeep = it == 1 },
         )
         }
         if (look == Look.Adaptive) {

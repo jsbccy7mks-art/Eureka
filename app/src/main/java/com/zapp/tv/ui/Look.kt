@@ -85,9 +85,26 @@ enum class CinemaTone(val id: String, val label: String, val brand1: Color, val 
     Lavender("lavender", "Lavender", Color(0xFFC3B1F0), Color(0xFF6B6184), Color(0xFFCCBDF2)),
     Plum("plum", "Plum", Color(0xFFB05A9E), Color(0xFF613257), Color(0xFFBC73AD));
 
+    /** The three colours of the tone, as they are in Normal or Deep shade. */
+    fun main(deep: Boolean) = if (deep) deepen(brand1, 0.62f) else brand1
+    fun dim(deep: Boolean) = if (deep) deepen(brand2, 0.70f) else brand2
+    fun light(deep: Boolean) = if (deep) deepen(signal, 0.74f) else signal
+
     companion object {
         fun byId(id: String?): CinemaTone? = entries.firstOrNull { it.id == id }
     }
+}
+
+/**
+ * A deeper version of a colour: the same hue, a touch richer and darker (to [value] of its brightness).
+ * It stays light enough to read on Cinema's near-black page; Cobalt in the deep shade is a deep navy.
+ */
+fun deepen(c: Color, value: Float): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+    hsv[1] = (hsv[1] * 1.15f).coerceAtMost(1f)
+    hsv[2] = (hsv[2] * value).coerceIn(0f, 1f)
+    return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
 /** How Adaptive art's background colour is laid across the page. */
@@ -126,7 +143,8 @@ val CinemaFocus: Color = lerp(Color(0xFFD9B26A), Color.White, 0.8f)
 
 /** The colours of the Looks that bring their own. */
 object LookPalettes {
-    fun cinema(tone: CinemaTone) = ZappPalette("cinema", "Cinema", Color(0xFF050505), Color(0xFF111111), tone.brand1, tone.brand2, tone.signal, focus = CinemaFocus)
+    fun cinema(tone: CinemaTone, deep: Boolean = false) =
+        ZappPalette("cinema", "Cinema", Color(0xFF050505), Color(0xFF111111), tone.main(deep), tone.dim(deep), tone.light(deep), focus = CinemaFocus)
     val Bold = ZappPalette("bold", "Bold streaming", Color(0xFF000000), Color(0xFF141414), Color(0xFFFF3B47), Color(0xFFB3121F), Color(0xFFFF5A64))
     val Adaptive = ZappPalette("adaptive", "Adaptive art", Color(0xFF08080D), Color(0xFF14141C), Color(0xFF6E8BFF), Color(0xFFC265FF), Color(0xFF8FA4FF))
 }
@@ -165,8 +183,11 @@ object LookState {
     /** The colour Cinema is lit in (Settings, Appearance, Style); gold unless you pick another. */
     var cinemaTone by mutableStateOf(CinemaTone.Gold)
 
+    /** Cinema's colour in its deep shade (Settings, Appearance, Style). */
+    var cinemaDeep by mutableStateOf(false)
+
     /** Cinema's highlight colour. */
-    val Gold: Color get() = cinemaTone.signal
+    val Gold: Color get() = cinemaTone.light(cinemaDeep)
 
     /** How round corners are: 1 is Axon's; Cinema is sharp, Bold tighter, Adaptive art softer. */
     val corners: Float get() = when (look) { Look.Axon -> 1f; Look.Cinema -> 0.3f; Look.Bold -> 0.55f; Look.Adaptive -> 1.3f; Look.Showcase -> 1.2f }
@@ -192,8 +213,9 @@ object LookState {
      * Puts [look] on top of the saved appearance (Settings has just put your own settings back,
      * so Axon needs nothing more). Performance mode, trailers and sound are never touched.
      */
-    fun apply(look: Look, hero: HeroStyle?, detail: DetailStyle? = null, gradient: GradientStyle? = null, brightness: Float = 1f, cinemaTone: CinemaTone? = null) {
+    fun apply(look: Look, hero: HeroStyle?, detail: DetailStyle? = null, gradient: GradientStyle? = null, brightness: Float = 1f, cinemaTone: CinemaTone? = null, cinemaDeep: Boolean = false) {
         this.look = look
+        this.cinemaDeep = cinemaDeep
         heroChoice = hero
         detailChoice = detail
         this.gradient = gradient ?: GradientStyle.Aurora
@@ -203,7 +225,7 @@ object LookState {
         when (look) {
             Look.Axon -> Unit
             Look.Cinema -> {
-                ZappColors.palette = LookPalettes.cinema(this.cinemaTone)
+                ZappColors.palette = LookPalettes.cinema(this.cinemaTone, cinemaDeep)
                 FocusStyle.trueBlack = true
                 FocusStyle.artGlow = false
                 FocusStyle.titleFont = 0
@@ -256,7 +278,7 @@ fun DrawScope.drawLookGlow(look: Look, s: Float, c1: Color, c2: Color) {
             )
             drawRect(
                 Brush.radialGradient(
-                    listOf(LookState.cinemaTone.brand2.copy(alpha = 0.07f * s), Color.Transparent),
+                    listOf(LookState.cinemaTone.dim(LookState.cinemaDeep).copy(alpha = 0.07f * s), Color.Transparent),
                     center = Offset(w * 0.5f, h * 1.1f),
                     radius = w * 0.7f,
                 ),

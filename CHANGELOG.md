@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.79
+
+**A video button on Now Playing, a centred player over deep moving colours, and a Deep shade for Cinema.**
+
+- **A video button** at the end of Now Playing's round buttons. It turns off every background video on the player (the song's own, the artist clips and a video from your add-on) and the colours take over. It stays off across songs and restarts until you press it again. It only shows when there's a video to switch: Settings, Music, Music videos isn't Off, or the song brings its own.
+- **With no video behind the page, the colours are deeper and move more.** They're the cover's colours made richer and darker, drifting further and a little faster. Performance mode still holds them still.
+- **Ten seconds in, the player steps away.** You start on the regular player. After ten seconds, with no video behind it, the buttons and details fade and only the cover stays in the middle, with the seek bar under it, then the song's name, its quality tag and the artist, all centred. Any arrow or OK press brings the regular player back (that first press only wakes it), and ten quiet seconds send it away again. With a video behind the page, it's still the bottom strip. It doesn't happen while paused, with the lyrics open, or with the queue or info open.
+- **Cinema Shade: Normal or Deep** (Settings, Appearance, Style, under Colour). Deep keeps each colour's hue but makes it richer and darker: Cobalt in Deep is a deep navy, Emerald a deep green. The colour picker's swatches show the shade you've chosen. Deep is a little dimmer on the black page by design.
+- Not tried on a real TV; it only builds here. How deep the colours should go is a guess, so tell me if Deep is too dim or the gradient too busy.
+
 ## 0.99.78
 
 **Up next cards keep a picture, and new installs start in Brass.**
