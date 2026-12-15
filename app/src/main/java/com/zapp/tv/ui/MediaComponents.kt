@@ -218,7 +218,7 @@ fun PosterCard(
     width: Dp? = null,
     landscape: Boolean = false,
     showTitle: Boolean = true,
-    /** Top 10 cards: the place on a ribbon hanging from the top-left corner. */
+    /** Top 10 cards: the place, as a ribbon on a poster or a small number on a wide card. */
     rank: Int? = null,
 ) {
     val wide = landscape || meta.posterShape == "landscape"
@@ -240,16 +240,37 @@ fun PosterCard(
             if (landscape && meta.posterShape != "landscape") {
                 Artwork(meta.background ?: meta.poster, meta.name)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color(0xD9000000))))
-                // The title's logo at the bottom left. Top 10 cards look one up when the add-on gave none.
-                Box(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+                // The title's logo at the bottom left. Top 10 cards keep theirs small in the bottom right, out of
+                // the number's way, and look one up when the add-on gave none.
+                val ranked = rank != null
+                Box(Modifier.align(if (ranked) Alignment.BottomEnd else Alignment.BottomStart).padding(if (ranked) 8.dp else 10.dp)) {
                     val titleText: @Composable () -> Unit = {
-                        Text(meta.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color.White)
+                        Text(
+                            meta.name,
+                            fontSize = if (ranked) 9.5.sp else 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = if (ranked) 1 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            color = Color.White,
+                            modifier = if (ranked) Modifier.widthIn(max = w * 0.4f) else Modifier,
+                        )
                     }
-                    val logoModifier = Modifier.heightIn(max = w * 0.18f).widthIn(max = w * 0.6f)
-                    if (rank != null) {
-                        TitleLogo(id = meta.id, logo = meta.logo, name = meta.name, modifier = logoModifier) { titleText() }
+                    if (ranked) {
+                        TitleLogo(
+                            id = meta.id,
+                            logo = meta.logo,
+                            name = meta.name,
+                            modifier = Modifier.heightIn(max = w * 0.12f).widthIn(max = w * 0.38f),
+                            alignment = Alignment.BottomEnd,
+                        ) { titleText() }
                     } else if (meta.logo != null) {
-                        AsyncImage(model = meta.logo, contentDescription = meta.name, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart, modifier = logoModifier)
+                        AsyncImage(
+                            model = meta.logo,
+                            contentDescription = meta.name,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.BottomStart,
+                            modifier = Modifier.heightIn(max = w * 0.18f).widthIn(max = w * 0.6f),
+                        )
                     } else {
                         titleText()
                     }
@@ -260,7 +281,24 @@ fun PosterCard(
                 PosterArt(meta.id, meta.posterShape, meta.poster, meta.name)
             }
             CardMarks(meta.id)
-            if (rank != null) RankRibbon(rank, w, Modifier.align(Alignment.TopStart))
+            if (rank != null && landscape) {
+                // Wide cards: a small number on the left, with just a soft drop shadow.
+                Text(
+                    rank.toString(),
+                    style = androidx.compose.ui.text.TextStyle(
+                        fontFamily = TitleFont,
+                        fontSize = TextSize.Page,
+                        lineHeight = 26.sp,
+                        color = Color.White,
+                        shadow = androidx.compose.ui.graphics.Shadow(Color(0xB3000000), androidx.compose.ui.geometry.Offset(0f, 2f), 6f),
+                    ),
+                    maxLines = 1,
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp),
+                )
+            } else if (rank != null) {
+                // Posters: the ribbon.
+                RankRibbon(rank, w, Modifier.align(Alignment.TopStart))
+            }
         }
         if (showTitle || FocusStyle.cardTitles) {
             Spacer(Modifier.height(7.dp))

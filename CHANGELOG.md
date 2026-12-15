@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.83
+
+**Wide Top 10 cards are back to how they were, with the logo bottom right.**
+
+- 0.99.82 also put the ribbon on wide Top 10 cards, which it shouldn't have. Wide cards have their small number on the left again; the ribbon is only on posters.
+- The title's logo now sits in the bottom right of wide Top 10 cards, out of the number's way. If the add-on didn't give one, Axon looks one up, and falls back to the name. It's a little bigger than the old small title.
+- Not tried on a real TV; it only builds here. The logo's size on wide cards is the part most worth a look.
+
 ## 0.99.82
 
 **Top 10 gets a ribbon, and wide Top 10 cards get logos.**
