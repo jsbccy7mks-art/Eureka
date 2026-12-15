@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.81
+
+**Library's Unwatched filter now fits the screen.**
+
+- The Unwatched or Everything pair was too wide for the row, so "Unwatched" wrapped and Everything squeezed out. It's now one Unwatched chip beside the tabs: lit shows only what you haven't watched, unlit shows everything. It still opens lit. Sort moves to the right end of the row.
+- If the filter leaves nothing, the page now says to switch off Unwatched.
+- Not tried on a real TV; it only builds here. The Library row of controls is the part to check.
+
 ## 0.99.80
 
 **Library shows what you haven't watched, and Home gets a Watch later row.**

@@ -119,16 +119,17 @@ fun LibraryScreen(
             ) {
                 tab = it
             }
-            run {
-                Spacer(Modifier.width(18.dp))
-                Text("Sort", color = ZappColors.Faint, fontSize = TextSize.Small)
-                Spacer(Modifier.width(8.dp))
-                Segmented(listOf("added" to "Added", "title" to "A–Z", "year" to "Year", "watched" to "Watched"), sort) {
-                    sort = it
-                    mvm.settings.librarySort = it
-                }
-                Spacer(Modifier.width(18.dp))
-                Segmented(listOf("unwatched" to "Unwatched", "everything" to "Everything"), only) { only = it }
+            // One on/off chip: lit shows only what you haven't played in Axon, unlit shows everything.
+            Spacer(Modifier.width(12.dp))
+            Segmented(listOf("unwatched" to "Unwatched"), only) {
+                only = if (only == "unwatched") "everything" else "unwatched"
+            }
+            Spacer(Modifier.weight(1f))
+            Text("Sort", color = ZappColors.Faint, fontSize = TextSize.Small)
+            Spacer(Modifier.width(8.dp))
+            Segmented(listOf("added" to "Added", "title" to "A–Z", "year" to "Year", "watched" to "Watched"), sort) {
+                sort = it
+                mvm.settings.librarySort = it
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -136,7 +137,7 @@ fun LibraryScreen(
             Text(
                 if (library.isEmpty() && tab != "loved") "Open a film or series and choose Add to library, or hold OK on any title."
                 else if (tab == "loved" && loved.isEmpty()) "Nothing loved yet. Hold OK on any title and choose the heart."
-                else if (only == "unwatched") "Nothing unwatched in ${when (tab) { "movie" -> "films"; "series" -> "series"; "loved" -> "your loved titles"; else -> "your library" }}. Choose Everything to see them all."
+                else if (only == "unwatched") "Nothing unwatched in ${when (tab) { "movie" -> "films"; "series" -> "series"; "loved" -> "your loved titles"; else -> "your library" }}. Switch off Unwatched to see them all."
                 else "No ${if (tab == "movie") "films" else "series"} saved yet.",
                 color = ZappColors.Dim,
                 fontSize = TextSize.Body,
