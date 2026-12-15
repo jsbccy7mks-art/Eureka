@@ -214,6 +214,7 @@ internal fun ShowcaseRow(
                                 badge = badges[meta.id],
                                 progress = extras.progress[meta.id],
                                 tag = extras.tags[meta.id],
+                                rank = if (extras.ranked) index + 1 else null,
                                 modifier = Modifier
                                     .rememberFocus(memory, meta.id)
                                     .focusRequesterSafe(requester),
@@ -227,15 +228,7 @@ internal fun ShowcaseRow(
                                 onLongClick = onLongPress?.let { f -> { f(meta) } },
                             )
                         }
-                        if (extras.ranked) {
-                            // Top 10: the place as a big outlined number, partly behind the card.
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                RankNumber(index + 1, cardHeight, posterWidth * 0.8f)
-                                card()
-                            }
-                        } else {
-                            card()
-                        }
+                        card()
                     }
                     if (onSeeAll != null) {
                         item(key = "seeAll") { SeeAllCard(posterWidth, false, onSeeAll) }
@@ -331,6 +324,7 @@ private fun ShowcaseCard(
     badge: String?,
     progress: Float?,
     tag: String?,
+    rank: Int?,
     modifier: Modifier,
     onFocus: () -> Unit,
     onClick: () -> Unit,
@@ -392,6 +386,7 @@ private fun ShowcaseCard(
             }
         }
         CardMarks(meta.id)
+        if (rank != null) RankRibbon(rank, posterWidth, Modifier.align(Alignment.TopStart))
         tag?.let { t ->
             Text(
                 t,
@@ -400,7 +395,7 @@ private fun ShowcaseCard(
                 color = Color.White,
                 maxLines = 1,
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(if (rank != null) Alignment.TopEnd else Alignment.TopStart)
                     .padding(8.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(ZappColors.Brand1.copy(alpha = 0.92f))

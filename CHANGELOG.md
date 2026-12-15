@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.82
+
+**Top 10 gets a ribbon, and wide Top 10 cards get logos.**
+
+- The big outlined number beside each Top 10 poster is replaced by a flat ribbon hanging from the card's top-left corner. Number one's ribbon takes your colour; the others are the page colour. Posters are no longer pushed over to make room for a number, so more fit on screen. It's the same in Home rows, the Showcase look and wide rows.
+- Wide Top 10 cards now show the title's logo at the bottom left, full size like other wide cards. If the add-on didn't give one, Axon looks one up, and falls back to the name.
+- Not tried on a real TV; it only builds here. The ribbon's size and how the logos sit on wide cards are the parts most worth a look.
+
 ## 0.99.81
 
 **Library's Unwatched filter now fits the screen.**

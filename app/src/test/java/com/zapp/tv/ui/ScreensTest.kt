@@ -296,10 +296,14 @@ class ScreensTest {
                             androidx.compose.foundation.layout.Row(Modifier.padding(start = 48.dp, bottom = 24.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
                                 range.forEach { i ->
                                     val w = cardWidth(0, false)
-                                    TopTenItem(i + 1, w) {
-                                        PosterCard(com.zapp.tv.addons.MetaPreview("tt$i", "movie", names[i], null, "poster", null, null, null, null, null, emptyList()), onFocus = {}, onClick = {}, width = w, showTitle = false)
-                                    }
+                                    PosterCard(com.zapp.tv.addons.MetaPreview("tt$i", "movie", names[i], null, "poster", null, null, null, null, null, emptyList()), onFocus = {}, onClick = {}, width = w, showTitle = false, rank = i + 1)
                                 }
+                            }
+                        }
+                        androidx.compose.foundation.layout.Row(Modifier.padding(start = 48.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                            (0..2).forEach { i ->
+                                val w = cardWidth(0, true)
+                                PosterCard(com.zapp.tv.addons.MetaPreview("tw$i", "movie", names[i], null, "poster", null, null, null, null, null, emptyList()), onFocus = {}, onClick = {}, width = w, landscape = true, showTitle = false, rank = i + 1)
                             }
                         }
                     }

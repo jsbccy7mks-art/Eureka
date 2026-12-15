@@ -218,7 +218,7 @@ fun PosterCard(
     width: Dp? = null,
     landscape: Boolean = false,
     showTitle: Boolean = true,
-    /** Ranked landscape cards: a big number set into the left of the picture. */
+    /** Top 10 cards: the place on a ribbon hanging from the top-left corner. */
     rank: Int? = null,
 ) {
     val wide = landscape || meta.posterShape == "landscape"
@@ -240,26 +240,18 @@ fun PosterCard(
             if (landscape && meta.posterShape != "landscape") {
                 Artwork(meta.background ?: meta.poster, meta.name)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color(0xD9000000))))
-                // Ranked cards keep the title tiny in the bottom right, out of the number's way.
-                Box(Modifier.align(if (rank != null) Alignment.BottomEnd else Alignment.BottomStart).padding(if (rank != null) 8.dp else 10.dp)) {
-                    if (meta.logo != null) {
-                        AsyncImage(
-                            model = meta.logo,
-                            contentDescription = meta.name,
-                            contentScale = ContentScale.Fit,
-                            alignment = if (rank != null) Alignment.BottomEnd else Alignment.BottomStart,
-                            modifier = if (rank != null) Modifier.heightIn(max = w * 0.09f).widthIn(max = w * 0.3f) else Modifier.heightIn(max = w * 0.18f).widthIn(max = w * 0.6f),
-                        )
+                // The title's logo at the bottom left. Top 10 cards look one up when the add-on gave none.
+                Box(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+                    val titleText: @Composable () -> Unit = {
+                        Text(meta.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color.White)
+                    }
+                    val logoModifier = Modifier.heightIn(max = w * 0.18f).widthIn(max = w * 0.6f)
+                    if (rank != null) {
+                        TitleLogo(id = meta.id, logo = meta.logo, name = meta.name, modifier = logoModifier) { titleText() }
+                    } else if (meta.logo != null) {
+                        AsyncImage(model = meta.logo, contentDescription = meta.name, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart, modifier = logoModifier)
                     } else {
-                        Text(
-                            meta.name,
-                            fontSize = if (rank != null) 9.5.sp else 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = if (rank != null) 1 else 2,
-                            overflow = TextOverflow.Ellipsis,
-                            color = Color.White,
-                            modifier = if (rank != null) Modifier.widthIn(max = w * 0.4f) else Modifier,
-                        )
+                        titleText()
                     }
                 }
             } else {
@@ -268,21 +260,7 @@ fun PosterCard(
                 PosterArt(meta.id, meta.posterShape, meta.poster, meta.name)
             }
             CardMarks(meta.id)
-            if (rank != null) {
-                // Minimal: a small number on the left, with just a soft drop shadow.
-                Text(
-                    rank.toString(),
-                    style = androidx.compose.ui.text.TextStyle(
-                        fontFamily = TitleFont,
-                        fontSize = TextSize.Page,
-                        lineHeight = 26.sp,
-                        color = Color.White,
-                        shadow = androidx.compose.ui.graphics.Shadow(Color(0xB3000000), androidx.compose.ui.geometry.Offset(0f, 2f), 6f),
-                    ),
-                    maxLines = 1,
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp),
-                )
-            }
+            if (rank != null) RankRibbon(rank, w, Modifier.align(Alignment.TopStart))
         }
         if (showTitle || FocusStyle.cardTitles) {
             Spacer(Modifier.height(7.dp))
@@ -913,12 +891,10 @@ fun CatalogRow(
 
     Column {
         RowHeader(title, subtitle)
-        val numbered = top10 && !landscape
-        val extra = (if (numbered) width * (1f + TOP_TEN_SPACE) else width) + 24.dp
-        // With numbers beside posters, focus lands on the poster, so line the poster up (keeps "1" in view).
+        val extra = width + 24.dp
         // Home: one card further along before the row slides.
-        val step = (if (numbered) width * (1f + TOP_TEN_SPACE) else width) + FocusStyle.rowGap(size)
-        RowScrolling(RowInset + extra + if (numbered) width * TOP_TEN_SPACE else 0.dp, further = step) {
+        val step = width + FocusStyle.rowGap(size)
+        RowScrolling(RowInset + extra, further = step) {
             LazyRow(
                 state = listState,
                 modifier = Modifier
@@ -972,10 +948,10 @@ fun CatalogRow(
                             width = width,
                             landscape = landscape,
                             showTitle = showTitles,
-                            rank = if (top10 && landscape) index + 1 else null,
+                            rank = if (top10) index + 1 else null,
                         )
                     }
-                    if (numbered) TopTenItem(index + 1, width, card) else card()
+                    card()
                 }
                 if (onSeeAll != null && items.size > 25) {
                     item(key = "seeAll") { SeeAllCard(width, landscape, onSeeAll) }
@@ -985,99 +961,43 @@ fun CatalogRow(
     }
 }
 
-/** Room for the number beside each Top 10 poster, as a share of the poster's width. */
-private const val TOP_TEN_SPACE = 0.8f
-
 /**
- * A Top 10 place, drawn the way the big streaming services do it: a bold number exactly as tall as
- * the poster (its top and bottom line up with the poster's), filled with the page colour and
- * outlined in grey, sitting partly behind the poster. Numbers of two figures are drawn narrower so
- * they take about the same room as one.
+ * A Top 10 place: a flat ribbon hanging from the top-left corner of the card, in the Look's colour
+ * for number one and the page colour for the rest, with the number on it.
  */
 @Composable
-internal fun TopTenItem(rank: Int, width: Dp, card: @Composable () -> Unit) {
-    val h = width * 1.5f
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val outline = ZappColors.Dim.copy(alpha = 0.8f)
-    val fill = ZappColors.Bg
-    Box(Modifier.width(width * (1f + TOP_TEN_SPACE)).height(h)) {
-        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
-            val hPx = size.height
-            // Extra weight: the figures are thickened by [bold] on every side, then outlined.
-            val bold = hPx * 0.022f
-            val line = (hPx * 0.011f).coerceAtLeast(1.5f)
-            // Inter's figures are 0.727 of the font size tall; thickened, they fill the poster's height.
-            val fontPx = (hPx - 2 * bold - line) / 0.727f
-            val style = androidx.compose.ui.text.TextStyle(
-                fontFamily = Inter,
-                fontWeight = FontWeight.Bold,
-                fontSize = (fontPx / density).sp,
-                letterSpacing = if (rank >= 10) (-fontPx * 0.1f / density).sp else 0.sp,
-            )
-            val layout = measurer.measure(rank.toString(), style)
-            // About 70% of the number shows beside the poster and the rest tucks behind it, so a
-            // narrow 1 and a wide 4 are both easy to read; numbers too wide for the room are squeezed.
-            val posterLeft = size.width - width.toPx()
-            val inkWidth = layout.size.width + 2 * bold
-            val room = posterLeft + if (rank >= 10) 10.dp.toPx() else 0f
-            val squeeze = (room / (inkWidth * 0.7f)).coerceAtMost(1f)
-            val shown = inkWidth * squeeze * 0.7f
-            val x = posterLeft - shown + bold
-            val top = hPx - bold - line / 2 - layout.firstBaseline
-            val at = androidx.compose.ui.geometry.Offset(x, top)
-            val round = androidx.compose.ui.graphics.StrokeJoin.Round
-            withTransform({ scale(squeeze, 1f, pivot = androidx.compose.ui.geometry.Offset(x, hPx)) }) {
-                // Outline (the thickened shape plus the line), then the thickened shape in the page colour over it.
-                drawText(layout, color = outline, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2 * bold + 2 * line, join = round))
-                drawText(layout, color = fill, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2 * bold, join = round))
-                // (Fill named outright: the text keeps the last style it was drawn with otherwise.)
-                drawText(layout, color = fill, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Fill)
+internal fun RankRibbon(rank: Int, cardWidth: Dp, modifier: Modifier = Modifier) {
+    val w = (cardWidth * 0.26f).coerceIn(22.dp, 36.dp)
+    val h = w * 1.5f
+    val first = rank == 1
+    val fill = if (first) ZappColors.Brand1 else ZappColors.Bg
+    // Dark lettering on a light colour, white on a dark one.
+    val light = 0.2126f * fill.red + 0.7152f * fill.green + 0.0722f * fill.blue > 0.5f
+    val ink = if (light) Color(0xFF1A1408) else Color.White
+    val fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (w * (if (rank >= 10) 0.4f else 0.54f)).toSp() }
+    Box(modifier.padding(start = cardWidth * 0.09f).size(w, h)) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val shape = androidx.compose.ui.graphics.Path().apply {
+                moveTo(0f, 0f)
+                lineTo(size.width, 0f)
+                lineTo(size.width, size.height)
+                lineTo(size.width / 2f, size.height * 0.78f)
+                lineTo(0f, size.height)
+                close()
             }
+            drawPath(shape, fill)
         }
-        Box(Modifier.align(Alignment.BottomEnd)) { card() }
-    }
-}
-
-/**
- * A Top 10 place for the Showcase rows: the number on its own, [space] wide, as tall as the card
- * beside it, with part of it tucked behind that card (same drawing as [TopTenItem]).
- */
-@Composable
-internal fun RankNumber(rank: Int, height: Dp, space: Dp) {
-    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val outline = ZappColors.Dim.copy(alpha = 0.8f)
-    val fill = ZappColors.Bg
-    androidx.compose.foundation.Canvas(Modifier.width(space).height(height)) {
-        val hPx = size.height
-        // Extra weight: the figures are thickened by [bold] on every side, then outlined.
-        val bold = hPx * 0.022f
-        val line = (hPx * 0.011f).coerceAtLeast(1.5f)
-        // Inter's figures are 0.727 of the font size tall; thickened, they fill the poster's height.
-        val fontPx = (hPx - 2 * bold - line) / 0.727f
-        val style = androidx.compose.ui.text.TextStyle(
-            fontFamily = Inter,
-            fontWeight = FontWeight.Bold,
-            fontSize = (fontPx / density).sp,
-            letterSpacing = if (rank >= 10) (-fontPx * 0.1f / density).sp else 0.sp,
-        )
-        val layout = measurer.measure(rank.toString(), style)
-        // About 70% of the number shows beside the poster and the rest tucks behind it, so a
-        // narrow 1 and a wide 4 are both easy to read; numbers too wide for the room are squeezed.
-        val posterLeft = size.width
-        val inkWidth = layout.size.width + 2 * bold
-        val room = posterLeft + if (rank >= 10) 10.dp.toPx() else 0f
-        val squeeze = (room / (inkWidth * 0.7f)).coerceAtMost(1f)
-        val shown = inkWidth * squeeze * 0.7f
-        val x = posterLeft - shown + bold
-        val top = hPx - bold - line / 2 - layout.firstBaseline
-        val at = androidx.compose.ui.geometry.Offset(x, top)
-        val round = androidx.compose.ui.graphics.StrokeJoin.Round
-        withTransform({ scale(squeeze, 1f, pivot = androidx.compose.ui.geometry.Offset(x, hPx)) }) {
-            // Outline (the thickened shape plus the line), then the thickened shape in the page colour over it.
-            drawText(layout, color = outline, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2 * bold + 2 * line, join = round))
-            drawText(layout, color = fill, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 2 * bold, join = round))
-            // (Fill named outright: the text keeps the last style it was drawn with otherwise.)
-            drawText(layout, color = fill, topLeft = at, drawStyle = androidx.compose.ui.graphics.drawscope.Fill)
+        Box(Modifier.size(w, h * 0.78f), contentAlignment = Alignment.Center) {
+            Text(
+                rank.toString(),
+                style = androidx.compose.ui.text.TextStyle(
+                    fontFamily = Inter,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = fontSize,
+                    color = ink,
+                ),
+                maxLines = 1,
+            )
         }
     }
 }
