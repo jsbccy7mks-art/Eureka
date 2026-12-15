@@ -386,7 +386,7 @@ private fun ShowcaseCard(
             }
         }
         CardMarks(meta.id)
-        if (rank != null) RankRibbon(rank, posterWidth, Modifier.align(Alignment.TopStart))
+        if (rank != null) RankNumber(rank, Modifier.align(Alignment.TopStart))
         tag?.let { t ->
             Text(
                 t,

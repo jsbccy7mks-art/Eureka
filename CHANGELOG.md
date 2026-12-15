@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.84
+
+**Top 10 posters: a plain number in the top-left corner instead of the ribbon.**
+
+- The ribbon is gone. Top 10 posters, in the normal rows and the showcase rows, now show the place as a white number in the top-left corner with a strong drop shadow, so it reads on bright posters too. It's a little smaller than the number on the wide cards.
+- Wide Top 10 cards are unchanged: small number on the left, logo bottom right.
+- Not tried on a real TV; it only builds here. The number's size and shadow are the parts most worth a look.
+
 ## 0.99.83
 
 **Wide Top 10 cards are back to how they were, with the logo bottom right.**

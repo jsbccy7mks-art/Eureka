@@ -218,7 +218,7 @@ fun PosterCard(
     width: Dp? = null,
     landscape: Boolean = false,
     showTitle: Boolean = true,
-    /** Top 10 cards: the place, as a ribbon on a poster or a small number on a wide card. */
+    /** Top 10 cards: the place, as a small number on the card. */
     rank: Int? = null,
 ) {
     val wide = landscape || meta.posterShape == "landscape"
@@ -296,8 +296,8 @@ fun PosterCard(
                     modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp),
                 )
             } else if (rank != null) {
-                // Posters: the ribbon.
-                RankRibbon(rank, w, Modifier.align(Alignment.TopStart))
+                // Posters: a number in the top-left corner.
+                RankNumber(rank, Modifier.align(Alignment.TopStart))
             }
         }
         if (showTitle || FocusStyle.cardTitles) {
@@ -1000,43 +1000,29 @@ fun CatalogRow(
 }
 
 /**
- * A Top 10 place: a flat ribbon hanging from the top-left corner of the card, in the Look's colour
- * for number one and the page colour for the rest, with the number on it.
+ * A Top 10 place on a poster: a plain white number in the top-left corner with a strong drop shadow,
+ * a wide soft one under a tight dark one so it reads on a bright poster too.
  */
 @Composable
-internal fun RankRibbon(rank: Int, cardWidth: Dp, modifier: Modifier = Modifier) {
-    val w = (cardWidth * 0.26f).coerceIn(22.dp, 36.dp)
-    val h = w * 1.5f
-    val first = rank == 1
-    val fill = if (first) ZappColors.Brand1 else ZappColors.Bg
-    // Dark lettering on a light colour, white on a dark one.
-    val light = 0.2126f * fill.red + 0.7152f * fill.green + 0.0722f * fill.blue > 0.5f
-    val ink = if (light) Color(0xFF1A1408) else Color.White
-    val fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (w * (if (rank >= 10) 0.4f else 0.54f)).toSp() }
-    Box(modifier.padding(start = cardWidth * 0.09f).size(w, h)) {
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            val shape = androidx.compose.ui.graphics.Path().apply {
-                moveTo(0f, 0f)
-                lineTo(size.width, 0f)
-                lineTo(size.width, size.height)
-                lineTo(size.width / 2f, size.height * 0.78f)
-                lineTo(0f, size.height)
-                close()
-            }
-            drawPath(shape, fill)
-        }
-        Box(Modifier.size(w, h * 0.78f), contentAlignment = Alignment.Center) {
-            Text(
-                rank.toString(),
-                style = androidx.compose.ui.text.TextStyle(
-                    fontFamily = Inter,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = fontSize,
-                    color = ink,
-                ),
-                maxLines = 1,
-            )
-        }
+internal fun RankNumber(rank: Int, modifier: Modifier = Modifier) {
+    fun style(shadow: androidx.compose.ui.graphics.Shadow) = androidx.compose.ui.text.TextStyle(
+        fontFamily = TitleFont,
+        fontSize = 20.sp,
+        lineHeight = 22.sp,
+        color = Color.White,
+        shadow = shadow,
+    )
+    Box(modifier.padding(start = 10.dp, top = 6.dp)) {
+        Text(
+            rank.toString(),
+            style = style(androidx.compose.ui.graphics.Shadow(Color(0xFF000000), androidx.compose.ui.geometry.Offset(0f, 4f), 18f)),
+            maxLines = 1,
+        )
+        Text(
+            rank.toString(),
+            style = style(androidx.compose.ui.graphics.Shadow(Color(0xF2000000), androidx.compose.ui.geometry.Offset(0f, 2f), 5f)),
+            maxLines = 1,
+        )
     }
 }
 
