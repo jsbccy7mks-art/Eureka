@@ -152,6 +152,18 @@ fun SourcesOverlay(
         firstFocus.tryRequest()
     }
     fun canPlay(s: StreamItem) = (s.playable || (viaDebrid && s.infoHash != null)) && (s.url ?: s.infoHash) !in request.failed
+    // What autoplay wants: with Best first, the top-scoring playable source across every add-on (the add-on
+    // order only breaks a tie); otherwise the first playable one in the list.
+    fun bestPlayable(): StreamItem? =
+        if (settings.bestFirst) all.filter { canPlay(it) }.maxByOrNull { rank(it) } else all.firstOrNull { canPlay(it) }
+    // The first add-on may answer before a slower one that has the 4K: autoplay gives the rest a few seconds.
+    var waited by remember(request.videoId, request.attempt) { mutableStateOf(false) }
+    LaunchedEffect(autoPlay, request.videoId, request.attempt) {
+        if (autoPlay) {
+            delay(6_000)
+            waited = true
+        }
+    }
     // After a version kept stopping to load: one clearly smaller (or lower quality), from the same
     // add-on first. None found: the list, with a note.
     val lighter = request.lighter
@@ -167,7 +179,7 @@ fun SourcesOverlay(
     fun lighterPick(): StreamItem? = all.firstOrNull { isLighter(it) && it.addonName == lighter?.addon } ?: all.firstOrNull { isLighter(it) }
 
     // Autoplay: wait briefly for the add-ons to answer, then take the first playable source.
-    LaunchedEffect(autoPlay, finished, batches.size) {
+    LaunchedEffect(autoPlay, finished, batches.size, waited) {
         if (!autoPlay) return@LaunchedEffect
         if (lighter != null) {
             if (picked) return@LaunchedEffect
@@ -194,14 +206,17 @@ fun SourcesOverlay(
             pick(preferred)
         } else if (finished || firstAddonDone) {
             val style = last?.let { l -> all.firstOrNull { canPlay(it) && it.addonName == l.addon && it.qualityRank == l.quality } }
-            (style ?: all.firstOrNull { canPlay(it) })?.let { pick(it) } ?: run { autoPlay = false }
+            val best = bestPlayable()
+            // Only a first answer without 4K waits (for a few seconds, or until every add-on is in).
+            if (style == null && !finished && !waited && settings.bestFirst && best != null && best.qualityRank < 2160) return@LaunchedEffect
+            (style ?: best)?.let { pick(it) } ?: run { autoPlay = false }
         }
     }
     LaunchedEffect(autoPlay) {
         if (autoPlay) {
             delay(12_000)
             if (lighter != null) lighterPick()?.let { pick(it) } ?: run { noLighter = true }
-            else all.firstOrNull { canPlay(it) }?.let { pick(it) }
+            else bestPlayable()?.let { pick(it) }
             autoPlay = false
         }
     }

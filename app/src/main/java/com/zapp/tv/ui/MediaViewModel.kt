@@ -769,7 +769,11 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             val choice = last?.takeIf { it.videoId == videoId && it.key != null }?.let { l -> all.firstOrNull { ok(it) && (it.url ?: it.infoHash) == l.key } }
                 ?: last?.binge?.let { g -> all.firstOrNull { ok(it) && it.bingeGroup == g } }
                 ?: last?.let { l -> all.firstOrNull { ok(it) && it.addonName == l.addon && it.qualityRank == l.quality } }
-                ?: all.firstOrNull { ok(it) }
+                ?: (if (settings.bestFirst) {
+                    // The same source autoplay will take: the top score across every add-on.
+                    val ctx = getApplication<android.app.Application>()
+                    all.filter { ok(it) }.maxByOrNull { com.zapp.tv.data.SourceRank.score(ctx, settings, sourceStats, it, it.markedReady == true, settings.hdrMode) }
+                } else all.firstOrNull { ok(it) })
                 ?: return@launch
             val k = linkKey(choice)
             if (readyLinks[k]?.let { System.currentTimeMillis() - it.second < 10 * 60_000L } == true) return@launch

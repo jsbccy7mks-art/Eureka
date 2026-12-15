@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.86
+
+**Autoplay looks across every add-on for the best quality, and the Live TV preview fits its rounded box.**
+
+- Autoplay took the first add-on's answer as soon as it came in, and the list put your add-on order before quality, so a slower add-on's 4K could lose to a 1080p. Now, when the first answer has no 4K, autoplay waits up to 6 seconds (or until every add-on is in), then takes the best source across all of them. Your add-on order only decides between equals. This is with Best first on; with it off, autoplay still takes the first playable source.
+- Unchanged: same source as last time, a ready (cached) source ahead of one that needs downloading, your Quality limit and your HDR choice. Background preparing now picks the same source autoplay will.
+- The corner preview (Live TV and the Guide) now sits a few dp inside its rounded box, with the box's black around it, instead of having its corners painted over in 0.99.85. It fits whatever is behind the box.
+- Not tried on a real TV; it only builds here. Worth a look: a title where an add-on answers slowly with 4K, and the preview's edges on Live TV and the Guide.
+
 ## 0.99.85
 
 **Live TV: full screen from the preview carries on with the same stream, and the preview is lighter on the box.**

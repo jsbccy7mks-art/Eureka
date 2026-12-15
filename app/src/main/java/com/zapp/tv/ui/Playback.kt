@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import kotlin.math.abs
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
@@ -1159,8 +1158,9 @@ class Playback(
 /**
  * Small video window. A SurfaceView, like the full-screen picture: the video goes to a hardware overlay,
  * so playing it doesn't make the page redraw on every frame (a TextureView did, which a slow box felt).
- * A SurfaceView can't be clipped round, so the page paints its corners ([softEdges]). While full screen
- * owns the picture this isn't drawn at all, so a stale frame can't sit over it.
+ * A SurfaceView can't be clipped round, so a caller keeps it a few dp inside its rounded box (with the
+ * box's black around it), where its square corners sit inside the curve. While full screen owns the
+ * picture this isn't drawn at all, so a stale frame can't sit over it.
  */
 @Composable
 fun PreviewVideo(playback: Playback, modifier: Modifier = Modifier) {
@@ -1171,23 +1171,6 @@ fun PreviewVideo(playback: Playback, modifier: Modifier = Modifier) {
         onRelease = { view -> playback.player.clearVideoSurfaceView(view) },
         modifier = modifier,
     )
-}
-
-/**
- * Paints the four corners outside a rounded rectangle in [color], over everything inside, because a
- * SurfaceView's picture is square. Put it before the clip in the modifier chain, with [color] the page behind.
- */
-fun Modifier.softEdges(radius: androidx.compose.ui.unit.Dp, color: androidx.compose.ui.graphics.Color): Modifier = this.drawWithCache {
-    val r = radius.toPx()
-    val corners = androidx.compose.ui.graphics.Path().apply {
-        fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
-        addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
-        addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, r, r))
-    }
-    onDrawWithContent {
-        drawContent()
-        drawPath(corners, color)
-    }
 }
 
 /** Fullscreen video (SurfaceView, the most efficient path for big pictures). */

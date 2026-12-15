@@ -398,13 +398,13 @@ private fun GuideHeader(
             Modifier
                 .fillMaxHeight()
                 .aspectRatio(16f / 9f)
-                .then(if (playback != null && vm.settings.preview) Modifier.softEdges(14.dp, ZappColors.Bg) else Modifier)
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
             val showingVideo = playback != null && row != null && playback.isOn(row.channel) && vm.settings.preview
-            if (playback != null && vm.settings.preview) PreviewVideo(playback, Modifier.fillMaxSize())
+            // Inside the curve: a few dp in from the edge, so the square picture fits the rounded box.
+            if (playback != null && vm.settings.preview) PreviewVideo(playback, Modifier.fillMaxSize().padding(4.5.dp))
             if (!showingVideo) {
                 Box(
                     Modifier

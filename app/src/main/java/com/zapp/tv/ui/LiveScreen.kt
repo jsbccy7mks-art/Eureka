@@ -712,13 +712,13 @@ private fun PreviewPane(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
-                .then(if (vm.settings.preview) Modifier.softEdges(16.dp, ZappColors.Bg) else Modifier)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color.Black)
                 .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            if (vm.settings.preview) PreviewVideo(playback, Modifier.fillMaxSize())
+            // Inside the curve: a few dp in from the edge, so the square picture fits the rounded box.
+            if (vm.settings.preview) PreviewVideo(playback, Modifier.fillMaxSize().padding(5.dp))
             if (!showingVideo) {
                 Box(
                     Modifier
