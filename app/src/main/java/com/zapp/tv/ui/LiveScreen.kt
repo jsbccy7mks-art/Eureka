@@ -712,6 +712,7 @@ private fun PreviewPane(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
+                .then(if (vm.settings.preview) Modifier.softEdges(16.dp, ZappColors.Bg) else Modifier)
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color.Black)
                 .border(1.dp, Color(0x1AFFFFFF), RoundedCornerShape(16.dp)),
@@ -722,6 +723,8 @@ private fun PreviewPane(
                 Box(
                     Modifier
                         .fillMaxSize()
+                        // Black first: the video's window is see-through, so the picture's edges stay as they were.
+                        .background(Color.Black)
                         .background(Brush.linearGradient(listOf(ZappColors.Brand1.copy(alpha = 0.25f), ZappColors.Panel, ZappColors.Brand2.copy(alpha = 0.15f)))),
                     contentAlignment = Alignment.Center,
                 ) {

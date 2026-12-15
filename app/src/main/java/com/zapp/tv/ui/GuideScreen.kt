@@ -398,6 +398,7 @@ private fun GuideHeader(
             Modifier
                 .fillMaxHeight()
                 .aspectRatio(16f / 9f)
+                .then(if (playback != null && vm.settings.preview) Modifier.softEdges(14.dp, ZappColors.Bg) else Modifier)
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
@@ -408,6 +409,8 @@ private fun GuideHeader(
                 Box(
                     Modifier
                         .fillMaxSize()
+                        // Black first: the video's window is see-through, so the picture's edges stay as they were.
+                        .background(Color.Black)
                         .background(Brush.linearGradient(listOf(ZappColors.Brand1.copy(alpha = 0.25f), ZappColors.Panel, ZappColors.Brand2.copy(alpha = 0.15f)))),
                     contentAlignment = Alignment.Center,
                 ) {

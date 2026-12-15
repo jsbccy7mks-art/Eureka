@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.85
+
+**Live TV: full screen from the preview carries on with the same stream, and the preview is lighter on the box.**
+
+- Pressing OK on the corner preview (Live TV or the Guide) used to drop the channel and reconnect it through the rolling copy, then wait for its first piece. It now carries on with the same stream, with no reconnect and no wait. Going back to the list doesn't reconnect either.
+- Pause and rewind for a channel that came from the preview: the copy that makes them possible now starts when you press Pause (the picture stops, with a short load the first time), so there is nothing to rewind to before that. Channels started straight in full screen (previews off, or changing channel in the player) still keep the last five minutes from the start.
+- The corner preview now uses the same video surface as full screen. It was a kind that makes the whole page redraw on every frame, which a slow box feels. Its corners are painted round instead of clipped.
+- Not tried on a real TV; it only builds here. Worth a look: OK on the preview, the first Pause in full screen, the preview's corners on Live TV and the Guide, and the preview with the category list sliding over it.
+
 ## 0.99.84
 
 **Top 10 posters: a plain number in the top-left corner instead of the ribbon.**

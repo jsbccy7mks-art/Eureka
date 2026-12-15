@@ -3,7 +3,6 @@ package com.zapp.tv.ui
 import androidx.compose.runtime.mutableIntStateOf
 import android.content.Context
 import android.view.SurfaceView
-import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -11,6 +10,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import kotlin.math.abs
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
@@ -143,9 +143,10 @@ class Playback(
     private val directOnly = HashSet<String>()
 
     /**
-     * The channel is playing only as a small preview (the Live TV or Guide corner): it plays straight
+     * The channel came from the small preview (the Live TV or Guide corner): it plays straight
      * from the provider, without the rolling copy on disk (a busy 4K or HDR channel made the box
-     * lag). Going full screen reconnects it through the copy, so pause and rewind start then.
+     * lag). Going full screen carries on with the same stream (no reconnect); the copy for pause
+     * and rewind starts when you pause (see [togglePause]).
      */
     private var previewOnly = false
 
@@ -729,12 +730,11 @@ class Playback(
     fun play(c: Channel, preview: Boolean = false) {
         FilmStartBuffer.film = false
         if (isOn(c) && error == null && player.playbackState != Player.STATE_IDLE) {
-            // Already playing. Going full screen from a corner preview is the one case that restarts it:
-            // through the rolling copy, so the channel can be paused and rewound.
-            if (preview || timeshiftOn || !wantsCopy(c)) {
-                channel = c
-                return
-            }
+            // Already playing, in the corner or through the copy: going full screen carries on with the
+            // same stream, so there's no reconnect and no wait. A retry from here may use the copy again.
+            if (!preview) previewOnly = false
+            channel = c
+            return
         }
         previewOnly = preview
         retryJob?.cancel()
@@ -762,8 +762,9 @@ class Playback(
      */
     fun backToPreview() {
         val c = channel ?: return
-        if (media != null || !timeshiftOn || !settings.preview) return
-        previewOnly = true
+        if (media != null) return
+        if (settings.preview) previewOnly = true
+        if (!timeshiftOn || !settings.preview) return
         retryJob?.cancel()
         retries = 0
         error = null
@@ -1000,7 +1001,25 @@ class Playback(
     }
 
     fun togglePause() {
+        // A channel playing straight from the provider (it came from the corner preview) has no copy to
+        // pause on, and the provider won't wait: pausing starts the copy now, and playing picks up from here.
+        if (player.playWhenReady && startCopyToPause()) return
         player.playWhenReady = !player.playWhenReady
+    }
+
+    /** Switches live TV that is playing straight from the provider to the rolling copy, paused. False if it can't. */
+    private fun startCopyToPause(): Boolean {
+        val c = channel ?: return false
+        if (media != null || replay != null || timeshiftOn || !fullscreen || error != null) return false
+        if (player.playbackState == Player.STATE_IDLE || !wantsCopy(c)) return false
+        previewOnly = false
+        retryJob?.cancel()
+        retries = 0
+        buffering = true
+        player.setMediaItem(liveSource(c))
+        player.prepare()
+        player.playWhenReady = false
+        return true
     }
 
     fun stop() {
@@ -1137,17 +1156,38 @@ class Playback(
     }
 }
 
-/** Small video window (TextureView, so it can have rounded corners and overlays). */
+/**
+ * Small video window. A SurfaceView, like the full-screen picture: the video goes to a hardware overlay,
+ * so playing it doesn't make the page redraw on every frame (a TextureView did, which a slow box felt).
+ * A SurfaceView can't be clipped round, so the page paints its corners ([softEdges]). While full screen
+ * owns the picture this isn't drawn at all, so a stale frame can't sit over it.
+ */
 @Composable
 fun PreviewVideo(playback: Playback, modifier: Modifier = Modifier) {
+    if (playback.fullscreen) return
     AndroidView(
-        factory = { ctx -> TextureView(ctx) },
-        update = { view ->
-            if (!playback.fullscreen) playback.player.setVideoTextureView(view)
-        },
-        onRelease = { view -> playback.player.clearVideoTextureView(view) },
+        factory = { ctx -> SurfaceView(ctx) },
+        update = { view -> playback.player.setVideoSurfaceView(view) },
+        onRelease = { view -> playback.player.clearVideoSurfaceView(view) },
         modifier = modifier,
     )
+}
+
+/**
+ * Paints the four corners outside a rounded rectangle in [color], over everything inside, because a
+ * SurfaceView's picture is square. Put it before the clip in the modifier chain, with [color] the page behind.
+ */
+fun Modifier.softEdges(radius: androidx.compose.ui.unit.Dp, color: androidx.compose.ui.graphics.Color): Modifier = this.drawWithCache {
+    val r = radius.toPx()
+    val corners = androidx.compose.ui.graphics.Path().apply {
+        fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+        addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
+        addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, r, r))
+    }
+    onDrawWithContent {
+        drawContent()
+        drawPath(corners, color)
+    }
 }
 
 /** Fullscreen video (SurfaceView, the most efficient path for big pictures). */
