@@ -903,6 +903,10 @@ fun CatalogRow(
 
     if (failed || (!loading && items.isEmpty())) return
 
+    // A Top 10 row's service logo (main services only), to the left of its title.
+    val logoService = if (ref.addon.addon.addonId == com.zapp.tv.data.Top10.ADDON_ID) ref.def.id.substringAfter('|', "") else ""
+    val lead: (@Composable () -> Unit)? = if (logoService in com.zapp.tv.data.Top10.NETWORKS) ({ ServiceLogoMark(mvm, logoService) }) else null
+
     // Home in the Showcase look: the card you're on opens up (poster rows, Top 10 too; wide rows stay as they are).
     val showcase = LocalShowcase.current
     if (showcase != null && !landscape) {
@@ -923,12 +927,13 @@ fun CatalogRow(
             onNearEnd = { if (!loading && !exhausted) requestMore++ },
             onSeeAll = if (items.size > 25) onSeeAll else null,
             extras = ShowcaseExtras(ranked = top10),
+            lead = lead,
         )
         return
     }
 
     Column {
-        RowHeader(title, subtitle)
+        RowHeader(title, subtitle, lead)
         val extra = width + 24.dp
         // Home: one card further along before the row slides.
         val step = width + FocusStyle.rowGap(size)
@@ -1050,11 +1055,16 @@ fun SeeAllCard(width: Dp, landscape: Boolean, onClick: () -> Unit) {
 val RowInset = 48.dp
 
 @Composable
-fun RowHeader(title: String, subtitle: String? = null) {
+fun RowHeader(title: String, subtitle: String? = null, lead: (@Composable () -> Unit)? = null) {
     Row(
         Modifier.padding(start = RowInset, bottom = 9.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
+        // A Top 10 row's streaming service logo, ahead of the title.
+        if (lead != null) {
+            lead()
+            Spacer(Modifier.width(10.dp))
+        }
         // Cinema: gold capitals with wide spacing; Bold streaming: big and heavy.
         val look = LookState.look
         Text(

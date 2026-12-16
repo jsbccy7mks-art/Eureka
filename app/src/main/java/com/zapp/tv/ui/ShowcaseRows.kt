@@ -141,6 +141,8 @@ internal fun ShowcaseRow(
     /** Spotlight rows: a panel on the left (title, blurb, Explore all) with the cards beside it. */
     panel: (@Composable () -> Unit)? = null,
     panelWidth: Dp = 0.dp,
+    /** Ahead of the title in the row's header (a Top 10 row's service logo). */
+    lead: (@Composable () -> Unit)? = null,
 ) {
     val memory = rememberFocusMemory()
     val rowStart = rememberRowStart()
@@ -165,7 +167,7 @@ internal fun ShowcaseRow(
     val expandedWidth = posterWidth * 1.5f * (16f / 9f)
     val cardHeight = posterWidth * 1.5f
     Column(Modifier.onFocusChanged { rowFocused = it.hasFocus }) {
-        if (panel == null) RowHeader(title, subtitle)
+        if (panel == null) RowHeader(title, subtitle, lead)
         // The row moves itself (above); the list's own follow-the-focus is off.
         NoAutoScroll {
             Row {

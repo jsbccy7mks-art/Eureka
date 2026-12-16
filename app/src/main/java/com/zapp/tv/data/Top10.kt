@@ -335,5 +335,22 @@ class Top10(private val context: Context, private val http: OkHttpClient, privat
         private const val WEEK = 7 * 86_400_000L
 
         fun rowKey(r: Row) = "$ROW_PREFIX${r.type}:${r.country}|${r.service}"
+
+        /**
+         * The main services' TMDB network ids, with the names TMDB must give each one. The logo is only used
+         * when the name fits, so an id that turns out to be wrong shows nothing instead of another service's logo.
+         */
+        val NETWORKS: Map<String, Pair<Int, List<String>>> = mapOf(
+            "netflix" to (213 to listOf("netflix")),
+            "amazon-prime" to (1024 to listOf("prime video", "amazon")),
+            "disney" to (2739 to listOf("disney")),
+            "apple-tv" to (2552 to listOf("apple tv")),
+            "paramount" to (4330 to listOf("paramount")),
+            "hbo-max" to (3186 to listOf("hbo max", "max")),
+            "hulu" to (453 to listOf("hulu")),
+            "peacock" to (3353 to listOf("peacock")),
+            "crunchyroll" to (1112 to listOf("crunchyroll")),
+            "starz" to (318 to listOf("starz")),
+        )
     }
 }

@@ -661,6 +661,21 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
         out
     }
 
+    private val networkLogos = ConcurrentHashMap<Int, String>()
+
+    /**
+     * A network's wide logo (TMDB network id), but only when TMDB names it as one of [names]; null otherwise.
+     * A failed request is asked again next time; a real answer (a logo, or none) is remembered.
+     */
+    suspend fun networkLogo(id: Int, names: List<String>): String? = withContext(Dispatchers.IO) {
+        networkLogos[id]?.let { return@withContext it.ifBlank { null } }
+        val j = get("network/$id") ?: return@withContext null
+        val name = j.str("name").trim().lowercase()
+        val url = if (names.any { name.startsWith(it) }) img(j.str("logo_path"), "w300") else null
+        networkLogos[id] = url.orEmpty()
+        url
+    }
+
     /** The IMDb id for a TMDB title, so it can open in Zapp. */
     suspend fun imdbId(item: TmdbItem): String? = withContext(Dispatchers.IO) {
         val key = "${item.type}|${item.id}"

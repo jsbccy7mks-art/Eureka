@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.87
+
+**Top 10 rows on Home show the streaming service's logo to the left of the title.**
+
+- Netflix, Prime Video, Disney+, Apple TV+, Paramount+, HBO Max, Hulu, Peacock, Crunchyroll and STARZ get their wide TMDB network logo in its brand colours with a soft drop shadow. Other services stay text-only. It works in both row styles (the normal rows and the Showcase look).
+- A logo too dark to see on the page (a black wordmark, say) is drawn white instead. Needs your TMDB key; without one, or if TMDB has no logo, the row just has its title as before.
+- The logo is only used when TMDB names the network as expected, so a wrong network id shows nothing rather than another service's logo.
+- Not tried on a real TV; it only builds here, and I couldn't see the actual logo images. Worth a look: logo size and spacing next to the title, and whether any logo comes out white or too faint.
+
 ## 0.99.86
 
 **Autoplay looks across every add-on for the best quality, and the Live TV preview fits its rounded box.**
