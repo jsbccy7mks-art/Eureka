@@ -127,7 +127,16 @@ class Playback(
      * The player. After a Dolby Vision or HDR film it is replaced by a fresh one (see
      * [stopAndLetGoOfPicture]), so always read it when needed rather than keeping a copy.
      */
-    var player: ExoPlayer by mutableStateOf(createPlayer(context, settings.largeBuffer, dataSourceFactory) { settings.convertProfile7 })
+    var player: ExoPlayer by mutableStateOf(createPlayer(context, settings.largeBuffer, settings.syncCodec, dataSourceFactory, videoOptions()) { settings.convertProfile7 })
+
+    /** Whether the player in use was made with the synchronous decoder option (it takes a new player to change). */
+    private var builtWithSyncCodec = settings.syncCodec
+
+    /** The changes the extractor may make to a film's video format (Settings, Playback, Advanced). */
+    private fun videoOptions(): VideoFormatOptions = VideoFormatOptions(
+        frameRateHint = { if (settings.frameRateHint) DisplayMatch.videoFps else null },
+        dvAsHdr10 = { settings.dvAsHdr10 },
+    )
         private set
 
     // ---- pause and rewind live TV (see Timeshift)
@@ -640,10 +649,13 @@ class Playback(
     /** Measures the frame rate of live channels from the frames themselves (their streams rarely say). */
     private val liveRate = LiveFrameRate()
 
+    /** Watches how evenly frames reach the screen (Stream info); passes each on to [liveRate]. */
+    private val pacing = FramePacing(liveRate)
+
     init {
         player.addListener(listener)
         player.addAnalyticsListener(decoders)
-        player.setVideoFrameMetadataListener(liveRate)
+        player.setVideoFrameMetadataListener(pacing)
     }
 
     fun isOn(c: Channel?): Boolean = c != null && channel?.streamUrl == c.streamUrl
@@ -698,6 +710,7 @@ class Playback(
     private fun dynamicRange(): String? {
         val v = player.videoFormat ?: return null
         return when {
+            v.customData is Hdr10BaseMark -> "HDR10"
             v.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || v.codecs?.startsWith("dvh") == true || v.codecs?.startsWith("dva") == true -> "Dolby Vision"
             v.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 -> "HDR10"
             v.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG -> "HLG"
@@ -747,6 +760,7 @@ class Playback(
         media = null
         cues = emptyList()
         liveRate.reset()
+        pacing.reset()
         applyPreferences()
         dataSourceFactory.setDefaultRequestProperties(emptyMap())
         player.setMediaItem(liveSource(c))
@@ -775,6 +789,8 @@ class Playback(
 
     /** Plays a film or episode, optionally from where it was left. */
     fun playMedia(info: MediaInfo, startMs: Long, startPercent: Double? = null, keepReplay: Boolean = false) {
+        // The synchronous decoder option needs a new player; one that is on screen keeps its own until next time.
+        if (!fullscreen && builtWithSyncCodec != settings.syncCodec) rebuildPlayer()
         if (!keepReplay) {
             replayJob?.cancel()
             replay = null
@@ -794,6 +810,8 @@ class Playback(
         media = info
         cues = emptyList()
         liveRate.reset()
+        pacing.reset()
+        VideoFormatNotes.clear()
         cueHistory.clear()
         subtitleOffsetMs = settings.subtitleOffset(info.videoId)
         externalLabels = info.subtitles.associate { s ->
@@ -900,6 +918,12 @@ class Playback(
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setPreferredAudioLanguage(settings.audioLanguage.ifEmpty { null })
+            // Settings, Playback, Advanced: tunneled playback, films only.
+            .setTunnelingEnabled(vod && settings.tunneledPlayback)
+        // Settings, Playback, Advanced: films only, Android doesn't ask the TV for a refresh rate of its own.
+        player.setVideoChangeFrameRateStrategy(
+            if (vod && settings.handsOffRefresh) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS,
+        )
         // Films and series have their own on/off, separate from live TV.
         if (if (vod) subtitlesOverride ?: settings.vodSubtitlesOn else settings.subtitlesOn) {
             b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -963,14 +987,18 @@ class Playback(
             val streamFps = DisplayMatch.videoFps ?: v.frameRate.takeIf { it > 0 }
             val fps = streamFps ?: liveRate.fps
             if (fps != null) rows.add("Frame rate" to String.format(Locale.UK, "%.3f", fps).trimEnd('0').trimEnd('.') + " fps" + if ((streamFps != null && DisplayMatch.videoFpsMeasured) || streamFps == null) " (measured)" else "")
+            if (media != null) rows.add("File says" to (VideoFormatNotes.declaredFps?.let { FramePacing.rate(it) + " fps" } ?: "no frame rate"))
             rows.add("Video" to codecName(v.sampleMimeType, v.codecs))
             val converted = v.customData as? Profile7Mark
-            if (converted != null) {
+            if (v.customData is Hdr10BaseMark) {
+                rows.add("Dolby Vision" to "Profile 8, played as HDR10")
+            } else if (converted != null) {
                 rows.add("Dolby Vision" to (converted.layer?.let { "Profile 7 ($it), converted to 8.1" } ?: "Profile 7, converted to 8.1"))
             } else {
                 dolbyVisionProfile(v.codecs)?.let { rows.add("Dolby Vision" to it) }
             }
             videoDecoderName?.let { rows.add("Video decoder" to it) }
+            rows.addAll(pacing.rows(streamFps ?: liveRate.fps, player.trackSelectionParameters.tunnelingEnabled))
             if (v.bitrate > 0) rows.add("Video bitrate" to "${v.bitrate / 1000} kbps")
         }
         player.audioFormat?.let { a ->
@@ -992,9 +1020,15 @@ class Playback(
         }.getOrNull()?.let { m ->
             rows.add("TV" to "${m.physicalWidth} × ${m.physicalHeight} at " + String.format(Locale.UK, "%.3f", m.refreshRate).trimEnd('0').trimEnd('.') + " Hz")
         }
+        if (media != null) DisplayMatch.switchResult?.let { rows.add("TV switch" to it) }
         val buffered = player.totalBufferedDuration
         if (buffered > 0) rows.add("Buffered" to String.format(Locale.UK, "%.1f s", buffered / 1000.0))
-        player.videoDecoderCounters?.let { rows.add("Dropped frames" to it.droppedBufferCount.toString()) }
+        player.videoDecoderCounters?.let {
+            it.ensureUpdated()
+            rows.add("Dropped frames" to it.droppedBufferCount.toString())
+            rows.add("Skipped frames" to it.skippedOutputBufferCount.toString())
+            if (it.maxConsecutiveDroppedBufferCount > 1) rows.add("Longest drop run" to "${it.maxConsecutiveDroppedBufferCount} frames")
+        }
         if (rows.isEmpty()) rows.add("Status" to "Waiting for the stream")
         return rows
     }
@@ -1039,6 +1073,7 @@ class Playback(
     /** Whether the picture playing now is Dolby Vision or HDR. */
     fun playingHdr(): Boolean {
         val v = player.videoFormat ?: return false
+        if (v.customData is Hdr10BaseMark) return true
         if (v.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || v.codecs?.startsWith("dvh") == true || v.codecs?.startsWith("dva") == true) return true
         val transfer = v.colorInfo?.colorTransfer
         return transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG
@@ -1069,11 +1104,13 @@ class Playback(
         val old = player
         old.removeListener(listener)
         old.removeAnalyticsListener(decoders)
-        player = createPlayer(context, settings.largeBuffer, dataSourceFactory) { settings.convertProfile7 }
+        player = createPlayer(context, settings.largeBuffer, settings.syncCodec, dataSourceFactory, videoOptions()) { settings.convertProfile7 }
+        builtWithSyncCodec = settings.syncCodec
         player.addListener(listener)
         player.addAnalyticsListener(decoders)
         liveRate.reset()
-        player.setVideoFrameMetadataListener(liveRate)
+        pacing.reset()
+        player.setVideoFrameMetadataListener(pacing)
         // The night-mode sound effect belongs to the old player's audio session.
         applyBoost()
         runCatching { old.release() }
@@ -1137,7 +1174,7 @@ class Playback(
         } + if ((f.selectionFlags and C.SELECTION_FLAG_FORCED) != 0) ", forced" else ""
 
         @OptIn(UnstableApi::class)
-        private fun createPlayer(context: Context, largeBuffer: Boolean, dataSourceFactory: DefaultHttpDataSource.Factory, convertProfile7: () -> Boolean): ExoPlayer {
+        private fun createPlayer(context: Context, largeBuffer: Boolean, syncCodec: Boolean, dataSourceFactory: DefaultHttpDataSource.Factory, videoOptions: VideoFormatOptions, convertProfile7: () -> Boolean): ExoPlayer {
             // Films and episodes warmed up on their details page start from the box's own copy.
             val sources = com.zapp.tv.data.StreamWarmer.playerSource(context, dataSourceFactory)
             // Small start-up buffer so channels open quickly when zapping; a larger one for unsteady providers.
@@ -1146,10 +1183,12 @@ class Playback(
             // (DTS, TrueHD and the like); everything else still goes to the TV's own decoders.
             val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(context)
                 .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            // Settings, Playback, Advanced: the video decoder is fed one frame at a time instead of in the background.
+            if (syncCodec) renderers.forceDisableMediaCodecAsynchronousQueueing()
             return ExoPlayer.Builder(context, renderers)
                 .setLoadControl(loadControl)
                 // Dolby Vision profile 7 (Blu-ray remuxes) turned into 8.1 as it's read (Profile7Extractors).
-                .setMediaSourceFactory(DefaultMediaSourceFactory(context, Profile7ExtractorsFactory(convertProfile7)).setDataSourceFactory(sources))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(context, Profile7ExtractorsFactory(convertProfile7, videoOptions)).setDataSourceFactory(sources))
                 .build()
         }
     }

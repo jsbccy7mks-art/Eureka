@@ -29,6 +29,12 @@ object DolbyVisionP7 {
         return parts.size >= 2 && (parts[0] == "dvhe" || parts[0] == "dvh1") && parts[1] == "07"
     }
 
+    /** True for a profile 8 Dolby Vision format ("dvhe.08.06"). */
+    fun isProfile8(codecs: String?): Boolean {
+        val parts = codecs?.split('.') ?: return false
+        return parts.size >= 2 && (parts[0] == "dvhe" || parts[0] == "dvh1") && parts[1] == "08"
+    }
+
     /** The profile 8 codecs string for a profile 7 one, same level ("dvhe.07.06" → "dvhe.08.06"). */
     fun profile8Codecs(codecs: String): String {
         val parts = codecs.split('.').toMutableList()

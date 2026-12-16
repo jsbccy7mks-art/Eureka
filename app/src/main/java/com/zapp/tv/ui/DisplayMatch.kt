@@ -29,6 +29,8 @@ object DisplayMatch {
     var videoFps by androidx.compose.runtime.mutableStateOf<Float?>(null)
     var videoFpsMeasured by androidx.compose.runtime.mutableStateOf(false)
     var note by androidx.compose.runtime.mutableStateOf<String?>(null)
+    /** For Stream info: how the last display switch went ("Settled in 1.4 s", "Timed out…", or why none was made). */
+    var switchResult by androidx.compose.runtime.mutableStateOf<String?>(null)
 
     /** Android's own "Match content frame rate" choice (Android 12+): 0 never, 1 seamless only, 2 always. */
     fun systemPreference(activity: Activity): Int? = if (Build.VERSION.SDK_INT >= 31) {
@@ -43,27 +45,67 @@ object DisplayMatch {
 
     /**
      * Before a film starts: switch the TV to suit it, then wait (up to [timeoutMs]) until the TV
-     * has really settled on the new mode, so nothing plays during the switch.
+     * has really settled on the new mode, so nothing plays during the switch. True when the TV is
+     * on the mode asked for (or none was needed); false when it hadn't settled by the timeout (the
+     * film still starts then, as before, and Stream info says so).
      */
     suspend fun switchAndWait(activity: Activity, fps: Float, videoHeight: Int, matchRate: Boolean, matchResolution: Boolean, double: Boolean = false, timeoutMs: Long = 4_000): Boolean {
         val target = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
             apply(activity, fps, videoHeight, matchRate, matchResolution, double)
-        } ?: return false
+        }
+        if (target == null) {
+            switchResult = "No switch needed"
+            return true
+        }
+        return waitFor(activity, target, timeoutMs)
+    }
+
+    /**
+     * Back to the mode the TV was in before Axon changed it, waiting until it is there (for a film
+     * that keeps the TV's own refresh rate after one that switched it). True if there was nothing to undo.
+     */
+    suspend fun backToOriginal(activity: Activity, timeoutMs: Long = 4_000): Boolean {
+        val want = original
+        if (!applied || want == null) {
+            switchResult = "Kept the TV's own refresh rate"
+            return true
+        }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { reset(activity) }
+        return waitFor(activity, want, timeoutMs)
+    }
+
+    /** Waits until the TV is on [target] (three looks in a row), or [timeoutMs]; notes how it went for Stream info. */
+    private suspend fun waitFor(activity: Activity, target: Display.Mode, timeoutMs: Long): Boolean {
         var stable = 0
+        var settled = false
+        var seen: Display.Mode? = null
         val start = System.currentTimeMillis()
         while (System.currentTimeMillis() - start < timeoutMs) {
             val now = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { display(activity)?.mode }
+            seen = now
             if (now != null && (now.modeId == target.modeId || abs(now.refreshRate - target.refreshRate) < 0.05f)) {
-                if (++stable >= 3) break
+                if (++stable >= 3) {
+                    settled = true
+                    break
+                }
             } else {
                 stable = 0
             }
             kotlinx.coroutines.delay(120)
         }
+        val seconds = String.format(java.util.Locale.UK, "%.1f", (System.currentTimeMillis() - start) / 1000.0)
+        val wanted = hz(target.refreshRate)
+        switchResult = if (settled) {
+            "On $wanted after $seconds s"
+        } else {
+            "Timed out after $seconds s: asked for $wanted, the TV said " + (seen?.let { hz(it.refreshRate) } ?: "nothing")
+        }
         // A beat for the TV's picture to come back after the blank.
         kotlinx.coroutines.delay(350)
-        return true
+        return settled
     }
+
+    private fun hz(rate: Float): String = String.format(java.util.Locale.UK, "%.3f", rate).trimEnd('0').trimEnd('.') + " Hz"
 
     /**
      * Asks for the best mode; returns it if a change was asked for. [double]: a film at 30 frames a

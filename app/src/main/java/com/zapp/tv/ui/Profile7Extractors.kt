@@ -7,6 +7,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.DataReader
 import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -29,7 +30,10 @@ import java.io.EOFException
  * each frame's Dolby Vision data is rewritten. If the very first frame's can't be converted, the
  * film plays as it is instead.
  */
-class Profile7ExtractorsFactory(private val enabled: () -> Boolean) : ForwardingExtractorsFactory(DefaultExtractorsFactory()) {
+class Profile7ExtractorsFactory(
+    private val enabled: () -> Boolean,
+    private val options: VideoFormatOptions = VideoFormatOptions.OFF,
+) : ForwardingExtractorsFactory(DefaultExtractorsFactory()) {
     override fun createExtractors(): Array<Extractor> = super.createExtractors().map(::wrap).toTypedArray()
 
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
@@ -37,7 +41,7 @@ class Profile7ExtractorsFactory(private val enabled: () -> Boolean) : Forwarding
 
     private fun wrap(e: Extractor): Extractor {
         val base = e.underlyingImplementation
-        return if (base is MatroskaExtractor || base is Mp4Extractor || base is FragmentedMp4Extractor) Profile7Extractor(e, enabled) else e
+        return if (base is MatroskaExtractor || base is Mp4Extractor || base is FragmentedMp4Extractor) Profile7Extractor(e, enabled, options) else e
     }
 }
 
@@ -50,7 +54,7 @@ class Profile7Mark {
     var layer: String? = null
 }
 
-private class Profile7Extractor(delegate: Extractor, private val enabled: () -> Boolean) : ForwardingExtractor(delegate) {
+private class Profile7Extractor(delegate: Extractor, private val enabled: () -> Boolean, private val options: VideoFormatOptions) : ForwardingExtractor(delegate) {
     private val outputs = ArrayList<Profile7TrackOutput>()
 
     override fun init(output: ExtractorOutput) {
@@ -61,7 +65,7 @@ private class Profile7Extractor(delegate: Extractor, private val enabled: () -> 
                 override fun track(id: Int, type: Int): TrackOutput {
                     made[id]?.let { return it }
                     val inner = super.track(id, type)
-                    val made1 = if (type == C.TRACK_TYPE_VIDEO) Profile7TrackOutput(inner, enabled).also { outputs += it } else inner
+                    val made1 = if (type == C.TRACK_TYPE_VIDEO) Profile7TrackOutput(inner, enabled, options).also { outputs += it } else inner
                     made[id] = made1
                     return made1
                 }
@@ -80,7 +84,7 @@ private class Profile7Extractor(delegate: Extractor, private val enabled: () -> 
  * Holds each video sample until it's complete, converts it, and passes it on. Untouched (straight
  * through) for anything that isn't profile 7.
  */
-private class Profile7TrackOutput(private val down: TrackOutput, private val enabled: () -> Boolean) : TrackOutput {
+private class Profile7TrackOutput(private val down: TrackOutput, private val enabled: () -> Boolean, private val options: VideoFormatOptions) : TrackOutput {
     private var active = false
     private var original: Format? = null
     private var mark = Profile7Mark()
@@ -106,13 +110,44 @@ private class Profile7TrackOutput(private val down: TrackOutput, private val ena
         }
         active = p7
         original = format
-        if (p7) {
-            val b = format.buildUpon().setCodecs(DolbyVisionP7.profile8Codecs(format.codecs!!))
-            if (format.customData == null) b.setCustomData(mark)
-            down.format(b.build())
-        } else {
-            down.format(format)
+        val announced = when {
+            p7 -> {
+                val b = format.buildUpon().setCodecs(DolbyVisionP7.profile8Codecs(format.codecs!!))
+                if (format.customData == null) b.setCustomData(mark)
+                b.build()
+            }
+            asHdr10Base(format) -> hdr10Base(format)
+            else -> format
         }
+        down.format(withFrameRate(announced))
+    }
+
+    /** Settings, Playback, Advanced: Dolby Vision profile 8 as it is read, to be played as its HDR10 base layer. */
+    private fun asHdr10Base(f: Format): Boolean = DolbyVisionP7.isProfile8(f.codecs) && runCatching { options.dvAsHdr10() }.getOrDefault(false)
+
+    /**
+     * The same video announced as plain HEVC, so the box's ordinary HEVC decoder plays it (the
+     * Dolby Vision data in the stream is simply ignored): the HDR10 picture underneath.
+     */
+    private fun hdr10Base(f: Format): Format {
+        val b = f.buildUpon().setSampleMimeType(MimeTypes.VIDEO_H265).setCodecs(null)
+        if (f.customData == null) b.setCustomData(Hdr10BaseMark)
+        return b.build()
+    }
+
+    /**
+     * Settings, Playback, Advanced: a file that states no frame rate (MKVs often don't) leaves the
+     * decoder to guess; with the option on it is told the rate measured before the film started.
+     * What the file said is kept for Stream info.
+     */
+    private fun withFrameRate(f: Format): Format {
+        val declared = f.frameRate.takeIf { it > 0f }
+        VideoFormatNotes.declaredFps = declared
+        VideoFormatNotes.hintedFps = null
+        if (declared != null) return f
+        val hint = runCatching { options.frameRateHint() }.getOrNull()?.takeIf { it > 1f } ?: return f
+        VideoFormatNotes.hintedFps = hint
+        return f.buildUpon().setFrameRate(hint).build()
     }
 
     override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int {
@@ -190,7 +225,7 @@ private class Profile7TrackOutput(private val down: TrackOutput, private val ena
     private fun fallBack(start: Int, end: Int): Boolean {
         if (converter.converted > 0 || converter.failed == 0) return false
         active = false
-        original?.let { down.format(it) }
+        original?.let { down.format(withFrameRate(it)) }
         pass(buf, start, end)
         return true
     }

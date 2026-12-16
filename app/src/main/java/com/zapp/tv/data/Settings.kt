@@ -717,6 +717,62 @@ class Settings(context: Context) {
             prefs.edit().putBoolean("matchResolution", value).apply()
         }
 
+    // ---- Settings, Playback, Advanced: experimental, all off
+
+    private val frameRateHintState = mutableStateOf(prefs.getBoolean("frameRateHint", false))
+    /** Tell the video decoder the measured frame rate when the file itself states none. */
+    var frameRateHint: Boolean
+        get() = frameRateHintState.value
+        set(value) {
+            frameRateHintState.value = value
+            prefs.edit().putBoolean("frameRateHint", value).apply()
+        }
+
+    private val syncCodecState = mutableStateOf(prefs.getBoolean("syncCodec", false))
+    /** Feed the video decoder one frame at a time (synchronous MediaCodec) instead of in the background. */
+    var syncCodec: Boolean
+        get() = syncCodecState.value
+        set(value) {
+            syncCodecState.value = value
+            prefs.edit().putBoolean("syncCodec", value).apply()
+        }
+
+    private val tunneledPlaybackState = mutableStateOf(prefs.getBoolean("tunneledPlayback", false))
+    /** Tunneled playback for films: the box times the video and sound together. */
+    var tunneledPlayback: Boolean
+        get() = tunneledPlaybackState.value
+        set(value) {
+            tunneledPlaybackState.value = value
+            prefs.edit().putBoolean("tunneledPlayback", value).apply()
+        }
+
+    private val handsOffRefreshState = mutableStateOf(prefs.getBoolean("handsOffRefresh", false))
+    /** Stop Android asking for its own refresh rate during a film (only Match frame rate decides). */
+    var handsOffRefresh: Boolean
+        get() = handsOffRefreshState.value
+        set(value) {
+            handsOffRefreshState.value = value
+            prefs.edit().putBoolean("handsOffRefresh", value).apply()
+        }
+
+    private val dvAsHdr10State = mutableStateOf(prefs.getBoolean("dvAsHdr10", false))
+    /** Play Dolby Vision profile 8.1 as the HDR10 picture underneath (the decoder for plain HEVC, not Dolby Vision). */
+    var dvAsHdr10: Boolean
+        get() = dvAsHdr10State.value
+        set(value) {
+            dvAsHdr10State.value = value
+            prefs.edit().putBoolean("dvAsHdr10", value).apply()
+        }
+
+    private val dvKeepRefreshState = mutableStateOf(prefs.getBoolean("dvKeepRefresh", false))
+    /** Dolby Vision films play at the TV's normal refresh rate (no switching for them). */
+    var dvKeepRefresh: Boolean
+        get() = dvKeepRefreshState.value
+        set(value) {
+            dvKeepRefreshState.value = value
+            prefs.edit().putBoolean("dvKeepRefresh", value).apply()
+        }
+
     private val upNextSoonDaysState = mutableIntStateOf(prefs.getInt("upNextSoonDays", 30))
     /** Up next: how far ahead episodes not out yet are shown (with their date). 0: none. */
     var upNextSoonDays: Int

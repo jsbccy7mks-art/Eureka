@@ -680,11 +680,60 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
             )
         }
         SubtitleSettings(vm)
+        AdvancedPlaybackSettings(vm)
         Text(
             "In the player: OK for controls, Left for channels, Right for what's on, Up and Down to change channel.",
             color = ZappColors.Faint,
             fontSize = TextSize.Small,
             modifier = Modifier.padding(start = 16.dp, top = 18.dp, bottom = 20.dp),
+        )
+    }
+}
+
+/**
+ * Experimental options for tracking down a film that stutters. All off, each on its own; the numbers
+ * they affect are in the player's Stream info. Most apply from the next film.
+ */
+@Composable
+private fun AdvancedPlaybackSettings(vm: AppViewModel) {
+    val s = vm.settings
+    val on = listOf(s.frameRateHint, s.syncCodec, s.tunneledPlayback, s.handsOffRefresh, s.dvAsHdr10, s.dvKeepRefresh).count { it }
+    SettingsGroup("Advanced", if (on == 0) "Experimental, all off" else "$on on") {
+        SettingRow(
+            title = "Tell the decoder the frame rate",
+            body = "Many MKV files don't state their frame rate, so the video decoder guesses it. This finds it before the film starts and tells the decoder. Applies to the next film.",
+            value = SettingValue.Toggle(s.frameRateHint),
+            onClick = { s.frameRateHint = !s.frameRateHint },
+        )
+        SettingRow(
+            title = "Decoder fed one frame at a time",
+            body = "Feeds the video decoder in step with playback instead of in the background. Some boxes keep time better this way; others get slower. Applies to the next film started from the menus.",
+            value = SettingValue.Toggle(s.syncCodec),
+            onClick = { s.syncCodec = !s.syncCodec },
+        )
+        SettingRow(
+            title = "Tunneled playback",
+            body = "Films only: the box times the picture and sound together itself. Smoother on some boxes; on others it freezes the picture when you change the audio track, or darkens the first Dolby Vision start. Stream info shows whether it's in use. Applies to the next film.",
+            value = SettingValue.Toggle(s.tunneledPlayback),
+            onClick = { s.tunneledPlayback = !s.tunneledPlayback },
+        )
+        SettingRow(
+            title = "Only Axon sets the refresh rate",
+            body = "Films only: Android stops asking your TV for a refresh rate of its own while a film plays, so Match frame rate is the only one deciding. Applies to the next film.",
+            value = SettingValue.Toggle(s.handsOffRefresh),
+            onClick = { s.handsOffRefresh = !s.handsOffRefresh },
+        )
+        SettingRow(
+            title = "Dolby Vision 8.1 as HDR10",
+            body = "Plays Dolby Vision profile 8 films as the HDR10 picture underneath, with the box's ordinary HEVC decoder instead of its Dolby Vision one. You lose the Dolby Vision extras, nothing else. Applies to the next film.",
+            value = SettingValue.Toggle(s.dvAsHdr10),
+            onClick = { s.dvAsHdr10 = !s.dvAsHdr10 },
+        )
+        SettingRow(
+            title = "Dolby Vision keeps the TV's refresh rate",
+            body = "Dolby Vision films play at the rate your TV is on (59.94 Hz, say) instead of switching to 23.976. Other films still switch. Needs Match frame rate on. Applies to the next film.",
+            value = SettingValue.Toggle(s.dvKeepRefresh),
+            onClick = { s.dvKeepRefresh = !s.dvKeepRefresh },
         )
     }
 }

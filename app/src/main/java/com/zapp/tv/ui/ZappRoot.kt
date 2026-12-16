@@ -413,7 +413,10 @@ fun ZappRoot(vm: AppViewModel) {
             // Frame rate matching first: the rate (usually found already on the details page), the
             // TV switched and settled, and only then the film.
             val activity = context as? Activity
-            if (activity != null && mvm.settings.frameRateMode != 0 && info.url.startsWith("http")) {
+            DisplayMatch.switchResult = null
+            val matching = mvm.settings.frameRateMode != 0
+            // The rate is also found for the decoder when "Tell the decoder the frame rate" is on (Settings, Playback, Advanced).
+            if (activity != null && (matching || mvm.settings.frameRateHint) && info.url.startsWith("http")) {
                 val known = com.zapp.tv.data.FrameRateProbe.cached(info.url)
                 // No words of its own on the starting screen (just held there while the TV switches).
                 if (known == null) mvm.showStarting("")
@@ -421,9 +424,21 @@ fun ZappRoot(vm: AppViewModel) {
                 if (shape != null) {
                     DisplayMatch.videoFps = shape.fps
                     DisplayMatch.videoFpsMeasured = shape.measured
-                    mvm.showStarting("")
-                    DisplayMatch.switchAndWait(activity, shape.fps, shape.height, true, mvm.settings.matchResolution, mvm.settings.doubleRates)
-                    DisplayMatch.matchedVideo = info.videoId
+                    if (matching) {
+                        mvm.showStarting("")
+                        if (mvm.settings.dvKeepRefresh && stream.pictureKind >= 2) {
+                            // A Dolby Vision film stays on the TV's own refresh rate (Settings, Playback, Advanced);
+                            // only its size is matched, if that is on.
+                            if (mvm.settings.matchResolution) {
+                                DisplayMatch.switchAndWait(activity, shape.fps, shape.height, false, true, mvm.settings.doubleRates)
+                            } else {
+                                DisplayMatch.backToOriginal(activity)
+                            }
+                        } else {
+                            DisplayMatch.switchAndWait(activity, shape.fps, shape.height, true, mvm.settings.matchResolution, mvm.settings.doubleRates)
+                        }
+                        DisplayMatch.matchedVideo = info.videoId
+                    }
                 }
                 mvm.showStarting(null)
             }

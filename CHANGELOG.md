@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.88
+
+**Dolby Vision micro-stutter: Stream info now shows the frame timing, and Settings, Playback, Advanced has six switches to try one at a time.**
+
+- Everything new is off. Playback stays exactly as it was until you turn something on.
+- Stream info (the player's side panel) adds: what the file says its frame rate is, what the video decoder was set up with, how many frames were skipped as well as dropped, how evenly frames reach the screen (how many gaps match the film's rhythm, the longest gap, how early frames are ready) and how the last TV switch went. For a smooth 23.976 film on a 23.976 Hz TV nearly all gaps match; on a 59.94 Hz TV they alternate and few do.
+- The TV switch before a film used to count as done even when the TV hadn't switched within 4 seconds. It now says so in Stream info ("Timed out after 4.0 s: asked for 23.976 Hz, the TV said 59.94 Hz"). The film still starts then, as before.
+- Advanced: tell the decoder the frame rate (many MKVs state none); feed the decoder one frame at a time; tunneled playback (films only); only Axon sets the refresh rate (Android stops asking the TV for its own during a film); Dolby Vision profile 8.1 played as the HDR10 picture underneath, which uses the box's ordinary HEVC decoder; Dolby Vision keeps the TV's own refresh rate (other films still switch).
+- Not tried on a real TV; it only builds and runs its tests here. The options are experiments: tunneling in particular has frozen the picture or darkened the first Dolby Vision start on some Amlogic boxes. If a film's stutter goes away with one of them, tell me which, and look at Stream info for the numbers.
+
 ## 0.99.87
 
 **Top 10 rows on Home show the streaming service's logo to the left of the title.**

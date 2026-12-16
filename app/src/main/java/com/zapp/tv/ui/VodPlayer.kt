@@ -191,9 +191,13 @@ fun VodPlayer(
             }
             // Couldn't be matched before it started: hold it while the TV switches, then carry on.
             val wasPlaying = player.playWhenReady
+            // Settings, Playback, Advanced: Dolby Vision films may keep the TV's own refresh rate.
+            val dolbyVision = f.sampleMimeType == androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION || f.codecs?.startsWith("dvh") == true ||
+                f.codecs?.startsWith("dva") == true
+            val matchRate = mvm.settings.matchFrameRate && !(mvm.settings.dvKeepRefresh && dolbyVision)
             matchScope.launch {
                 player.playWhenReady = false
-                DisplayMatch.switchAndWait(a, DisplayMatch.videoFps ?: f.frameRate, f.height, mvm.settings.matchFrameRate, mvm.settings.matchResolution, mvm.settings.doubleRates)
+                DisplayMatch.switchAndWait(a, DisplayMatch.videoFps ?: f.frameRate, f.height, matchRate, mvm.settings.matchResolution, mvm.settings.doubleRates)
                 player.playWhenReady = wasPlaying
             }
         }
