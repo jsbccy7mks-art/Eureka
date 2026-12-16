@@ -128,6 +128,7 @@ class Playback(
      * [stopAndLetGoOfPicture]), so always read it when needed rather than keeping a copy.
      */
     var player: ExoPlayer by mutableStateOf(createPlayer(context, settings.largeBuffer, settings.syncCodec, dataSourceFactory, videoOptions()) { settings.convertProfile7 })
+        private set
 
     /** Whether the player in use was made with the synchronous decoder option (it takes a new player to change). */
     private var builtWithSyncCodec = settings.syncCodec
@@ -137,7 +138,6 @@ class Playback(
         frameRateHint = { if (settings.frameRateHint) DisplayMatch.videoFps else null },
         dvAsHdr10 = { settings.dvAsHdr10 },
     )
-        private set
 
     // ---- pause and rewind live TV (see Timeshift)
     private val timeshift = com.zapp.tv.data.Timeshift((context.applicationContext as com.zapp.tv.ZappApp).sharedHttp, context.cacheDir)
@@ -918,8 +918,6 @@ class Playback(
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setPreferredAudioLanguage(settings.audioLanguage.ifEmpty { null })
-            // Settings, Playback, Advanced: tunneled playback, films only.
-            .setTunnelingEnabled(vod && settings.tunneledPlayback)
         // Settings, Playback, Advanced: films only, Android doesn't ask the TV for a refresh rate of its own.
         player.setVideoChangeFrameRateStrategy(
             if (vod && settings.handsOffRefresh) C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF else C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS,
@@ -933,6 +931,10 @@ class Playback(
             b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         }
         player.trackSelectionParameters = b.build()
+        // Settings, Playback, Advanced: tunneled playback, films only. Set on the selector, after the
+        // line above (plain track selection parameters don't carry it, and would clear it).
+        val selector = player.trackSelector as? androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+        selector?.setParameters(selector.buildUponParameters().setTunnelingEnabled(vod && settings.tunneledPlayback).build())
     }
 
     fun choices(type: Int): List<TrackChoice> {
@@ -998,7 +1000,7 @@ class Playback(
                 dolbyVisionProfile(v.codecs)?.let { rows.add("Dolby Vision" to it) }
             }
             videoDecoderName?.let { rows.add("Video decoder" to it) }
-            rows.addAll(pacing.rows(streamFps ?: liveRate.fps, player.trackSelectionParameters.tunnelingEnabled))
+            rows.addAll(pacing.rows(streamFps ?: liveRate.fps, (player.trackSelector as? androidx.media3.exoplayer.trackselection.DefaultTrackSelector)?.parameters?.tunnelingEnabled == true))
             if (v.bitrate > 0) rows.add("Video bitrate" to "${v.bitrate / 1000} kbps")
         }
         player.audioFormat?.let { a ->
