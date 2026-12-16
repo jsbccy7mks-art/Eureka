@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.89
+
+**The HBO Max logo on the Top 10 row now shows "HBO" in white.**
+
+- TMDB's HBO Max logo has black lettering that disappears on the dark page. Axon now uses its own copy of the logo (a cut-out of the one you sent: white "HBO", purple-to-blue "max", transparent background), so it also appears without a TMDB key. The other services still use TMDB's logos.
+- Not tried on a real TV; it only builds here. Worth a look: the size and spacing next to the title, and the letter edges.
+
 ## 0.99.88
 
 **Dolby Vision micro-stutter: Stream info now shows the frame timing, and Settings, Playback, Advanced has six switches to try one at a time.**

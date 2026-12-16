@@ -1,6 +1,7 @@
 package com.zapp.tv.ui
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -31,6 +32,9 @@ import kotlin.math.roundToInt
 private class ServiceLogoArt(val image: ImageBitmap, val dark: Boolean)
 
 private val serviceLogoArt = ConcurrentHashMap<String, ServiceLogoArt>()
+
+/** Services whose logo comes with the app (res/drawable-nodpi) instead of from TMDB, because TMDB's is mostly black. */
+private val bundledLogos = mapOf("hbo-max" to com.zapp.tv.R.drawable.logo_hbo_max)
 
 private fun linear(v: Int): Double {
     val c = v / 255.0
@@ -100,17 +104,22 @@ internal fun ServiceLogoMark(mvm: MediaViewModel, serviceId: String) {
     val height = if (LookState.look == Look.Bold) 24.dp else 20.dp
     val heightPx = with(dens) { height.roundToPx() }
     val logo by produceState<ServiceLogoArt?>(null, serviceId, heightPx) {
-        val url = mvm.tmdb.networkLogo(net.first, net.second) ?: return@produceState
-        val key = "$url|$heightPx"
+        val bundled = bundledLogos[serviceId]
+        val url = if (bundled == null) (mvm.tmdb.networkLogo(net.first, net.second) ?: return@produceState) else null
+        val key = "${bundled ?: url}|$heightPx"
         serviceLogoArt[key]?.let {
             value = it
             return@produceState
         }
         value = withContext(Dispatchers.Default) {
             try {
-                val req = ImageRequest.Builder(context).data(url).size(600).allowHardware(false).build()
-                val result = SingletonImageLoader.get(context).execute(req) as? SuccessResult ?: return@withContext null
-                prepareLogo(result.image.toBitmap(), heightPx)
+                val bitmap: Bitmap? = if (bundled != null) {
+                    BitmapFactory.decodeResource(context.resources, bundled)
+                } else {
+                    val req = ImageRequest.Builder(context).data(url).size(600).allowHardware(false).build()
+                    (SingletonImageLoader.get(context).execute(req) as? SuccessResult)?.image?.toBitmap()
+                }
+                if (bitmap == null) null else prepareLogo(bitmap, heightPx)
             } catch (e: Exception) {
                 null
             }
