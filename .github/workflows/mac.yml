@@ -98,7 +98,18 @@ jobs:
         env:
           # Kept inside the app, so it can tell when a newer build is out (the in-app updater).
           AXON_BUILD: ${{ github.run_number }}
-        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles dmg
+        run: |
+          # macOS runners sometimes can't close the disk image ("Resource busy"); that isn't about the app, so try again.
+          sudo mdutil -a -i off >/dev/null 2>&1 || true
+          for i in 1 2 3 4; do
+            if npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles dmg; then break; fi
+            if [ "$i" = 4 ]; then exit 1; fi
+            echo "The disk image step failed (try $i); cleaning up and trying again"
+            for v in /Volumes/dmg.* /Volumes/Axon*; do
+              if [ -d "$v" ]; then hdiutil detach -force "$v" || true; fi
+            done
+            sleep 15
+          done
 
       - name: Name the file
         run: |
