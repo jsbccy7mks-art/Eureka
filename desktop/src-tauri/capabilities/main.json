@@ -2,20 +2,38 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
   "description": "The window, on its own start page and on the Axon web version it opens",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "remote": {
-    "urls": ["https://jsbccy7mks-art.github.io/*"]
+    "urls": [
+      "https://jsbccy7mks-art.github.io/*"
+    ]
   },
   "permissions": [
     "core:default",
     "core:window:allow-set-fullscreen",
     "core:window:allow-is-fullscreen",
+    "allow-app-info",
+    "allow-mpv-status",
+    "allow-mpv-install",
+    "allow-mpv-play",
+    "allow-mpv-stop",
+    "allow-mpv-osd",
+    "allow-update-check",
+    "allow-update-install",
     {
       "identifier": "http:default",
       "allow": [
-        { "url": "https://*" },
-        { "url": "https://*:*" },
-        { "url": "http://*" }
+        {
+          "url": "https://*"
+        },
+        {
+          "url": "https://*:*"
+        },
+        {
+          "url": "http://*"
+        }
       ]
     }
   ]

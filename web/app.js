@@ -359,6 +359,7 @@ async function useProfile(p) {
 async function start() {
   await profilesStore.load();
   setTimeout(checkExternal, 400);
+  if (window.AxonDesktop) setTimeout(macNotice, 8000);
   setTimeout(() => announceFetches().catch(() => {}), 2500);
   let last = null;
   try { last = localStorage.getItem(lastProfileKey()); } catch (e) {}
@@ -1001,8 +1002,8 @@ function settingsView() {
       <button class="li add" id="adda">${icon.plus}<span>Add a Stremio add-on</span></button>
       ${hasAdultAddons() ? `<button class="li" id="apinset"><div class="grow"><b>Private catalogues</b><small>${adultUnlocked() ? 'Showing until you close Axon' : 'Hidden. Hold the Axon logo (or tap it 3 times) to show them'}</small></div>${icon.edit}</button>` : ''}</div>
     <h2>Playback</h2>
-    <div class="card"><div class="seg" id="seg">${[['lenna', 'Lenna'], ['browser', 'Browser']].map(([k, n]) => `<button data-pl="${k}" class="${playerChoice() === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-      <div class="faint small" style="margin-top:10px">Lenna plays every version (4K, HDR, cinema sound) and Axon saves where you stopped when you close it. The browser only plays some versions.</div>
+    <div class="card"><div class="seg" id="seg">${(window.AxonDesktop ? [['mpv', 'Axon player'], ['browser', 'This window']] : [['lenna', 'Lenna'], ['browser', 'Browser']]).map(([k, n]) => `<button data-pl="${k}" class="${playerChoice() === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div class="faint small" style="margin-top:10px">${window.AxonDesktop ? "The Axon player opens in its own window and plays every version: 4K, HDR, cinema sound, subtitles. Axon saves where you stopped. This window's own player only plays some versions." : 'Lenna plays every version (4K, HDR, cinema sound) and Axon saves where you stopped when you close it. The browser only plays some versions.'}</div>
       <label class="toggle" style="margin-top:14px"><input type="checkbox" id="allsrc" ${showAllSources() ? 'checked' : ''}><span>Show every ready source on title pages<small>A list under Play with quality, size and where it's from. Tap one to play it. On a series, tapping an episode shows that episode's sources.</small></span></label>
       <label class="toggle" style="margin-top:14px"><input type="checkbox" id="autoplay" ${pref('autoplay') !== false ? 'checked' : ''}><span>Autoplay the best source<small>Play and episodes start the best source straight away, trying the next if one fails. Off: they open the list of sources to choose from.</small></span></label>
       <label class="toggle" style="margin-top:14px"><input type="checkbox" id="same" ${pref('same') !== false ? 'checked' : ''}><span>Same source for the next episode<small>Starts with the same add-on and quality that played last, so a series keeps its look.</small></span></label>
@@ -1011,6 +1012,7 @@ function settingsView() {
       <div class="field"><label for="maxq">Highest quality</label><select id="maxq">${[[0, 'Best available'], [1080, '1080p'], [720, '720p']].map(([k, n]) => `<option value="${k}"${Number(pref('maxq')) === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
       <button class="btn block" id="statsReset">Forget how sources did here</button>
       <div class="faint small" style="margin-top:8px">Axon learns which add-ons and release groups start well on this device and nudges them up, and the ones that fail down.</div></div>
+    ${window.AxonDesktop ? '<h2>Axon for Mac</h2><div class="card" id="macCard"><div class="faint small">Checking…</div></div>' : ''}
     <h2>TorBox</h2>
     <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><div><b>${tbKey ? 'Linked' : 'Not linked'}</b><div class="faint small">Streams and downloads come from your TorBox account.</div></div>${tbKey ? '<span class="badge ready">Ready</span>' : ''}</div>
       <a class="btn block" style="margin-top:14px" href="#/torbox">${tbKey ? 'Change TorBox key' : 'Link TorBox'}</a></div>
@@ -1045,6 +1047,7 @@ function settingsView() {
   const pic = $('pic'); if (pic) pic.onchange = () => setPref('picture', pic.value);
   const mq = $('maxq'); if (mq) mq.onchange = () => setPref('maxq', Number(mq.value));
   const sr = $('statsReset'); if (sr) sr.onclick = () => { resetStats(); toast('Forgotten'); };
+  if (window.AxonDesktop) macCard();
   view.querySelectorAll('[data-pl]').forEach((b) => b.onclick = () => {
     setPlayerChoice(b.dataset.pl);
     view.querySelectorAll('[data-pl]').forEach((x) => x.classList.toggle('on', x === b));
@@ -1434,7 +1437,7 @@ function setLastSource(item, s) {
   try { localStorage.setItem(lastKey(item.metaId), JSON.stringify({ key: s.hash, addon: s.source, res: s.res, binge: s.binge, videoId: item.id })); } catch (e) {}
 }
 // The release group tiers (TRaSH Guides), read once; sorting works without them until they arrive.
-fetch('release_groups.json?v=26').then((r) => r.json()).then((j) => AxonSources.loadGroups(j)).catch(() => {});
+fetch('release_groups.json?v=27').then((r) => r.json()).then((j) => AxonSources.loadGroups(j)).catch(() => {});
 /** Whether this screen shows HDR (a MacBook's built-in display does). */
 const screenCaps = () => { let hdr = false; try { hdr = matchMedia('(dynamic-range: high)').matches; } catch (e) {} return { hdr, dv: false }; };
 /** 2 plays, 1 might, 0 won't: the browser is picky; Lenna and the Mac player play everything. */
@@ -2007,7 +2010,69 @@ function needTorBox() {
 }
 
 // ------------------------------------------------------------------ playing in the browser
-/** The Mac app's player (mpv); desktop.js provides it. */
+// ------------------------------------------------------------------ the Mac app: its player and its updates (mac.js)
+/** In the Mac app: makes sure the video player is there (a one-time download), asking in the sheet. True when it is. */
+async function ensurePlayer(label, retry) {
+  const st = await window.AxonDesktop.status();
+  if (st.installed) return true;
+  $('sheetBody').innerHTML = `<h2 style="margin-top:0">${esc(label)}</h2>
+    <p class="dim small">Axon plays video in its own player (mpv), which plays every kind of file: 4K, HDR, Dolby and DTS sound, subtitles. It needs to be downloaded once, about 45 MB.</p>
+    <button class="btn primary block" id="getPlayer">Download the player</button><div class="msg" id="gpmsg"></div>`;
+  return new Promise((resolve) => {
+    onSheetClose = () => resolve(false);
+    $('getPlayer').onclick = async () => {
+      $('getPlayer').disabled = true;
+      msg($('gpmsg'), 'work', 'Downloading… 0 MB');
+      try {
+        await window.AxonDesktop.install((mb) => msg($('gpmsg'), 'work', `Downloading… ${mb} MB`));
+        onSheetClose = null;
+        resolve(false);   // this play() stops here; the one below carries on
+        retry();
+      } catch (e) {
+        $('getPlayer').disabled = false;
+        msg($('gpmsg'), 'err', e.message || "Couldn't get the player. Check your connection and try again.");
+      }
+    };
+  });
+}
+/** Settings, Axon for Mac: the player, and this app's own updates. */
+async function macCard() {
+  const box = $('macCard'); if (!box) return;
+  const [st, me] = await Promise.all([window.AxonDesktop.status(), window.AxonDesktop.info()]);
+  if (!$('macCard')) return;
+  const row = 'display:flex;align-items:center;justify-content:space-between;gap:10px';
+  box.innerHTML = `<div style="${row}"><div><b>Video player</b><div class="faint small">${st.installed ? esc(st.version || 'Installed') : 'Not downloaded yet'}</div></div>${st.installed ? '<span class="badge ready">Ready</span>' : '<button class="btn small" id="macGet">Download</button>'}</div>
+    <div style="${row};margin-top:14px"><div><b>Axon for Mac</b><div class="faint small">${me.build ? 'Build ' + me.build : 'Built by hand'}</div></div><button class="btn small" id="macCheck">Check for updates</button></div>
+    <div class="msg" id="macMsg"></div>`;
+  const get = $('macGet');
+  if (get) get.onclick = async () => {
+    get.disabled = true; msg($('macMsg'), 'work', 'Downloading the player… 0 MB');
+    try { await window.AxonDesktop.install((mb) => msg($('macMsg'), 'work', `Downloading the player… ${mb} MB`)); macCard(); }
+    catch (e) { get.disabled = false; msg($('macMsg'), 'err', e.message || "Couldn't get the player."); }
+  };
+  $('macCheck').onclick = async () => {
+    const b = $('macCheck'); b.disabled = true; msg($('macMsg'), 'work', 'Checking…');
+    try {
+      const u = await window.AxonDesktop.updateCheck();
+      b.disabled = false;
+      if (!u.current) { msg($('macMsg'), 'ok', "This copy was built by hand, so it can't tell if it is out of date."); return; }
+      if (!u.available) { msg($('macMsg'), 'ok', `Up to date (build ${u.current}).`); return; }
+      $('macMsg').className = 'msg work';
+      $('macMsg').innerHTML = `Build ${u.build} is ready.<button class="btn primary block" id="macDo" style="margin-top:10px">Update and restart Axon</button>`;
+      $('macDo').onclick = async () => {
+        $('macDo').disabled = true;
+        try { await window.AxonDesktop.updateInstall((mb) => { const m = $('macMsg'); if (m) m.textContent = `Downloading the update… ${mb} MB`; }); }
+        catch (e) { msg($('macMsg'), 'err', e.message || "Couldn't update. Try again."); }
+      };
+    } catch (e) { b.disabled = false; msg($('macMsg'), 'err', e.message || "Couldn't check for updates."); }
+  };
+}
+/** A little while after opening: say if a new Mac app build is out. */
+async function macNotice() {
+  try { const u = await window.AxonDesktop.updateCheck(); if (u.available) toast('A new version of Axon for Mac is ready (Settings, Axon for Mac).'); } catch (e) {}
+}
+
+/** The Mac app's player (mpv); mac.js provides it. */
 const desktopEngine = (on) => window.AxonDesktop.engine(on);
 
 /** The browser's own player, behind the same few calls as the Mac player (see desktop.js), so play() works with either. */
@@ -2025,6 +2090,7 @@ function videoEngine(vid, on) {
       vid.onerror = () => on.error("That version doesn't play here.");
     },
     started: () => vid.readyState >= 1,
+    closed: () => false,
     time: () => vid.currentTime || 0,
     dur: () => vid.duration || 0,
     playing: () => !vid.paused,
@@ -2036,12 +2102,13 @@ function videoEngine(vid, on) {
 async function play(item, chosen = null) {
   if (!hasSources()) return needTorBox();
   clearInterval(upNextTimer);
-  const old = $('vid'); if (old) { old.pause(); old.removeAttribute('src'); old.load(); }
+  const old = $('vid'); if (old && old.pause) { old.pause(); old.removeAttribute('src'); old.load(); }
   await progress.load();
   const saved = progress.get(item.id);
   const startAt = saved && !saved.watched && saved.pos > 30 ? saved.pos : 0;
   const head = `<h2 style="margin-top:0">${esc(item.label)}</h2>${item.epName ? `<div class="dim small" style="margin:-6px 0 10px">${esc(item.epName)}</div>` : ''}`;
   openSheet(`<h2 style="margin-top:0">${esc(item.label)}</h2><div class="spin"></div>`);
+  if (playerChoice() === 'mpv' && !(await ensurePlayer(item.label, () => play(item, chosen)))) return;
   let rk, list;
   try {
     rk = await rankedFor(item);
@@ -2080,13 +2147,23 @@ async function play(item, chosen = null) {
     <div class="now small" id="now"></div>
     <h2 style="font-size:15px;margin:16px 0 2px">Other versions <span class="faint small">${list.length}</span></h2><div class="faint small" style="margin-bottom:8px">No sound or stuck? Pick another one.</div><div class="srclist" id="vers"></div>`;
   const vid = $('vid');
-  let idx = -1, watchdog = 0, lastSave = 0, startedAt = 0, counted = false, shown = 12;
+  let idx = -1, watchdog = 0, lastSave = 0, startedAt = 0, counted = false, shown = 12, starting = false;
   const failed = new Set();
   const notThere = [];
   const current = () => list[idx];
+  // The Mac player is its own window: this box says what it is doing.
+  const paint = () => {
+    const m = $('mpvmsg'); if (!m || !mpv) return;
+    if (eng.closed()) { m.innerHTML = '<div>The player window was closed.</div><button class="btn" id="mpvAgain" style="margin-top:10px">Play again</button>'; const a = $('mpvAgain'); if (a) a.onclick = () => start(idx, eng.time()); }
+    else if (!eng.started()) m.textContent = 'Starting the player…';
+    else m.innerHTML = `<div>${eng.playing() ? 'Playing' : 'Paused'} in the Axon player window</div><div class="faint small" style="margin-top:4px">${clock(eng.time())}${eng.dur() ? ' of ' + clock(eng.dur()) : ''}</div>`;
+  };
   const on = {
+    closed() { if (starting) return; save(false); paint(); },
     start() {
       clearTimeout(watchdog);
+      starting = false;
+      paint();
       const s = current();
       if (counted || !s) return;
       counted = true;
@@ -2094,8 +2171,8 @@ async function play(item, chosen = null) {
       setLastSource(item, s);
     },
     error(why) { const s = current(); if (s) noteSource(s, 'fail'); next(why); },
-    time() { if (Date.now() - lastSave > 15000 && eng.playing()) { lastSave = Date.now(); save(false); } },
-    pause() { save(false); },
+    time() { paint(); if (Date.now() - lastSave > 15000 && eng.playing()) { lastSave = Date.now(); save(false); } },
+    pause() { paint(); save(false); },
     end() { save(false); if (item.type === 'series') upNext(item); },
   };
   const eng = mpv ? desktopEngine(on) : videoEngine(vid, on);
@@ -2120,6 +2197,7 @@ async function play(item, chosen = null) {
     if (n < 0) {
       $('now').innerHTML = `<span style="color:var(--err)">No version played here.${notThere.length ? ' TorBox didn\'t have them yet.' : mpv ? '' : ' Use Download and VLC instead.'}</span>${notThere.length ? '<button class="btn primary block" id="fetchBest" style="margin-top:10px">Fetch one with TorBox</button>' : ''}`;
       const fb = $('fetchBest'); if (fb) fb.onclick = () => offerFetch(item, notThere[0]);
+      starting = false;
       drawList(); return;
     }
     toast(why + ' Trying another version…');
@@ -2127,7 +2205,7 @@ async function play(item, chosen = null) {
   };
   const start = async (i, at) => {
     clearTimeout(watchdog);
-    idx = i; counted = false; startedAt = Date.now();
+    idx = i; counted = false; startedAt = Date.now(); starting = true;
     const s = current();
     $('now').textContent = `${s.res ? qLabel(s.res) : ''} · ${fmtSize(s.gb)} · ${s.release}`;
     if (i >= shown) shown = i + 1;
@@ -2136,7 +2214,7 @@ async function play(item, chosen = null) {
     if (idx !== i) return;
     startedAt = Date.now();
     eng.load(s.url, at, { item, source: s });
-    watchdog = setTimeout(() => { if (!eng.started()) { noteSource(s, 'fail'); next('That version is taking too long.'); } }, 20000);
+    watchdog = setTimeout(() => { if (!eng.started()) { noteSource(s, 'fail'); next('That version is taking too long.'); } }, mpv ? 45000 : 20000);
   };
   eng.wire();
   onSheetClose = () => { clearTimeout(watchdog); clearInterval(upNextTimer); save(false); saveNow = null; if (mpv) eng.stop(); };
@@ -2157,12 +2235,14 @@ async function upNext(item) {
   if (!n || !vid) return;
   try { if (vid.webkitDisplayingFullscreen) vid.webkitExitFullscreen(); else if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
   const next = episodeItem(m, n);
+  const onPicture = !!window.AxonDesktop && playerChoice() === 'mpv';
+  if (onPicture) window.AxonDesktop.osd(`Up next · ${epCode(n.season, n.episode)} · ${next.epName || 'Episode ' + n.episode} · starting in 8 seconds`);
   const box = document.createElement('div');
   box.className = 'upnext';
   box.innerHTML = `<div class="faint small">Up next</div><div class="unt">${esc(epCode(n.season, n.episode))} · ${esc(next.epName || 'Episode ' + n.episode)}</div>
-    <div class="btns"><button class="btn primary" id="unGo">Play now · <span id="unN">10</span></button><button class="btn" id="unNo">Cancel</button></div>`;
+    <div class="btns"><button class="btn primary" id="unGo">Play now · <span id="unN">${onPicture ? 8 : 10}</span></button><button class="btn" id="unNo">Cancel</button></div>`;
   vid.insertAdjacentElement('afterend', box);
-  let left = 10;
+  let left = onPicture ? 8 : 10;
   clearInterval(upNextTimer);
   upNextTimer = setInterval(() => {
     left--; const el = $('unN'); if (el) el.textContent = left;
@@ -2181,8 +2261,12 @@ async function upNext(item) {
 // home-screen app keeps its own storage). If nothing comes back, Axon asks where you got to.
 const PENDING = 'axon.lenna.pending';
 function playerChoice() {
-  try { const v = localStorage.getItem('axon.player.' + (profile && profile.id)); if (v) return v; } catch (e) {}
-  return caps.apple ? 'lenna' : 'browser';
+  let v = null;
+  try { v = localStorage.getItem('axon.player.' + (profile && profile.id)); } catch (e) {}
+  // In the Mac app the choice is its own player (mpv) or the window's; elsewhere Lenna or the browser.
+  if (window.AxonDesktop) return v === 'browser' ? 'browser' : 'mpv';
+  if (v === 'mpv') v = null;
+  return v || (caps.apple ? 'lenna' : 'browser');
 }
 function setPlayerChoice(v) {
   try { localStorage.setItem('axon.player.' + profile.id, v); } catch (e) {}
@@ -2501,7 +2585,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 26;
+const VERSION = 27;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });

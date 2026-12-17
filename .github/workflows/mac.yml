@@ -38,6 +38,9 @@ jobs:
 
       - name: Build the app
         working-directory: desktop
+        env:
+          # Kept inside the app, so it can tell when a newer build is out (the in-app updater).
+          AXON_BUILD: ${{ github.run_number }}
         run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles dmg
 
       - name: Name the file
@@ -51,6 +54,45 @@ jobs:
           name: axon-mac-dmg
           path: Axon.dmg
 
+      # The video player: mpv's own official builds (one for Apple chips, one for Intel), checked here and
+      # copied onto the Axon release, which is where the app fetches its player from the first time you
+      # play something. mpv is free software (GPL v2 or later): https://github.com/mpv-player/mpv
+      - name: Get and check the video player
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p mpv-dl && cd mpv-dl
+          PICKED=""
+          for TAG in "$(gh api repos/mpv-player/mpv/releases/latest --jq .tag_name)" v0.41.0; do
+            NAMES=$(gh api "repos/mpv-player/mpv/releases/tags/$TAG" --jq '.assets[].name')
+            ARM=$(echo "$NAMES" | grep -E 'macos-14-arm\.zip$' | head -1 || true)
+            [ -n "$ARM" ] || ARM=$(echo "$NAMES" | grep -E 'macos-[0-9]+-arm\.zip$' | sort | head -1 || true)
+            INTEL=$(echo "$NAMES" | grep -E 'macos-[0-9]+-intel\.zip$' | sort | tail -1 || true)
+            echo "mpv $TAG: arm=[$ARM] intel=[$INTEL]"
+            if [ -n "$ARM" ] && [ -n "$INTEL" ]; then PICKED="$TAG"; break; fi
+          done
+          [ -n "$PICKED" ] || { echo "No macOS builds of mpv found"; exit 1; }
+          gh release download "$PICKED" -R mpv-player/mpv -p "$ARM" -p "$INTEL"
+          ls -la
+          for pair in "arm64:$ARM" "x64:$INTEL"; do
+            kind=${pair%%:*}; file=${pair#*:}
+            rm -rf "x-$kind"; mkdir "x-$kind"
+            ditto -x -k "$file" "x-$kind"
+            echo "--- $kind: $file"; find "x-$kind" -maxdepth 3 | head -30
+            APP=$(find "x-$kind" -maxdepth 3 -name mpv.app -type d | head -1)
+            [ -n "$APP" ] || { echo "No mpv.app inside $file"; exit 1; }
+            file "$APP/Contents/MacOS/mpv"
+            rm -f "mpv-$kind.zip"
+            ditto -c -k --sequesterRsrc --keepParent "$APP" "mpv-$kind.zip"
+          done
+          lipo -archs x-arm64/mpv.app/Contents/MacOS/mpv 2>/dev/null || file x-arm64/mpv.app/Contents/MacOS/mpv
+          # The Intel one runs on this runner: check it starts.
+          "$(find x-x64 -maxdepth 3 -path '*mpv.app/Contents/MacOS/mpv' | head -1)" --version | head -3
+          echo "$PICKED" > ../mpv-tag.txt
+          mv mpv-arm64.zip mpv-x64.zip ..
+          ls -la ..
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -62,9 +104,16 @@ jobs:
 
               xattr -dr com.apple.quarantine /Applications/Axon.app
 
-          The app is the Axon web version in its own window, so it updates itself whenever the web version does.
+          Once it is open, Axon updates itself: the web part whenever the web version changes, and the app (Settings, Axon for Mac) when a new build is out.
+
+          The first time you play something, Axon fetches its video player (mpv, an official build kept on this page as mpv-arm64.zip and mpv-x64.zip). mpv is free software under the GPL v2 or later; its source is at https://github.com/mpv-player/mpv
           NOTES
           echo "Built from ${GITHUB_SHA::7} (run ${{ github.run_number }})." >> notes.md
+          printf '{"build": %s, "mpv": "%s"}\n' "${{ github.run_number }}" "$(cat mpv-tag.txt)" > mac-version.json
+          cat mac-version.json
           gh release view mac-latest >/dev/null 2>&1 || gh release create mac-latest --title "Axon for Mac" --notes-file notes.md --target "$GITHUB_SHA" --latest=false
+          gh release upload mac-latest mpv-arm64.zip mpv-x64.zip --clobber
           gh release upload mac-latest Axon.dmg --clobber
+          # Last: a build number the app can see only once everything it needs is in place.
+          gh release upload mac-latest mac-version.json --clobber
           gh release edit mac-latest --notes-file notes.md --latest=false
