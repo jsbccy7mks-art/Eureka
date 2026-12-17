@@ -36,6 +36,63 @@ jobs:
         working-directory: desktop
         run: npx --yes @tauri-apps/cli@2 icon app-icon.png
 
+      # The video player: mpv's own official builds (one for Apple chips, one for Intel), checked here and
+      # copied onto the Axon release, which is where the app fetches its player from the first time you
+      # play something. mpv is free software (GPL v2 or later): https://github.com/mpv-player/mpv
+      - name: Get and check the video player
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p mpv-dl && cd mpv-dl
+          # Prefer a build made on macOS 14 (it runs on newer Macs too); take a newer one only if no release has it.
+          LATEST="$(gh api repos/mpv-player/mpv/releases/latest --jq .tag_name)"
+          PICKED=""
+          for MODE in strict any; do
+            for TAG in "$LATEST" v0.41.0; do
+              NAMES=$(gh api "repos/mpv-player/mpv/releases/tags/$TAG" --jq '.assets[].name' || true)
+              ARM=$(echo "$NAMES" | grep -E 'macos-14-arm\.zip$' | head -1 || true)
+              if [ -z "$ARM" ] && [ "$MODE" = any ]; then ARM=$(echo "$NAMES" | grep -E 'macos-[0-9]+-arm\.zip$' | sort | head -1 || true); fi
+              INTEL=$(echo "$NAMES" | grep -E 'macos-[0-9]+-intel\.zip$' | sort | head -1 || true)
+              echo "mpv $TAG ($MODE): arm=[$ARM] intel=[$INTEL]"
+              if [ -n "$ARM" ] && [ -n "$INTEL" ]; then PICKED="$TAG"; break 2; fi
+            done
+          done
+          [ -n "$PICKED" ] || { echo "No macOS builds of mpv found"; exit 1; }
+          gh release download "$PICKED" -R mpv-player/mpv -p "$ARM" -p "$INTEL"
+          ls -la
+          for pair in "arm64:$ARM" "x64:$INTEL"; do
+            kind=${pair%%:*}; file=${pair#*:}
+            rm -rf "x-$kind"; mkdir "x-$kind"
+            ditto -x -k "$file" "x-$kind"
+            # mpv's zip holds a mpv.tar.gz (or the app itself): open the tar.gz if there is one.
+            for t in $(find "x-$kind" -maxdepth 2 \( -name '*.tar.gz' -o -name '*.tgz' \) -type f); do
+              tar -xzf "$t" -C "$(dirname "$t")"
+              rm -f "$t"
+            done
+            echo "--- $kind: $file"; find "x-$kind" -maxdepth 4 | head -40
+            APP=$(find "x-$kind" -maxdepth 4 -name mpv.app -type d | head -1)
+            [ -n "$APP" ] || { echo "No mpv.app inside $file"; exit 1; }
+            BIN="$APP/Contents/MacOS/mpv"
+            [ -f "$BIN" ] || { echo "No mpv program in $APP"; exit 1; }
+            file "$BIN"
+            echo "Libraries outside the system and the app (should be none):"
+            OUT=$(otool -L "$BIN" | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/|@executable_path|@loader_path|@rpath)' || true)
+            echo "${OUT:-none}"
+            [ -z "$OUT" ] || { echo "mpv needs libraries that are not in the app"; exit 1; }
+            rm -f "mpv-$kind.zip"
+            ditto -c -k --sequesterRsrc --keepParent "$APP" "mpv-$kind.zip"
+            unzip -l "mpv-$kind.zip" | grep -c 'mpv.app/Contents/MacOS/mpv$' | grep -qx 1
+            echo "$APP" > "app-$kind.txt"
+          done
+          lipo -archs "$(cat app-arm64.txt)/Contents/MacOS/mpv" 2>/dev/null || file "$(cat app-arm64.txt)/Contents/MacOS/mpv"
+          # The Intel one runs on this runner: check it starts.
+          "$(cat app-x64.txt)/Contents/MacOS/mpv" --version | head -3
+          echo "$PICKED" > ../mpv-tag.txt
+          mv mpv-arm64.zip mpv-x64.zip ..
+          ls -la ..
+
+
       - name: Build the app
         working-directory: desktop
         env:
@@ -53,45 +110,6 @@ jobs:
         with:
           name: axon-mac-dmg
           path: Axon.dmg
-
-      # The video player: mpv's own official builds (one for Apple chips, one for Intel), checked here and
-      # copied onto the Axon release, which is where the app fetches its player from the first time you
-      # play something. mpv is free software (GPL v2 or later): https://github.com/mpv-player/mpv
-      - name: Get and check the video player
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p mpv-dl && cd mpv-dl
-          PICKED=""
-          for TAG in "$(gh api repos/mpv-player/mpv/releases/latest --jq .tag_name)" v0.41.0; do
-            NAMES=$(gh api "repos/mpv-player/mpv/releases/tags/$TAG" --jq '.assets[].name')
-            ARM=$(echo "$NAMES" | grep -E 'macos-14-arm\.zip$' | head -1 || true)
-            [ -n "$ARM" ] || ARM=$(echo "$NAMES" | grep -E 'macos-[0-9]+-arm\.zip$' | sort | head -1 || true)
-            INTEL=$(echo "$NAMES" | grep -E 'macos-[0-9]+-intel\.zip$' | sort | tail -1 || true)
-            echo "mpv $TAG: arm=[$ARM] intel=[$INTEL]"
-            if [ -n "$ARM" ] && [ -n "$INTEL" ]; then PICKED="$TAG"; break; fi
-          done
-          [ -n "$PICKED" ] || { echo "No macOS builds of mpv found"; exit 1; }
-          gh release download "$PICKED" -R mpv-player/mpv -p "$ARM" -p "$INTEL"
-          ls -la
-          for pair in "arm64:$ARM" "x64:$INTEL"; do
-            kind=${pair%%:*}; file=${pair#*:}
-            rm -rf "x-$kind"; mkdir "x-$kind"
-            ditto -x -k "$file" "x-$kind"
-            echo "--- $kind: $file"; find "x-$kind" -maxdepth 3 | head -30
-            APP=$(find "x-$kind" -maxdepth 3 -name mpv.app -type d | head -1)
-            [ -n "$APP" ] || { echo "No mpv.app inside $file"; exit 1; }
-            file "$APP/Contents/MacOS/mpv"
-            rm -f "mpv-$kind.zip"
-            ditto -c -k --sequesterRsrc --keepParent "$APP" "mpv-$kind.zip"
-          done
-          lipo -archs x-arm64/mpv.app/Contents/MacOS/mpv 2>/dev/null || file x-arm64/mpv.app/Contents/MacOS/mpv
-          # The Intel one runs on this runner: check it starts.
-          "$(find x-x64 -maxdepth 3 -path '*mpv.app/Contents/MacOS/mpv' | head -1)" --version | head -3
-          echo "$PICKED" > ../mpv-tag.txt
-          mv mpv-arm64.zip mpv-x64.zip ..
-          ls -la ..
 
       - name: Publish
         env:
