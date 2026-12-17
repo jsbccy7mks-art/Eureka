@@ -231,10 +231,11 @@ function setupView(fromSettings = false) {
       <button class="btn primary block" id="go">${fromSettings ? 'Save' : 'Link TorBox'}</button>
       <div class="msg" id="sm"></div>
     </form>
-    ${fromSettings ? '' : '<button class="btn block" style="margin-top:10px" id="useAddon">Use my Stremio add-on instead (like Debridio)</button><button class="btn block" style="margin-top:10px" id="skip">Later</button>'}
+    ${fromSettings ? '' : '<button class="btn block" style="margin-top:10px" id="useAddon">Use my Stremio add-on instead (like Debridio)</button><button class="btn block" style="margin-top:10px" id="restore">Restore from an Axon backup</button><button class="btn block" style="margin-top:10px" id="skip">Later</button>'}
   </div></div>`;
   const skip = $('skip'); if (skip) skip.onclick = () => start();
   const ua = $('useAddon'); if (ua) ua.onclick = () => addonSheet(() => start());
+  const rs = $('restore'); if (rs) rs.onclick = () => restoreSheet(() => start());
   $('sf').onsubmit = async (e) => {
     e.preventDefault();
     const key = $('tb').value.trim().replace(/\s+/g, '');
@@ -985,7 +986,7 @@ async function libraryView() {
 function settingsView() {
   setTab('settings');
   const kids = profile && profile.kids;
-  view.innerHTML = `<div class="page"><h1 class="pagetitle">Settings</h1>
+  view.innerHTML = `<div class="page narrow"><h1 class="pagetitle">Settings</h1>
     <h2>Profiles</h2>
     <div class="card list">${profiles.map((p, i) => `<div class="li">${avatar(p, 40)}<div class="grow"><b>${esc(p.name)}</b><small>${[p.id === profile.id ? 'Watching now' : '', p.kids ? 'Kids' : '', p.pin ? 'PIN' : ''].filter(Boolean).join(' · ')}</small></div>
       ${p.id !== profile.id ? `<button class="btn small" data-sw="${i}">Switch</button>` : ''}${kids ? '' : `<button class="iconbtn" data-ed="${i}" aria-label="Edit ${esc(p.name)}">${icon.edit}</button>`}</div>`).join('')}
@@ -1005,6 +1006,8 @@ function settingsView() {
     <h2>TorBox</h2>
     <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><div><b>${tbKey ? 'Linked' : 'Not linked'}</b><div class="faint small">Streams and downloads come from your TorBox account.</div></div>${tbKey ? '<span class="badge ready">Ready</span>' : ''}</div>
       <a class="btn block" style="margin-top:14px" href="#/torbox">${tbKey ? 'Change TorBox key' : 'Link TorBox'}</a></div>
+    <h2>Backup</h2>
+    <div class="card"><div class="faint small" style="margin-bottom:12px">Bring over what you set up on the TV: add-ons, your TorBox key, profiles, Watchlist and Continue watching.</div><button class="btn block" id="bkrestore">Restore from an Axon backup</button></div>
     <h2>Account</h2>
     <div class="card"><div class="faint small">Signed in as</div><div style="font-weight:600;margin-bottom:14px;word-break:break-all">${esc(session.user.email)}</div>
       <button class="btn block" id="out">Sign out of this device</button></div>
@@ -1025,6 +1028,7 @@ function settingsView() {
   view.querySelectorAll('[data-ed]').forEach((b) => b.onclick = () => profileEditor(profiles[Number(b.dataset.ed)]));
   const add = $('addp'); if (add) add.onclick = () => profileEditor(null);
   const out = $('out'); if (out) out.onclick = signOut;
+  const bkr = $('bkrestore'); if (bkr) bkr.onclick = () => restoreSheet(() => route());
   const adda = $('adda'); if (adda) adda.onclick = () => addonSheet(() => route());
   const aps = $('apinset'); if (aps) aps.onclick = () => adultLockSheet();
   view.querySelectorAll('[data-ma]').forEach((b) => b.onclick = () => addonManage(userAddons[Number(b.dataset.ma)]));
@@ -1131,6 +1135,134 @@ function addonSheet(done) {
       $('ago').disabled = false;
     }
   };
+}
+
+// ------------------------------------------------------------------ restoring a backup made by the TV app
+// Settings, Backup on the TV makes a passphrase-locked file (restore.js reads it). What the web app can
+// use is added to this account: add-ons, the TorBox key, profiles, Watchlist, Continue watching and
+// watched. Nothing already here is removed. IPTV playlists, music and other debrid keys stay in the file.
+const netFetch = (url) => (window.__TAURI__ && window.__TAURI__.http && window.__TAURI__.http.fetch ? window.__TAURI__.http.fetch(url) : fetch(url));
+
+async function restoreSheet(done) {
+  if (!window.AxonBackup) { toast("The restore code didn't load. Reload the page."); return; }
+  // The add-ons and key are saved encrypted, which needs this device unlocked.
+  if (!(await idbGet('vault:' + session.user.id))) { closeSheet(); unlockView(); return; }
+  openSheet(`<h2 style="margin-top:0">Restore from an Axon backup</h2>
+    <p class="dim small">Open a backup made on your TV (Settings, Backup). What's in it is added to this account; nothing here is deleted.</p>
+    <div class="field"><label for="bkfile">Backup file</label><input id="bkfile" type="file"></div>
+    <div class="field"><label for="bklink">Or a link to it</label><input id="bklink" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Google Drive or Dropbox, shared with anyone who has the link"></div>
+    <div class="field"><label for="bkpass">Passphrase</label><input id="bkpass" type="password" autocomplete="off"></div>
+    <button class="btn primary block" id="bkopen">Open backup</button><div class="msg" id="bkmsg"></div>`);
+  $('bkopen').onclick = async () => {
+    const file = $('bkfile').files[0], link = $('bklink').value.trim(), pass = $('bkpass').value;
+    if (!file && !link) { msg($('bkmsg'), 'err', 'Choose the backup file, or paste a link to it.'); return; }
+    if (!pass) { msg($('bkmsg'), 'err', 'Type the passphrase you chose when you made the backup.'); return; }
+    $('bkopen').disabled = true;
+    try {
+      msg($('bkmsg'), 'work', file ? 'Opening…' : 'Downloading…');
+      const buf = file ? await file.arrayBuffer() : await AxonBackup.fetchBackup(link, netFetch);
+      msg($('bkmsg'), 'work', 'Unlocking…');
+      const json = await AxonBackup.openBackup(buf, pass);
+      restoreChoose(AxonBackup.plan(json, { resourceNames, looksAdult }, CINEMETA), done);
+    } catch (e) { msg($('bkmsg'), 'err', e.message || "That didn't open."); $('bkopen').disabled = false; }
+  };
+}
+
+function restoreChoose(plan, done) {
+  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  const watchedN = plan.progress.filter((x) => x.watched).length;
+  const parts = [
+    ['addons', plan.addons.length || plan.torbox, 'Add-ons and TorBox key', [plan.addons.length ? n(plan.addons.length, 'add-on', 'add-ons') : '', plan.torbox ? 'TorBox key' : ''].filter(Boolean).join(', ')],
+    ['profiles', plan.profiles.length, 'Profiles', n(plan.profiles.length, 'profile', 'profiles')],
+    ['library', plan.library.length, 'Watchlist', n(plan.library.length, 'title', 'titles')],
+    ['progress', plan.progress.length, 'Continue watching and watched', `${n(plan.progress.length - watchedN, 'in progress', 'in progress')}, ${watchedN} watched`],
+  ].filter((p) => p[1]);
+  const made = plan.made ? new Date(plan.made).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  if (!parts.length) { msg($('bkmsg'), 'err', 'That backup has nothing the web version uses (it keeps IPTV playlists and music on the TV).'); $('bkopen').disabled = false; return; }
+  openSheet(`<h2 style="margin-top:0">${made ? 'Backup from ' + esc(made) : 'Backup opened'}</h2>
+    <p class="dim small">Choose what to bring across. It's added to this account.</p>
+    ${parts.map(([k, , name, what]) => `<label class="toggle"><input type="checkbox" data-want="${k}" checked><span>${name}<small>${esc(what)}</small></span></label>`).join('')}
+    ${plan.addonsOff ? `<p class="faint small">${n(plan.addonsOff, 'add-on that was switched off on the TV is', 'add-ons that were switched off on the TV are')} left out.</p>` : ''}
+    <button class="btn primary block" id="bkgo" style="margin-top:14px">Restore</button><div class="msg" id="bkmsg"></div>`);
+  $('bkgo').onclick = async () => {
+    const want = {}; $('sheetBody').querySelectorAll('[data-want]').forEach((b) => { want[b.dataset.want] = b.checked; });
+    $('bkgo').disabled = true;
+    try {
+      const said = await restoreApply(plan, want, (t) => msg($('bkmsg'), 'work', t));
+      closeSheet(); toast(said.length ? 'Restored: ' + said.join(', ') : 'Nothing new to add');
+      library.rows = null; progress.rows = null;
+      if (done) done(); else route();
+    } catch (e) { msg($('bkmsg'), 'err', e.message || "That didn't finish. Try again."); $('bkgo').disabled = false; }
+  };
+}
+
+async function restoreApply(plan, want, say) {
+  const said = [];
+  if (!profiles.length) await profilesStore.load();
+  const upsert = (list) => rest('POST', 'sync_items?on_conflict=user_id,kind,key', list, 'resolution=merge-duplicates,return=minimal');
+  const item = (kind, key, data) => ({ user_id: session.user.id, kind, key, device: 'web', deleted: false, data });
+
+  // Which web profile each TV profile belongs to: the first is the main one; the others by name, or new.
+  const target = new Map([[1, 'main']]);
+  const sameName = (name) => profiles.find((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase());
+  if (want.profiles) {
+    say('Profiles…');
+    const first = profiles.find((p) => p.id === 'main');
+    const mainP = plan.profiles.find((p) => p.androidId === 1) || plan.profiles[0];
+    for (const p of plan.profiles) {
+      const make = async () => {
+        const d = { name: p.name, color: p.color % AVATARS.length, kids: p.kids, pin: null, order: p.order };
+        if (p.pin) { const salt = b64(crypto.getRandomValues(new Uint8Array(8))); d.pin = { salt, hash: await pinHash(p.pin, salt), len: p.pin.length }; }
+        return d;
+      };
+      if (p === mainP) {
+        target.set(p.androidId, 'main');
+        // The first profile is only renamed while it is still the one made from the email address.
+        if (first && first.implicit) { await profilesStore.save({ id: 'main', ...(await make()), order: 0 }); first.implicit = false; said.push('profiles'); }
+        continue;
+      }
+      const have = sameName(p.name);
+      if (have) { target.set(p.androidId, have.id); continue; }
+      if (first && first.implicit) { await profilesStore.save(first); }
+      const id = 'r' + Date.now().toString(36) + p.androidId;
+      await profilesStore.save({ id, ...(await make()) });
+      target.set(p.androidId, id);
+      await profilesStore.load();
+    }
+    await profilesStore.load();
+    if (!said.includes('profiles') && plan.profiles.length) said.push('profiles');
+  }
+  const where = (androidId) => target.get(androidId) || (sameName(plan.profiles.find((p) => p.androidId === androidId)?.name || '') || {}).id || 'main';
+
+  if (want.addons) {
+    say('Add-ons and key…');
+    const have = new Set(userAddons.map((a) => a.base));
+    const fresh = plan.addons.filter((a) => !have.has(a.base)).map((a) => ({ name: a.name, base: a.base, host: a.host, hasStreams: a.hasStreams, hasCatalogs: a.hasCatalogs, adult: a.adult, catalogsFor: a.adult ? (profile && !profile.kids ? [profile.id] : []) : 'all' }));
+    if (fresh.length) { await saveAddons([...userAddons, ...fresh]); said.push(fresh.length === 1 ? '1 add-on' : fresh.length + ' add-ons'); }
+    if (plan.torbox && plan.torbox !== tbKey) {
+      const ok = await checkTorBox(plan.torbox);
+      if (ok === false) throw new Error("TorBox didn't accept the key in this backup. Link TorBox again from Settings. Nothing else was restored.");
+      await saveTorBox(plan.torbox); said.push('TorBox key');
+    }
+  }
+
+  if (want.library && plan.library.length) {
+    say('Watchlist…');
+    const list = plan.library.map((l) => ({ ...item('library', keyFor(where(l.androidId), l.metaId), { type: l.type, name: l.name, poster: l.poster, background: '', aid: null }) }));
+    for (let i = 0; i < list.length; i += 150) await upsert(list.slice(i, i + 150));
+    said.push(list.length + ' in Watchlist');
+  }
+
+  if (want.progress && plan.progress.length) {
+    const body = (x) => item('progress', keyFor(where(x.androidId), x.id), { type: x.type, metaId: x.metaId, aid: null, name: x.name, poster: x.poster, background: x.background, season: x.season, episode: x.episode, videoId: null, epName: x.epName, pos: x.pos, dur: x.dur, release: '', watched: x.watched });
+    // Watched titles in bulk; the ones part-way through one by one (oldest first), so Continue watching keeps its order.
+    const unfinished = plan.progress.filter((x) => !x.watched).slice(-30);
+    const bulk = plan.progress.filter((x) => !unfinished.includes(x)).map(body);
+    for (let i = 0; i < bulk.length; i += 150) { say(`Watched… ${Math.min(i + 150, bulk.length)} of ${bulk.length}`); await upsert(bulk.slice(i, i + 150)); }
+    for (let i = 0; i < unfinished.length; i++) { say(`Continue watching… ${i + 1} of ${unfinished.length}`); await upsert([body(unfinished[i])]); }
+    said.push(plan.progress.length + ' watched or in progress');
+  }
+  return said;
 }
 
 // ------------------------------------------------------------------ title pages
@@ -2227,7 +2359,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 24;
+const VERSION = 25;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });

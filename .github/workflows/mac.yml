@@ -1,0 +1,69 @@
+name: Mac app
+
+# Builds Axon for Mac (the desktop/ folder: the Axon web version in its own window) as a .dmg and keeps the
+# newest one at:
+#   https://github.com/<owner>/<repo>/releases/download/mac-latest/Axon.dmg
+# It never touches the Android release: that one is the "latest" release, and this one isn't marked as it.
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'desktop/**', '.github/workflows/mac.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust targets (Apple chips and Intel, for one app that runs on both)
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/src-tauri/target
+          key: mac-${{ runner.os }}-${{ hashFiles('desktop/src-tauri/Cargo.toml', 'desktop/src-tauri/tauri.conf.json') }}
+          restore-keys: mac-${{ runner.os }}-
+
+      - name: Make the icons
+        working-directory: desktop
+        run: npx --yes @tauri-apps/cli@2 icon app-icon.png
+
+      - name: Build the app
+        working-directory: desktop
+        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles dmg
+
+      - name: Name the file
+        run: |
+          ls -la desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/
+          cp desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg Axon.dmg
+          ls -la Axon.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axon-mac-dmg
+          path: Axon.dmg
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          Axon for Mac. Open the .dmg, drag Axon to Applications, then open it.
+
+          The first time, macOS says it can't check the app (it isn't signed with a paid Apple developer account). Open System Settings, Privacy and Security, scroll down and choose "Open Anyway" next to Axon. Or, in Terminal, run:
+
+              xattr -dr com.apple.quarantine /Applications/Axon.app
+
+          The app is the Axon web version in its own window, so it updates itself whenever the web version does.
+          NOTES
+          echo "Built from ${GITHUB_SHA::7} (run ${{ github.run_number }})." >> notes.md
+          gh release view mac-latest >/dev/null 2>&1 || gh release create mac-latest --title "Axon for Mac" --notes-file notes.md --target "$GITHUB_SHA" --latest=false
+          gh release upload mac-latest Axon.dmg --clobber
+          gh release edit mac-latest --notes-file notes.md --latest=false

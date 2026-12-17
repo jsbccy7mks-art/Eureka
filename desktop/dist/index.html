@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Axon</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0A0A14; color: #F1F2F6; font: 15px/1.45 -apple-system, system-ui, sans-serif; }
+  body { display: grid; place-items: center; text-align: center; }
+  h1 { margin: 0 0 8px; font-size: 34px; letter-spacing: .4px; background: linear-gradient(90deg, #4D7CFF, #FF5FA2); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  p { margin: 0 0 16px; color: #A3A7B4; }
+  button { border: 0; border-radius: 12px; padding: 11px 22px; font: inherit; font-weight: 600; color: #fff; background: linear-gradient(90deg, #4D7CFF, #FF5FA2); cursor: pointer; }
+</style>
+</head>
+<body>
+<div>
+  <h1>Axon</h1>
+  <p id="t">Opening…</p>
+  <button id="r" hidden>Try again</button>
+</div>
+<script>
+  // The app is the Axon web version, opened in its own window. This page only gets there, and says so if there's no internet.
+  var target = 'https://jsbccy7mks-art.github.io/Eureka/';
+  var t = document.getElementById('t'), r = document.getElementById('r');
+  function go() {
+    t.textContent = 'Opening…'; r.hidden = true;
+    fetch(target, { mode: 'no-cors', cache: 'no-store' })
+      .then(function () { location.replace(target); })
+      .catch(function () { t.textContent = 'Axon needs the internet to open. Check your connection.'; r.hidden = false; });
+  }
+  r.onclick = go;
+  go();
+</script>
+</body>
+</html>
