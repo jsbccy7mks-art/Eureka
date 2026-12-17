@@ -245,6 +245,19 @@
   .ico.ready { color: var(--warn); }
   .ico.wait { color: var(--faint); }
   .tier .q .ico { margin-left: 8px; }
+  /* sources: tags under a row, the one playing, the full ranked list */
+  .src .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+  .tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--panel2); color: var(--dim); }
+  .tag.good { color: var(--ok); }
+  .tag.bad { color: var(--err); }
+  .src.on { border-color: var(--a); }
+  .src.failed { opacity: .45; cursor: default; }
+  .src .nowp { font-size: 11.5px; font-weight: 700; color: var(--a); }
+  .src .nowp.bad { color: var(--err); }
+  .ep.sel .eprow { outline: 2px solid var(--a); outline-offset: 6px; border-radius: 10px; }
+  .field select, select#pic, select#maxq { width: 100%; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; }
+  .mpvbox { aspect-ratio: 16/9; border-radius: 12px; background: #000; display: grid; place-items: center; text-align: center; padding: 16px; }
+  .mpvmsg { color: var(--dim); font-size: 14px; }
   .srclist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .src { min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 12px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); cursor: pointer; }
   .src:active { transform: scale(.99); }
@@ -345,8 +358,9 @@
 <div class="sheet-bg" id="sheetBg"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><button class="iconbtn close" id="sheetClose" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div id="sheetBody"></div></div>
 <div class="toast" id="toast"></div>
-<script src="restore.js?v=25"></script>
-<script src="app.js?v=25"></script>
-<script src="desktop.js?v=25"></script>
+<script src="sources.js?v=26"></script>
+<script src="restore.js?v=26"></script>
+<script src="app.js?v=26"></script>
+<script src="desktop.js?v=26"></script>
 </body>
 </html>
