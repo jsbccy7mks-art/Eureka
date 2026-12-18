@@ -75,6 +75,17 @@ jobs:
       # The same, drawing into a real window (this runner may have no screen to draw on: then it only says so).
       - name: Try it in a window
         continue-on-error: true
+        env:
+          AXON_MPV_LOG: v
+        run: |
+          cd desktop/ci/harness
+          ./target/release/axon-harness window "$GITHUB_WORKSPACE/libmpv"
+
+      # The same with the picture's view backed by a layer, to see which of the two the window really shows.
+      - name: Try it in a window (view with a layer)
+        continue-on-error: true
+        env:
+          AXON_GL_LAYER: "1"
         run: |
           cd desktop/ci/harness
           ./target/release/axon-harness window "$GITHUB_WORKSPACE/libmpv"
@@ -118,6 +129,8 @@ jobs:
           ./target/release/axon-harness headless "$GITHUB_WORKSPACE/libmpv"
       - name: Try it in a window
         continue-on-error: true
+        env:
+          AXON_MPV_LOG: v
         run: |
           cd desktop/ci/harness
           ./target/release/axon-harness window "$GITHUB_WORKSPACE/libmpv"

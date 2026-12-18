@@ -354,7 +354,9 @@ impl Core {
                 (lib.terminate_destroy)(h);
                 return Err(format!("The in-window player couldn't start ({why})."));
             }
-            (lib.request_log)(h, cstr("warn").as_ptr());
+            // (The build's own test can ask for more with AXON_MPV_LOG=v.)
+            let level = std::env::var("AXON_MPV_LOG").unwrap_or_else(|_| "warn".to_string());
+            (lib.request_log)(h, cstr(&level).as_ptr());
             Ok(Core {
                 lib,
                 h: h as usize,
@@ -978,8 +980,11 @@ unsafe fn render(sh: &Shared, force: bool) {
             }
         }
     }
-    (sh.lib.rc_render)(rc, params.as_mut_ptr());
+    let rr = (sh.lib.rc_render)(rc, params.as_mut_ptr());
     if probing {
+        if rr < 0 {
+            probe_note(format!("mpv's drawing answered {} ({})", rr, sh.lib.err(rr)));
+        }
         let err = dlsym(gh, cstr("glGetError").as_ptr());
         if !err.is_null() {
             let ge: unsafe extern "C" fn() -> u32 = std::mem::transmute(err);
@@ -1408,7 +1413,7 @@ pub mod testkit {
         notes.push(format!("positions {}", g.iter().filter(|x| matches!(x, Ev::Pos { .. })).count()));
         notes.push(format!("eof {}", g.iter().filter(|x| matches!(x, Ev::Eof)).count()));
         notes.push(format!("errors {:?}", g.iter().filter_map(|x| if let Ev::Error(m) = x { Some(m.clone()) } else { None }).collect::<Vec<_>>()));
-        notes.push(format!("log: {}", e.log(5)));
+        notes.push(format!("log: {}", e.log(if std::env::var("AXON_MPV_LOG").is_ok() { 40 } else { 5 })));
         let drawn = e.frames();
         e.stop();
         // Whatever was left to do on the main thread when it stopped.
