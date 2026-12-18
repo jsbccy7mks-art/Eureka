@@ -723,6 +723,16 @@ mod cocoa {
             return Err("This version of macOS won't let the web page be see-through.".to_string());
         }
         send!((), web, "_setDrawsBackground:", bool: !on);
+        // Newer macOS also paints a colour under the page (white), which has to go as well.
+        let under = sel("setUnderPageBackgroundColor:");
+        if send!(bool, web, "respondsToSelector:", Sel: under) {
+            let colour = if on {
+                send!(Id, class("NSColor"), "clearColor")
+            } else {
+                std::ptr::null_mut()
+            };
+            send!((), web, "setUnderPageBackgroundColor:", Id: colour);
+        }
         Ok(())
     }
 
@@ -1220,7 +1230,7 @@ pub mod testkit {
         let mode = args.first().map(|s| s.as_str()).unwrap_or("headless");
         let dir = PathBuf::from(args.get(1).cloned().unwrap_or_default());
         let r = if mode == "window" {
-            play_in_window(&dir, "av://lavfi:smptebars=duration=3:size=640x360:rate=24", 12)
+            play_in_window(&dir, "av://lavfi:smptebars=duration=6:size=640x360:rate=24", 12)
         } else {
             play_headless(&dir, "av://lavfi:testsrc=duration=3:size=640x360:rate=24", 15)
         };
@@ -1343,6 +1353,15 @@ pub mod testkit {
             let pts = [(0.07, 0.15), (0.07, 0.92), (0.93, 0.15), (0.5, 0.15), (0.92, 0.5)];
             if shot_tried == 0 && e.frames() >= 12 {
                 shot_tried = 1;
+                e.poke();
+                loop {
+                    let job = queue.lock().ok().and_then(|mut g| g.pop_front());
+                    match job {
+                        Some(j) => j(),
+                        None => break,
+                    }
+                }
+                unsafe { cocoa::pump(0.1) };
                 // First with the web page hidden: what the window shows of the picture on its own.
                 if real {
                     unsafe {
@@ -1357,11 +1376,23 @@ pub mod testkit {
                         cocoa::pump(0.15);
                     }
                 }
-            } else if shot_tried == 1 && e.frames() >= 16 {
+            } else if shot_tried == 1 && e.frames() >= 24 {
                 shot_tried = 2;
+                e.poke();
+                loop {
+                    let job = queue.lock().ok().and_then(|mut g| g.pop_front());
+                    match job {
+                        Some(j) => j(),
+                        None => break,
+                    }
+                }
+                unsafe { cocoa::pump(0.1) };
                 shot = unsafe { cocoa::capture(web, 640.0, 360.0, &pts) };
             }
-            if seen.lock().map(|g| g.iter().any(|x| matches!(x, Ev::Eof | Ev::Error(_)))).unwrap_or(false) {
+            if shot_tried == 2 && seen.lock().map(|g| g.iter().any(|x| matches!(x, Ev::Eof | Ev::Error(_)))).unwrap_or(false) {
+                break;
+            }
+            if seen.lock().map(|g| g.iter().any(|x| matches!(x, Ev::Error(_)))).unwrap_or(false) {
                 break;
             }
             unsafe { cocoa::pump(0.004) };
