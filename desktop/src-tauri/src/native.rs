@@ -85,17 +85,53 @@ pub fn find_exe(root: &Path) -> Option<PathBuf> {
     found.into_iter().next()
 }
 
-/// What the player's state is, for the page: {"installed":true,"version":"mpv 0.41.0 …"}.
+/// What the player's state is, for the page: {"installed":true,"version":"mpv 0.41.0 …","lib":false,…}.
+/// "installed" is mpv's own program (the separate window); "lib" is the library for playing inside Axon's window.
 pub fn status(data: &Path) -> String {
     let root = data.join("mpv");
     let installed = find_exe(&root).is_some();
     let version = std::fs::read_to_string(root.join("axon-version.txt")).unwrap_or_default();
+    let lib = lib_installed(data);
+    let lib_version = std::fs::read_to_string(lib_dir(data).join("axon-version.txt")).unwrap_or_default();
     format!(
-        "{{\"installed\":{},\"version\":{},\"build\":{}}}",
+        "{{\"installed\":{},\"version\":{},\"build\":{},\"lib\":{},\"libVersion\":{}}}",
         installed,
         crate::player::json_str(version.trim()),
-        build()
+        build(),
+        lib,
+        crate::player::json_str(lib_version.trim())
     )
+}
+
+/// Where the library for playing inside the window is kept once it has been fetched.
+pub fn lib_dir(data: &Path) -> PathBuf {
+    data.join("libmpv")
+}
+
+pub fn lib_installed(data: &Path) -> bool {
+    crate::embed::find_lib(&lib_dir(data)).is_some()
+}
+
+/// Gets the in-window player's library (libmpv and what it needs, put together by the build), unpacks it
+/// and puts it in place. `progress` gets the megabytes downloaded so far.
+pub fn install_lib(data: &Path, progress: &dyn Fn(u64)) -> Result<(), String> {
+    std::fs::create_dir_all(data).map_err(|e| e.to_string())?;
+    let zip = data.join("libmpv-download.zip");
+    download(&release_url("libmpv-mac.zip"), &zip, &|b| progress(b / 1_048_576))?;
+    let stage = data.join("libmpv-new");
+    let _ = std::fs::remove_dir_all(&stage);
+    std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
+    run("/usr/bin/ditto", &[Path::new("-x"), Path::new("-k"), &zip, &stage])?;
+    let _ = std::fs::remove_file(&zip);
+    let _ = run("/usr/bin/xattr", &[Path::new("-dr"), Path::new("com.apple.quarantine"), &stage]);
+    if crate::embed::find_lib(&stage).is_none() {
+        let _ = std::fs::remove_dir_all(&stage);
+        return Err("The download didn't contain the player's library.".to_string());
+    }
+    let live = lib_dir(data);
+    let _ = std::fs::remove_dir_all(&live);
+    std::fs::rename(&stage, &live).map_err(|e| format!("Couldn't put the player's library in place: {e}"))?;
+    Ok(())
 }
 
 /// Gets mpv from the Axon release (the official build, copied there by the build), unpacks it, checks it

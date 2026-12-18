@@ -2500,9 +2500,33 @@ async function macCard() {
   const [st, me] = await Promise.all([window.AxonDesktop.status(), window.AxonDesktop.info()]);
   if (!$('macCard')) return;
   const row = 'display:flex;align-items:center;justify-content:space-between;gap:10px';
+  // Playing inside the Axon window (beta): needs this app build to support it, and a library of about 45 MB.
+  const D = window.AxonDesktop, err = D.embedError();
+  const embedRow = D.supportsEmbed()
+    ? `<label class="toggle" style="margin-top:14px"><input type="checkbox" id="macEmbed" ${D.embedWanted() && st.lib ? 'checked' : ''}><span>Play inside the Axon window (beta)<small>The video plays inside Axon, under its own controls, instead of in a separate window. ${st.lib ? '' : 'Turning it on downloads about 45 MB, once. '}If it can't work on your Mac, Axon goes back to the player window by itself.${err ? ' It last failed with: ' + esc(err) : ''}</small></span></label>`
+    : '<div class="faint small" style="margin-top:14px">Playing inside the Axon window (beta) needs the newest Axon for Mac: choose Check for updates.</div>';
   box.innerHTML = `<div style="${row}"><div><b>Video player</b><div class="faint small">${st.installed ? esc(st.version || 'Installed') : 'Not downloaded yet'}</div></div>${st.installed ? '<span class="badge ready">Ready</span>' : '<button class="btn small" id="macGet">Download</button>'}</div>
+    ${embedRow}
     <div style="${row};margin-top:14px"><div><b>Axon for Mac</b><div class="faint small">${me.build ? 'Build ' + me.build : 'Built by hand'}</div></div><button class="btn small" id="macCheck">Check for updates</button></div>
     <div class="msg" id="macMsg"></div>`;
+  const em = $('macEmbed');
+  if (em) em.onchange = async () => {
+    if (!em.checked) { D.setEmbedWanted(false); await macCard(); return; }
+    em.disabled = true;
+    try {
+      const now = await D.status();
+      if (!now.lib) {
+        msg($('macMsg'), 'work', 'Downloading the in-window player… 0 MB');
+        await D.installLib((mb) => msg($('macMsg'), 'work', `Downloading the in-window player… ${mb} MB`));
+      }
+      D.setEmbedWanted(true);
+      await macCard();
+      msg($('macMsg'), 'ok', 'On. The next video plays inside this window.');
+    } catch (e) {
+      em.checked = false; em.disabled = false;
+      msg($('macMsg'), 'err', e.message || "Couldn't get it. Check your connection and try again.");
+    }
+  };
   const get = $('macGet');
   if (get) get.onclick = async () => {
     get.disabled = true; msg($('macMsg'), 'work', 'Downloading the player… 0 MB');

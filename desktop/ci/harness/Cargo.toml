@@ -1,0 +1,13 @@
+[package]
+name = "axon-harness"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Starts the in-window player's code (desktop/src-tauri/src/embed.rs) for real, against the libmpv that the
+# build has just put together. It uses nothing but the standard library, so it builds in seconds.
+[workspace]
+
+[[bin]]
+name = "axon-harness"
+path = "src/main.rs"

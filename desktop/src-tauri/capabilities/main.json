@@ -21,6 +21,7 @@
     "allow-mpv-stop",
     "allow-mpv-osd",
     "allow-mpv-cmd",
+    "allow-lib-install",
     "allow-update-check",
     "allow-update-install",
     {

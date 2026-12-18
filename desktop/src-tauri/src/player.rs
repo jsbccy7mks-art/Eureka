@@ -39,7 +39,7 @@ pub enum Arg {
 
 /// Things mpv is asked to tell us about, besides where it is up to (the page's track menus and the
 /// Stream info panel read these).
-const WATCHED: &[&str] = &[
+pub(crate) const WATCHED: &[&str] = &[
     "track-list", "aid", "sid", "sub-delay", "video-params", "video-codec", "hwdec-current", "audio-codec-name", "audio-params",
     "estimated-vf-fps", "video-bitrate", "audio-bitrate", "frame-drop-count", "decoder-frame-drop-count", "demuxer-cache-duration",
 ];
@@ -78,7 +78,7 @@ fn value(a: &Arg) -> Result<String, String> {
     })
 }
 
-fn fmt_num(n: f64) -> String {
+pub(crate) fn fmt_num(n: f64) -> String {
     if n.fract() == 0.0 && n.abs() < 1e15 {
         format!("{}", n as i64)
     } else {
@@ -256,7 +256,7 @@ fn unquote(s: &str) -> String {
 
 // ---------------------------------------------------------------- reading mpv's messages
 
-struct Reader {
+pub(crate) struct Reader {
     t: f64,
     d: f64,
     paused: bool,
@@ -266,12 +266,12 @@ struct Reader {
 }
 
 impl Reader {
-    fn new() -> Reader {
+    pub(crate) fn new() -> Reader {
         Reader { t: 0.0, d: 0.0, paused: false, last_emit: Instant::now() - Duration::from_secs(5), eof_sent: false, last_prop: HashMap::new() }
     }
 
     /// One line from mpv in, the events it means out.
-    fn line(&mut self, line: &str, out: &mut Vec<Ev>) {
+    pub(crate) fn line(&mut self, line: &str, out: &mut Vec<Ev>) {
         let event = match raw_value(line, "event") {
             Some(e) => unquote(e),
             None => return, // an answer to one of our commands

@@ -28,9 +28,29 @@ subtitle and sound menus and Stream info show. `app_info` says `"cmd": true`; a 
 without it hides those controls and keeps just the slim bar. Axon picks the subtitle and sound tracks itself
 (from Settings), so mpv's own `--slang`/`--alang` aren't passed.
 
-The video is in mpv's window, not inside Axon's. mpv on macOS can't draw into another process's window (the
-old `--wid` route gives audio and a black picture), so video inside the Axon window would mean linking
-libmpv into the app and compositing it under a transparent web view. That isn't built.
+By default the video is in mpv's own window. mpv on macOS can't draw into another process's window (the old
+`--wid` route gives audio and a black picture), so playing **inside Axon's window** (a beta, off by default,
+Settings, Axon for Mac) works differently (`src/embed.rs`): libmpv is loaded into Axon itself and draws each
+picture with OpenGL (its render API) into an `NSOpenGLView` that is put into the window just *below* the web
+view. While it plays the web view is made see-through (`_setDrawsBackground:`) and the page hides everything
+but its player layer (`html.embedplay` in `web/index.html`), so Axon's controls, menus and subtitles are on
+top of the video. The events and commands are the same lines as with the separate window (the embedded player
+writes mpv's property changes as the same JSON lines and feeds `Reader` in `src/player.rs`; the page's commands
+go through the same `build_command` allow-list), so `web/mac.js` and the player don't care which one plays. Full
+screen is the whole window (`AxonDesktop.fullscreen`), because HTML full screen would move the page into
+another window and hide the video. If the in-window player can't start (the library, OpenGL, the web view), the
+page remembers why (Settings shows it), turns the beta off and plays in the player window instead.
+`app_info` says `"embed": true` for builds that have it, and the web version hides the switch otherwise.
+
+`embed.rs` uses only the standard library (libmpv is opened with `dlopen`, the Objective-C runtime is called
+by hand), so it can be tested on its own: `desktop/ci/harness` plays a test picture through it (with no
+window, and in a real window) and the `libs` job in the workflow runs that before anything is published.
+
+The library comes from IINA's release (https://github.com/iina/iina, GPL v3): `desktop/ci/relocate.py` copies
+`libmpv.2.dylib` and the libraries it needs into one folder, points each at its neighbours with `@loader_path`
+and signs them (ad hoc), `desktop/ci/smoke.c` starts it, and the workflow keeps it on `mac-latest` as
+`libmpv-mac.zip` (universal). The app downloads it the first time the beta is turned on (`lib_install`).
+Hardened runtime is off in `tauri.conf.json` (library validation would refuse to load libraries signed ad hoc).
 
 The first time something plays, Axon downloads the player: the official mpv macOS build for the right kind of
 Mac, which the `Mac app` workflow checks and keeps on the `mac-latest` release as `mpv-arm64.zip` and

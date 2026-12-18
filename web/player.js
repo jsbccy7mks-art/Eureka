@@ -201,13 +201,19 @@
     const saved = progress.get(item.id);
     const startAt = !item.fromStart && saved && !saved.watched && saved.pos > 30 ? saved.pos : 0;
     const mpv = playerChoice() === 'mpv';
-    if (mpv && !(await ensurePlayer(item.label, () => play(item, chosen)))) return;
+    const root = document.documentElement;
+    if (mpv && !(await ensurePlayer(item.label, () => play(item, chosen)))) { root.classList.remove('embedplay'); return; }
+    // The Mac app can play inside its own window (beta): the video is drawn under the page, which is see-through.
+    const embed = mpv && !!(await window.AxonDesktop.canEmbed());
+    if (!embed) root.classList.remove('embedplay');
 
     // ---- the layer
     const el = q('pl');
     el.hidden = false;
-    el.className = 'pl ' + (mpv ? 'remote' : 'video');
-    document.body.classList.add(mpv ? 'remotebar' : 'playing');
+    el.className = 'pl ' + (embed ? 'embed' : mpv ? 'remote' : 'video');
+    document.body.classList.add(mpv && !embed ? 'remotebar' : 'playing');
+    if (embed) root.classList.add('embedplay');
+    let fsWin = false;
     el.innerHTML = `
       <div class="pl-stage" id="plStage">${mpv ? '<div id="vid"></div>' : '<video id="vid" playsinline preload="auto"></video>'}</div>
       <div class="pl-top"><button class="plbtn" id="plBack" aria-label="Close the player">${icon.back}</button>
@@ -227,7 +233,7 @@
           <button class="plbtn" id="plAudio" aria-label="Sound">${icon.audio}</button>
           <button class="plbtn" id="plVers" aria-label="Other versions">${icon.list}</button>
           <button class="plbtn" id="plInfo" aria-label="Stream info">${icon.info}</button>
-          <button class="plbtn" id="plFull" aria-label="Full screen"${document.fullscreenEnabled ? '' : ' hidden'}>${icon.full}</button>
+          <button class="plbtn" id="plFull" aria-label="Full screen"${embed || document.fullscreenEnabled ? '' : ' hidden'}>${icon.full}</button>
         </div></div>
       <div class="pl-panel" id="plPanel" hidden></div>`;
     const vid = q('vid');
@@ -256,6 +262,8 @@
         setTimeout(on.tracks, 400);
       },
       error(why) { const s = current(); if (s) noteSource(s, 'fail'); next(why); },
+      // Playing inside the window couldn't start on this Mac (mac.js has turned it off): start again in the player's own window.
+      embedFailed(why) { toast("Playing inside the window didn't work here, so Axon is using the player window instead. (Settings, Axon for Mac, says why.)"); closeNow(); play(item, chosen); },
       time() { paint(); tick(); if (Date.now() - lastSave > 15000 && eng.playing()) { lastSave = Date.now(); save(false); } },
       pause() { paint(); save(false); },
       end() { save(false); paint(); finish(); },
@@ -264,7 +272,7 @@
     };
     if (mpv && window.AxonDesktop.ready) await window.AxonDesktop.ready;
     if (closed) return;
-    const eng = mpv ? window.AxonDesktop.engine(on) : videoEngine(vid, on);
+    const eng = mpv ? window.AxonDesktop.engine(on, { embed }) : videoEngine(vid, on);
     if (eng.limited) el.classList.add('limited');
     const save = (leaving) => { const s = current(); if (s && eng.dur()) progress.save(item, eng.time(), eng.dur(), s.release, leaving); };
 
@@ -310,7 +318,7 @@
       q('plT').textContent = clock(seeking ? seekTo : t);
       q('plD').textContent = d ? clock(d) : '';
       q('plPlay').innerHTML = eng.playing() ? icon.pause : icon.play;
-      if (mpv) {
+      if (mpv && !embed) {
         const st = q('plState');
         if (st) st.textContent = eng.closed() ? 'The player window was closed' : !eng.started() ? 'Starting the player…' : (eng.playing() ? 'Playing' : 'Paused') + ' in the Axon player window' + (eng.limited ? ' · update the Mac app (Settings) for more controls here' : '');
         if (eng.closed() && !starting) { say('<div>The player window was closed.</div><button class="btn" id="mpvAgain">Play again</button>'); const a = q('mpvAgain'); if (a) a.onclick = () => start(idx, eng.time()); }
@@ -319,7 +327,7 @@
     const showControls = () => {
       el.classList.remove('idle');
       clearTimeout(idleT);
-      if (!mpv && eng.playing() && !panel) idleT = setTimeout(() => { if (!panel) el.classList.add('idle'); }, 3200);
+      if ((!mpv || embed) && eng.playing() && !panel) idleT = setTimeout(() => { if (!panel) el.classList.add('idle'); }, 3200);
     };
     let wasIdle = false;
     el.onpointermove = showControls;
@@ -492,7 +500,10 @@
       if (!(keep === true && mpv)) { try { eng.stop(); } catch (e) {} }
       document.removeEventListener('keydown', onKey, true);
       document.body.classList.remove('playing', 'remotebar');
+      // On to the next episode inside the window: the picture stays up (play() takes the page's see-through back if it doesn't).
+      if (!(embed && keep === true)) root.classList.remove('embedplay');
       try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+      if (fsWin && !(embed && keep === true)) { fsWin = false; window.AxonDesktop.fullscreen(false); }
       el.hidden = true; el.innerHTML = ''; el.className = 'pl';
       saveNow = null;
       if (P && P.close === closeNow) P = null;
@@ -502,17 +513,21 @@
       if (closed || e.target.closest && e.target.closest('input[type=text],input[type=search],input[type=password],textarea')) return;
       const k = e.key;
       const handled = () => { e.preventDefault(); e.stopPropagation(); showControls(); };
-      if (k === 'Escape') { handled(); if (document.fullscreenElement) document.exitFullscreen(); else if (panel) setPanel(null); else closeNow(); }
+      if (k === 'Escape') { handled(); if (document.fullscreenElement) document.exitFullscreen(); else if (fsWin) toggleFull(); else if (panel) setPanel(null); else closeNow(); }
       else if (k === ' ' || k === 'k') { handled(); eng.toggle(); }
       else if (k === 'ArrowLeft') { handled(); seekBy(e.shiftKey ? -30 : -10); }
       else if (k === 'ArrowRight') { handled(); seekBy(e.shiftKey ? 30 : 10); }
       else if (k === 'ArrowUp' && eng.setVolume) { handled(); eng.setVolume(Math.min(1, (eng.volume() || 0) + 0.1)); }
       else if (k === 'ArrowDown' && eng.setVolume) { handled(); eng.setVolume(Math.max(0, (eng.volume() || 0) - 0.1)); }
-      else if (k === 'f' && document.fullscreenEnabled) { handled(); toggleFull(); }
+      else if (k === 'f' && (embed || document.fullscreenEnabled)) { handled(); toggleFull(); }
       else if (k === 'c') { handled(); setPanel('subs'); }
       else if (k === 'n' && nextItem) { handled(); play({ ...nextItem, fromStart: true }, null, { keep: true }); }
     };
-    const toggleFull = () => { try { if (document.fullscreenElement) document.exitFullscreen(); else el.requestFullscreen(); } catch (e) {} };
+    // Inside the Mac app's window the whole window goes full screen (the video is under the page, so the page's own full screen would hide it).
+    const toggleFull = () => {
+      if (embed) { window.AxonDesktop.fullscreen().then((on) => { fsWin = !!on; }); return; }
+      try { if (document.fullscreenElement) document.exitFullscreen(); else el.requestFullscreen(); } catch (e) {}
+    };
     document.addEventListener('keydown', onKey, true);
     q('plBack').onclick = () => closeNow();
     q('plPlay').onclick = () => { eng.toggle(); showControls(); };
@@ -529,10 +544,10 @@
     // Tapping the picture: show or hide the controls (a click on a computer pauses).
     q('plStage').onclick = () => {
       if (panel) { setPanel(null); return; }
-      if (matchMedia('(pointer: fine)').matches && !mpv) { eng.toggle(); showControls(); }
-      else if (!wasIdle && !mpv) el.classList.add('idle');
+      if (matchMedia('(pointer: fine)').matches && (!mpv || embed)) { eng.toggle(); showControls(); }
+      else if (!wasIdle && (!mpv || embed)) el.classList.add('idle');
     };
-    q('plStage').ondblclick = () => { if (document.fullscreenEnabled && !mpv) toggleFull(); };
+    q('plStage').ondblclick = () => { if ((embed || document.fullscreenEnabled) && (!mpv || embed)) toggleFull(); };
 
     P = { close: closeNow };
     eng.wire();

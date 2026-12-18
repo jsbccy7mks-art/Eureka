@@ -10,3 +10,5 @@ captures/
 # Signing key is restored from GitHub secrets, never committed
 *.keystore
 *.jks
+desktop/ci/harness/target/
+desktop/src-tauri/target/

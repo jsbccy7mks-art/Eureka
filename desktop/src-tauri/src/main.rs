@@ -1,10 +1,12 @@
 // Axon for Mac: the Axon web version in its own window, plus what a browser can't do: the video
-// player (mpv, in its own window, so every format plays) and updating the app itself. The window
+// player (mpv, in its own window or, as a beta, inside Axon's own window, so every format plays) and
+// updating the app itself. The window
 // opens desktop/dist/index.html, which hands over to the web app; the web app calls the commands
 // below. The http plugin lets it download a backup from a link (a browser page can't, because most
 // file hosts don't allow it).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod embed;
 mod native;
 mod player;
 
@@ -13,8 +15,56 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager};
 
+/// The player that is open now: mpv in its own window, or mpv playing inside Axon's window (beta).
+enum Player {
+    Window(player::Session),
+    Embed(embed::Embed),
+}
+
+impl Player {
+    fn is_embed(&self) -> bool {
+        matches!(self, Player::Embed(_))
+    }
+    fn load(&self, url: &str, title: &str, start: f64) -> Result<(), String> {
+        match self {
+            Player::Window(s) => s.load(url, title, start),
+            Player::Embed(e) => e.load(url, title, start),
+        }
+    }
+    fn command(&self, args: &[player::Arg]) -> Result<(), String> {
+        match self {
+            Player::Window(s) => s.command(args),
+            Player::Embed(e) => e.command(args),
+        }
+    }
+    fn osd(&self, text: &str) -> Result<(), String> {
+        match self {
+            Player::Window(s) => s.osd(text),
+            Player::Embed(e) => e.osd(text),
+        }
+    }
+    fn alive(&mut self) -> bool {
+        match self {
+            Player::Window(s) => s.alive(),
+            Player::Embed(e) => e.alive(),
+        }
+    }
+    fn stop(&mut self) {
+        match self {
+            Player::Window(s) => s.stop(),
+            Player::Embed(e) => e.stop(),
+        }
+    }
+    fn reap(&mut self) {
+        match self {
+            Player::Window(s) => s.reap(),
+            Player::Embed(e) => e.reap(),
+        }
+    }
+}
+
 /// The player that is open now, if any, and which start of it the page is listening to.
-static SESSION: Mutex<Option<player::Session>> = Mutex::new(None);
+static SESSION: Mutex<Option<Player>> = Mutex::new(None);
 static GEN: AtomicU64 = AtomicU64::new(0);
 
 fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -39,42 +89,66 @@ fn on_event(app: &AppHandle, gen: u64, ev: player::Ev) {
         player::Ev::Prop(raw) => format!("{{\"t\":\"mpv\",\"e\":{}}}", raw),
     };
     if let player::Ev::Closed = ev {
-        if let Ok(mut g) = SESSION.lock() {
-            if let Some(mut s) = g.take() {
-                s.reap();
-            }
+        let taken = SESSION.lock().ok().and_then(|mut g| g.take());
+        if let Some(mut s) = taken {
+            s.reap();
         }
     }
     say(app, json);
 }
 
-fn play_blocking(app: &AppHandle, url: &str, title: &str, start: f64) -> Result<(), String> {
+/// The window's own web page view and a way to reach the main thread: what playing inside the window needs.
+fn embed_host(app: &AppHandle) -> Result<embed::Host, String> {
+    let win = app.get_webview_window("main").ok_or("Axon's window isn't there.")?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    win.with_webview(move |wv| {
+        let _ = tx.send(wv.inner() as usize);
+    })
+    .map_err(|e| e.to_string())?;
+    let web = rx.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "Axon's window didn't answer.".to_string())?;
+    let a = app.clone();
+    Ok(embed::Host {
+        run_main: Arc::new(move |f: Box<dyn FnOnce() + Send>| {
+            let _ = a.run_on_main_thread(f);
+        }),
+        webview: web,
+        need_see_through: true,
+    })
+}
+
+fn play_blocking(app: &AppHandle, url: &str, title: &str, start: f64, inside: bool) -> Result<(), String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err("That isn't a web link.".to_string());
     }
     let data = data_dir(app)?;
-    let exe = native::find_exe(&data.join("mpv")).ok_or("Axon's player isn't installed yet.")?;
     let mut guard = SESSION.lock().map_err(|_| "The player is busy.".to_string())?;
-    let alive = match guard.as_mut() {
-        Some(s) => {
-            let a = s.alive();
-            if !a {
-                s.reap();
-            }
-            a
+    if let Some(s) = guard.as_mut() {
+        let alive = s.alive();
+        if !alive {
+            s.reap();
+        } else if s.is_embed() == inside {
+            // Still open: play the next one in the same window.
+            return s.load(url, title, start);
+        } else {
+            // The other kind of player is open: close it first.
+            s.stop();
         }
-        None => false,
-    };
-    if alive {
-        // Still open: play the next one in the same window.
-        return guard.as_ref().map(|s| s.load(url, title, start)).unwrap_or(Ok(()));
     }
     *guard = None;
     let gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let app2 = app.clone();
     let cb: player::Cb = Arc::new(move |ev| on_event(&app2, gen, ev));
-    let s = player::Session::start(&exe, &data.join("run"), url, title, start, cb)?;
-    *guard = Some(s);
+    let p = if inside {
+        if !native::lib_installed(&data) {
+            return Err("The in-window player isn't downloaded yet.".to_string());
+        }
+        let host = embed_host(app)?;
+        Player::Embed(embed::Embed::start(&native::lib_dir(&data), host, url, title, start, cb)?)
+    } else {
+        let exe = native::find_exe(&data.join("mpv")).ok_or("Axon's player isn't installed yet.")?;
+        Player::Window(player::Session::start(&exe, &data.join("run"), url, title, start, cb)?)
+    };
+    *guard = Some(p);
     Ok(())
 }
 
@@ -88,7 +162,8 @@ fn stop_player() {
 #[tauri::command]
 fn app_info() -> String {
     // "cmd": this build can be steered by the page (mpv_cmd), so Axon's own controls work on the player.
-    format!("{{\"build\":{},\"version\":{},\"cmd\":true}}", native::build(), player::json_str(env!("CARGO_PKG_VERSION")))
+    // "embed": it can also play inside its own window (beta).
+    format!("{{\"build\":{},\"version\":{},\"cmd\":true,\"embed\":true}}", native::build(), player::json_str(env!("CARGO_PKG_VERSION")))
 }
 
 #[tauri::command]
@@ -108,8 +183,19 @@ async fn mpv_install(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn mpv_play(app: AppHandle, url: String, title: String, start: f64) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || play_blocking(&app, &url, &title, start))
+async fn lib_install(app: AppHandle) -> Result<(), String> {
+    let data = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        native::install_lib(&data, &|mb| say(&app, format!("{{\"t\":\"install\",\"mb\":{}}}", mb)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn mpv_play(app: AppHandle, url: String, title: String, start: f64, embed: Option<bool>) -> Result<(), String> {
+    let inside = embed.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || play_blocking(&app, &url, &title, start, inside))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -173,7 +259,17 @@ async fn update_install(app: AppHandle) -> Result<(), String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
-        .invoke_handler(tauri::generate_handler![app_info, mpv_status, mpv_install, mpv_play, mpv_stop, mpv_osd, mpv_cmd, update_check, update_install])
+        .on_window_event(|_window, event| {
+            // The window changed size: draw the picture again at the new size (if it is playing inside it).
+            if let tauri::WindowEvent::Resized(_) = event {
+                if let Ok(g) = SESSION.try_lock() {
+                    if let Some(Player::Embed(e)) = g.as_ref() {
+                        e.poke();
+                    }
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![app_info, mpv_status, mpv_install, lib_install, mpv_play, mpv_stop, mpv_osd, mpv_cmd, update_check, update_install])
         .build(tauri::generate_context!())
         .expect("Axon couldn't start")
         .run(|_app, event| {

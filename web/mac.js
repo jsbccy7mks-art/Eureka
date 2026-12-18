@@ -47,9 +47,44 @@
   let appInfo = null;
   const ready = invoke('app_info').then((s) => { appInfo = parse(s); }).catch(() => {});
 
+  // Playing inside the Axon window (beta): a choice kept on this Mac, and why it was turned off if it failed.
+  const EMBED = 'axon.mac.embed', EMBED_ERR = 'axon.mac.embed.err';
+  const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
+  const kept = (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+  let fsOn = false;
+
   window.AxonDesktop = {
     player: true,
     ready,
+    /** This app build can play inside its own window. */
+    supportsEmbed: () => !!(appInfo && appInfo.embed),
+    embedWanted: () => kept(EMBED) === '1',
+    setEmbedWanted(on) { keep(EMBED, on ? '1' : '0'); if (on) keep(EMBED_ERR, null); },
+    embedError: () => kept(EMBED_ERR),
+    /** Playing inside the window is on, this app can, and its library is downloaded. */
+    async canEmbed() {
+      if (!(appInfo && appInfo.embed) || kept(EMBED) !== '1') return false;
+      const st = await this.status();
+      return !!st.lib;
+    },
+    /** Downloads the library for playing inside the window (about 45 MB). */
+    async installLib(progress) {
+      const f = (m) => m.t === 'install' && progress && progress(m.mb);
+      progressFns.add(f);
+      try { await invoke('lib_install'); } catch (e) { throw new Error(why(e)); } finally { progressFns.delete(f); }
+    },
+    /** The whole window full screen, or back (the video inside it follows). Resolves to whether it is full screen now. */
+    async fullscreen(on) {
+      try {
+        const w = T.window && T.window.getCurrentWindow && T.window.getCurrentWindow();
+        if (!w) return false;
+        const now = await w.isFullscreen();
+        const want = on == null ? !now : !!on;
+        if (want !== now) await w.setFullscreen(want);
+        fsOn = want;
+        return want;
+      } catch (e) { return fsOn; }
+    },
     /** { installed, version, build } */
     async status() { return parse(await invoke('mpv_status').catch(() => null)) || { installed: false, version: '', build: 0 }; },
     /** Downloads the player (about 45 MB). [progress] gets the megabytes so far. */
@@ -59,18 +94,30 @@
       try { await invoke('mpv_install'); } catch (e) { throw new Error(why(e)); } finally { progressFns.delete(f); }
     },
     /** The player for play() in app.js: the same few calls as the browser's own, see videoEngine. */
-    engine(handlers) {
+    engine(handlers, opts) {
       on = handlers;
+      const inside = !!(opts && opts.embed);
       st = { time: 0, dur: 0, paused: false, started: false, closed: false };
       props = {};
       return {
-        name: 'mpv', kind: 'mpv',
+        name: 'mpv', kind: 'mpv', inside,
         get limited() { return !(appInfo && appInfo.cmd); },
         load(url, at, ctx) {
           st.started = false; st.closed = false; st.paused = false; st.time = at || 0;
           const item = (ctx && ctx.item) || {};
           const title = (item.label || 'Axon') + (item.epName ? ' · ' + item.epName : '');
-          invoke('mpv_play', { url, title, start: at || 0 }).catch((e) => handlers.error(why(e)));
+          const args = { url, title, start: at || 0 };
+          if (inside) args.embed = true;
+          invoke('mpv_play', args).catch((e) => {
+            if (inside) {
+              // Playing inside the window can't start here: remember why, turn it off, and let the player
+              // start again with the separate window.
+              const m = why(e);
+              keep(EMBED, '0'); keep(EMBED_ERR, m);
+              if (handlers.embedFailed) { handlers.embedFailed(m); return; }
+            }
+            handlers.error(why(e));
+          });
         },
         started: () => st.started,
         closed: () => st.closed,

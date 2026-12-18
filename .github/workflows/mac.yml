@@ -62,6 +62,23 @@ jobs:
           clang -O1 -o smoke desktop/ci/smoke.c
           ./smoke "$PWD/libmpv/libmpv.2.dylib"
 
+      # Axon's own code for playing inside its window (desktop/src-tauri/src/embed.rs), started for real against
+      # these libraries: it plays a test picture with no window and checks what mpv reports back is what the
+      # page needs (progress, end, the tracks and picture details).
+      - name: Try Axon's player code on it
+        run: |
+          set -euo pipefail
+          cd desktop/ci/harness
+          cargo build --release
+          ./target/release/axon-harness headless "$GITHUB_WORKSPACE/libmpv" 15
+
+      # The same, drawing into a real window (this runner may have no screen to draw on: then it only says so).
+      - name: Try it in a window
+        continue-on-error: true
+        run: |
+          cd desktop/ci/harness
+          ./target/release/axon-harness window "$GITHUB_WORKSPACE/libmpv" 12
+
       - name: Pack it
         run: |
           set -euo pipefail
@@ -78,9 +95,34 @@ jobs:
             libmpv-mac.zip
             libmpv-tag.txt
 
+  # Only when started by hand: the same libraries tried on an Apple-chip Mac (the other build job is an Intel one).
+  libs-apple:
+    if: github.event_name == 'workflow_dispatch'
+    needs: libs
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-mac
+          path: dl
+      - name: Try it
+        run: |
+          set -euo pipefail
+          uname -m
+          mkdir libmpv && ditto -x -k dl/libmpv-mac.zip libmpv
+          clang -O1 -o smoke desktop/ci/smoke.c
+          ./smoke "$PWD/libmpv/libmpv.2.dylib"
+          cd desktop/ci/harness
+          cargo build --release
+          ./target/release/axon-harness headless "$GITHUB_WORKSPACE/libmpv" 15
+      - name: Try it in a window
+        continue-on-error: true
+        run: |
+          cd desktop/ci/harness
+          ./target/release/axon-harness window "$GITHUB_WORKSPACE/libmpv" 12
+
   build:
-    # TEMPORARILY OFF while the libraries are being worked out.
-    if: ${{ false }}
     needs: libs
     # An Intel Mac runner: the Apple-chip ones are often fully booked. It builds the Apple-chip half too.
     runs-on: macos-15-intel
@@ -102,6 +144,11 @@ jobs:
       - name: Make the icons
         working-directory: desktop
         run: npx --yes @tauri-apps/cli@2 icon app-icon.png
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: libmpv-mac
+          path: libmpv-dl
 
       # The video player: mpv's own official builds (one for Apple chips, one for Intel), checked here and
       # copied onto the Axon release, which is where the app fetches its player from the first time you
@@ -203,12 +250,14 @@ jobs:
           Once it is open, Axon updates itself: the web part whenever the web version changes, and the app (Settings, Axon for Mac) when a new build is out.
 
           The first time you play something, Axon fetches its video player (mpv, an official build kept on this page as mpv-arm64.zip and mpv-x64.zip). mpv is free software under the GPL v2 or later; its source is at https://github.com/mpv-player/mpv
+
+          If you turn on "Play inside the Axon window" (beta, Settings, Axon for Mac), Axon fetches libmpv-mac.zip instead: libmpv and the libraries it needs, taken unchanged from the IINA player's release (https://github.com/iina/iina, GPL v3; mpv's source is at https://github.com/mpv-player/mpv) and only re-pointed at each other and re-signed so they load from Axon's folder.
           NOTES
           echo "Built from ${GITHUB_SHA::7} (run ${{ github.run_number }})." >> notes.md
-          printf '{"build": %s, "mpv": "%s"}\n' "${{ github.run_number }}" "$(cat mpv-tag.txt)" > mac-version.json
+          printf '{"build": %s, "mpv": "%s", "lib": "iina %s"}\n' "${{ github.run_number }}" "$(cat mpv-tag.txt)" "$(cat libmpv-dl/libmpv-tag.txt)" > mac-version.json
           cat mac-version.json
           gh release view mac-latest >/dev/null 2>&1 || gh release create mac-latest --title "Axon for Mac" --notes-file notes.md --target "$GITHUB_SHA" --latest=false
-          gh release upload mac-latest mpv-arm64.zip mpv-x64.zip --clobber
+          gh release upload mac-latest mpv-arm64.zip mpv-x64.zip libmpv-dl/libmpv-mac.zip --clobber
           gh release upload mac-latest Axon.dmg --clobber
           # Last: a build number the app can see only once everything it needs is in place.
           gh release upload mac-latest mac-version.json --clobber
