@@ -398,6 +398,7 @@ impl Session {
             .arg("--msg-level=all=warn");
         if let Some(d) = fonts_dir() {
             cmd.arg(format!("--sub-fonts-dir={}", d.display()));
+            cmd.arg("--sub-font=Inter Medium");
         }
         if start > 1.0 {
             cmd.arg(format!("--start={:.3}", start));

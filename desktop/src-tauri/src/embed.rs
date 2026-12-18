@@ -350,6 +350,8 @@ impl Core {
             }
             if let Some(d) = crate::player::fonts_dir() {
                 let _ = (lib.set_option)(h, cstr("sub-fonts-dir").as_ptr(), cstr(&d.to_string_lossy()).as_ptr());
+                // Inter Medium unless the page picks another font (the Subtitles menu sets sub-font once a film starts).
+                let _ = (lib.set_option)(h, cstr("sub-font").as_ptr(), cstr("Inter Medium").as_ptr());
             }
             let r = (lib.initialize)(h);
             if r < 0 {
