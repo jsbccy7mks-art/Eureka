@@ -36,6 +36,7 @@ fn on_event(app: &AppHandle, gen: u64, ev: player::Ev) {
         player::Ev::Eof => "{\"t\":\"eof\"}".to_string(),
         player::Ev::Error(m) => format!("{{\"t\":\"error\",\"msg\":{}}}", player::json_str(m)),
         player::Ev::Closed => "{\"t\":\"closed\"}".to_string(),
+        player::Ev::Prop(raw) => format!("{{\"t\":\"mpv\",\"e\":{}}}", raw),
     };
     if let player::Ev::Closed = ev {
         if let Ok(mut g) = SESSION.lock() {
@@ -86,7 +87,8 @@ fn stop_player() {
 
 #[tauri::command]
 fn app_info() -> String {
-    format!("{{\"build\":{},\"version\":{}}}", native::build(), player::json_str(env!("CARGO_PKG_VERSION")))
+    // "cmd": this build can be steered by the page (mpv_cmd), so Axon's own controls work on the player.
+    format!("{{\"build\":{},\"version\":{},\"cmd\":true}}", native::build(), player::json_str(env!("CARGO_PKG_VERSION")))
 }
 
 #[tauri::command]
@@ -126,6 +128,27 @@ async fn mpv_osd(text: String) -> Result<(), String> {
     }
 }
 
+/// One of the few things the page may ask mpv to do (see player::build_command): seek, pause, choose or
+/// delay a track, add subtitles from a web link, the subtitle look.
+fn to_arg(v: &serde_json::Value) -> Result<player::Arg, String> {
+    match v {
+        serde_json::Value::String(s) => Ok(player::Arg::Str(s.clone())),
+        serde_json::Value::Bool(b) => Ok(player::Arg::Bool(*b)),
+        serde_json::Value::Number(n) => n.as_f64().map(player::Arg::Num).ok_or_else(|| "Not allowed: number".to_string()),
+        _ => Err("Not allowed: argument".to_string()),
+    }
+}
+
+#[tauri::command]
+async fn mpv_cmd(args: Vec<serde_json::Value>) -> Result<(), String> {
+    let list = args.iter().map(to_arg).collect::<Result<Vec<_>, _>>()?;
+    let g = SESSION.lock().map_err(|_| "busy".to_string())?;
+    match g.as_ref() {
+        Some(s) => s.command(&list),
+        None => Ok(()),
+    }
+}
+
 #[tauri::command]
 async fn update_check() -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(native::update_check).await.map_err(|e| e.to_string())?
@@ -150,7 +173,7 @@ async fn update_install(app: AppHandle) -> Result<(), String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
-        .invoke_handler(tauri::generate_handler![app_info, mpv_status, mpv_install, mpv_play, mpv_stop, mpv_osd, update_check, update_install])
+        .invoke_handler(tauri::generate_handler![app_info, mpv_status, mpv_install, mpv_play, mpv_stop, mpv_osd, mpv_cmd, update_check, update_install])
         .build(tauri::generate_context!())
         .expect("Axon couldn't start")
         .run(|_app, event| {

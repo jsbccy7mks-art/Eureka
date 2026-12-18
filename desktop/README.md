@@ -19,6 +19,19 @@ plays video with **mpv**, in its own window (`src/player.rs`). The page asks for
 its control socket (where it is up to, end of file, errors), which Axon turns into Continue watching, the
 next episode and trying the next source when one fails. `web/mac.js` is the page's side of that.
 
+Axon's own controls steer the player too. `mpv_cmd` passes a command from the page to mpv, but only a short
+allow-list (`build_command` in `src/player.rs`: pause, seek, choose or delay a track, add subtitles or sound
+from a web link, the subtitle look, a line of text); everything else mpv can do (running programs, opening
+local files) is refused. Going the other way, mpv's track list, subtitle delay and picture details are
+forwarded to the page as `{"t":"mpv","e":{…}}` events (the noisy ones once a second), which is what the
+subtitle and sound menus and Stream info show. `app_info` says `"cmd": true`; a page talking to an older build
+without it hides those controls and keeps just the slim bar. Axon picks the subtitle and sound tracks itself
+(from Settings), so mpv's own `--slang`/`--alang` aren't passed.
+
+The video is in mpv's window, not inside Axon's. mpv on macOS can't draw into another process's window (the
+old `--wid` route gives audio and a black picture), so video inside the Axon window would mean linking
+libmpv into the app and compositing it under a transparent web view. That isn't built.
+
 The first time something plays, Axon downloads the player: the official mpv macOS build for the right kind of
 Mac, which the `Mac app` workflow checks and keeps on the `mac-latest` release as `mpv-arm64.zip` and
 `mpv-x64.zip`. mpv is free software under the GPL v2 or later (https://github.com/mpv-player/mpv); it runs as

@@ -1,6 +1,7 @@
 // Axon for Mac: the video player. It runs mpv (a free player that plays every format) as a separate
 // window and talks to it over mpv's own control socket: it asks mpv to report where it is up to, and
 // tells it which file to load. Nothing here depends on Tauri, so it can be tested on its own.
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -22,6 +23,160 @@ pub enum Ev {
     Error(String),
     /// The player window was closed (or mpv stopped).
     Closed,
+    /// mpv reported a change to something the page shows (tracks, subtitle delay, picture details…):
+    /// mpv's own one-line JSON, passed on as it is.
+    Prop(String),
+}
+
+/// What the page can ask mpv to change. Anything else is refused: the page is a website, so it only
+/// gets the handful of things the player's own controls need.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Arg {
+    Str(String),
+    Num(f64),
+    Bool(bool),
+}
+
+/// Things mpv is asked to tell us about, besides where it is up to (the page's track menus and the
+/// Stream info panel read these).
+const WATCHED: &[&str] = &[
+    "track-list", "aid", "sid", "sub-delay", "video-params", "video-codec", "hwdec-current", "audio-codec-name", "audio-params",
+    "estimated-vf-fps", "video-bitrate", "audio-bitrate", "frame-drop-count", "decoder-frame-drop-count", "demuxer-cache-duration",
+];
+/// The ones that change all the time: passed on once a second at most.
+const NOISY: &[&str] = &["estimated-vf-fps", "video-bitrate", "audio-bitrate", "frame-drop-count", "decoder-frame-drop-count", "demuxer-cache-duration"];
+
+const SETTABLE: &[&str] = &[
+    "pause", "sid", "aid", "sub-delay", "audio-delay", "volume", "mute", "speed", "sub-visibility",
+    "sub-font-size", "sub-color", "sub-font", "sub-pos", "sub-border-style", "sub-border-size", "sub-border-color",
+    "sub-shadow-offset", "sub-shadow-color", "sub-back-color", "sub-scale",
+];
+const ADDABLE: &[&str] = &["sub-delay", "audio-delay", "volume"];
+const CYCLABLE: &[&str] = &["pause", "mute"];
+const SEEK_MODES: &[&str] = &["absolute", "relative", "absolute+exact", "relative+exact", "absolute-percent"];
+const LOAD_FLAGS: &[&str] = &["select", "auto", "cached"];
+
+fn text<'a>(a: &'a Arg, what: &str, max: usize) -> Result<&'a str, String> {
+    match a {
+        Arg::Str(s) if s.chars().count() <= max && !s.chars().any(|c| (c as u32) < 0x20) => Ok(s),
+        _ => Err(format!("Not allowed: {what}")),
+    }
+}
+
+fn num(a: &Arg, what: &str) -> Result<f64, String> {
+    match a {
+        Arg::Num(n) if n.is_finite() && n.abs() < 1e9 => Ok(*n),
+        _ => Err(format!("Not allowed: {what}")),
+    }
+}
+
+fn value(a: &Arg) -> Result<String, String> {
+    Ok(match a {
+        Arg::Str(_) => json_str(text(a, "value", 200)?),
+        Arg::Num(_) => fmt_num(num(a, "value")?),
+        Arg::Bool(b) => b.to_string(),
+    })
+}
+
+fn fmt_num(n: f64) -> String {
+    if n.fract() == 0.0 && n.abs() < 1e15 {
+        format!("{}", n as i64)
+    } else {
+        format!("{}", n)
+    }
+}
+
+/// The control line for a command from the page, or why it isn't allowed. Only what the player's own
+/// controls need is: pausing, seeking, choosing and delaying tracks, adding subtitles and sound from a
+/// web link, the subtitle look, a line of text on the picture. mpv can do far more (run programs, open
+/// local files); none of that is reachable from here.
+pub fn build_command(args: &[Arg]) -> Result<String, String> {
+    let name = match args.first() {
+        Some(Arg::Str(s)) => s.as_str(),
+        _ => return Err("Not allowed: empty command".to_string()),
+    };
+    let mut parts: Vec<String> = vec![json_str(name)];
+    match name {
+        "set_property" => {
+            if args.len() != 3 {
+                return Err("Not allowed: set_property needs a name and a value".to_string());
+            }
+            let p = text(&args[1], "property", 40)?;
+            if !SETTABLE.contains(&p) {
+                return Err(format!("Not allowed: {p}"));
+            }
+            parts.push(json_str(p));
+            parts.push(value(&args[2])?);
+        }
+        "add" => {
+            if args.len() != 3 {
+                return Err("Not allowed: add needs a name and a number".to_string());
+            }
+            let p = text(&args[1], "property", 40)?;
+            if !ADDABLE.contains(&p) {
+                return Err(format!("Not allowed: {p}"));
+            }
+            parts.push(json_str(p));
+            parts.push(fmt_num(num(&args[2], "number")?));
+        }
+        "cycle" => {
+            if args.len() != 2 {
+                return Err("Not allowed: cycle needs a name".to_string());
+            }
+            let p = text(&args[1], "property", 40)?;
+            if !CYCLABLE.contains(&p) {
+                return Err(format!("Not allowed: {p}"));
+            }
+            parts.push(json_str(p));
+        }
+        "seek" => {
+            if args.len() < 2 || args.len() > 3 {
+                return Err("Not allowed: seek needs a time".to_string());
+            }
+            parts.push(fmt_num(num(&args[1], "time")?));
+            if let Some(m) = args.get(2) {
+                let m = text(m, "seek mode", 20)?;
+                if !SEEK_MODES.contains(&m) {
+                    return Err(format!("Not allowed: {m}"));
+                }
+                parts.push(json_str(m));
+            }
+        }
+        "sub-add" | "audio-add" => {
+            if args.len() < 2 || args.len() > 5 {
+                return Err(format!("Not allowed: {name} arguments"));
+            }
+            let url = text(&args[1], "link", 2000)?;
+            if !(url.starts_with("https://") || url.starts_with("http://")) {
+                return Err("Not allowed: only web links".to_string());
+            }
+            parts.push(json_str(url));
+            if let Some(f) = args.get(2) {
+                let f = text(f, "flag", 12)?;
+                if !LOAD_FLAGS.contains(&f) {
+                    return Err(format!("Not allowed: {f}"));
+                }
+                parts.push(json_str(f));
+            }
+            if let Some(t) = args.get(3) {
+                parts.push(json_str(text(t, "title", 80)?));
+            }
+            if let Some(l) = args.get(4) {
+                parts.push(json_str(text(l, "language", 12)?));
+            }
+        }
+        "show-text" => {
+            if args.len() < 2 || args.len() > 3 {
+                return Err("Not allowed: show-text arguments".to_string());
+            }
+            parts.push(json_str(text(&args[1], "text", 300)?));
+            if let Some(ms) = args.get(2) {
+                parts.push(fmt_num(num(ms, "time")?));
+            }
+        }
+        _ => return Err(format!("Not allowed: {name}")),
+    }
+    Ok(format!("{{\"command\":[{}]}}", parts.join(",")))
 }
 
 pub type Cb = Arc<dyn Fn(Ev) + Send + Sync>;
@@ -107,11 +262,12 @@ struct Reader {
     paused: bool,
     last_emit: Instant,
     eof_sent: bool,
+    last_prop: HashMap<String, Instant>,
 }
 
 impl Reader {
     fn new() -> Reader {
-        Reader { t: 0.0, d: 0.0, paused: false, last_emit: Instant::now() - Duration::from_secs(5), eof_sent: false }
+        Reader { t: 0.0, d: 0.0, paused: false, last_emit: Instant::now() - Duration::from_secs(5), eof_sent: false, last_prop: HashMap::new() }
     }
 
     /// One line from mpv in, the events it means out.
@@ -167,6 +323,15 @@ impl Reader {
                             out.push(Ev::Eof);
                         }
                     }
+                    n if WATCHED.contains(&n) => {
+                        let quiet = !NOISY.contains(&n) || self.last_prop.get(n).map_or(true, |t| t.elapsed() >= Duration::from_millis(1000));
+                        if quiet && line.starts_with('{') && line.trim_end().ends_with('}') {
+                            if NOISY.contains(&n) {
+                                self.last_prop.insert(n.to_string(), Instant::now());
+                            }
+                            out.push(Ev::Prop(line.trim().to_string()));
+                        }
+                    }
                     _ => {}
                 }
                 if changed && (now || self.last_emit.elapsed() >= Duration::from_millis(1000)) {
@@ -208,8 +373,6 @@ impl Session {
             .arg("--ytdl=no")
             .arg("--hwdec=auto-safe")
             .arg("--autofit=80%x80%")
-            .arg("--alang=en,eng,orig")
-            .arg("--slang=en,eng")
             .arg("--sub-auto=fuzzy")
             .arg("--cache=yes")
             .arg("--demuxer-max-bytes=300MiB")
@@ -247,7 +410,8 @@ impl Session {
         let writer = Arc::new(Mutex::new(stream));
         {
             let mut w = writer.lock().unwrap();
-            for (i, p) in ["time-pos", "duration", "pause", "eof-reached"].iter().enumerate() {
+            // Where it is up to, then the things the page's menus and Stream info read.
+            for (i, p) in ["time-pos", "duration", "pause", "eof-reached"].iter().chain(WATCHED.iter()).enumerate() {
                 let _ = writeln!(w, "{{\"command\":[\"observe_property\",{},\"{}\"]}}", i + 1, p);
             }
             let _ = w.flush();
@@ -282,6 +446,11 @@ impl Session {
             json_str(url),
             if start > 1.0 { start } else { 0.0 }
         ))
+    }
+
+    /// A command from the page (checked by `build_command`).
+    pub fn command(&self, args: &[Arg]) -> Result<(), String> {
+        self.send(&build_command(args)?)
     }
 
     /// A line of text on the picture.
@@ -360,6 +529,65 @@ mod tests {
         assert_eq!(ev, vec![Ev::Eof]); // only once
         assert!(feed(&[r#"{"event":"end-file","reason":"stop"}"#]).is_empty());
         assert!(feed(&[r#"{"error":"success","data":null,"request_id":0}"#]).is_empty());
+    }
+
+    fn s(x: &str) -> Arg {
+        Arg::Str(x.to_string())
+    }
+
+    #[test]
+    fn page_commands_are_limited() {
+        assert_eq!(build_command(&[s("cycle"), s("pause")]).unwrap(), r#"{"command":["cycle","pause"]}"#);
+        assert_eq!(build_command(&[s("seek"), Arg::Num(95.5), s("absolute")]).unwrap(), r#"{"command":["seek",95.5,"absolute"]}"#);
+        assert_eq!(build_command(&[s("seek"), Arg::Num(120.0), s("absolute")]).unwrap(), r#"{"command":["seek",120,"absolute"]}"#);
+        assert_eq!(build_command(&[s("set_property"), s("sid"), Arg::Num(3.0)]).unwrap(), r#"{"command":["set_property","sid",3]}"#);
+        assert_eq!(build_command(&[s("set_property"), s("sid"), s("no")]).unwrap(), r#"{"command":["set_property","sid","no"]}"#);
+        assert_eq!(build_command(&[s("set_property"), s("sub-color"), s("#FFFFFF")]).unwrap(), r##"{"command":["set_property","sub-color","#FFFFFF"]}"##);
+        assert_eq!(build_command(&[s("add"), s("sub-delay"), Arg::Num(-0.1)]).unwrap(), r#"{"command":["add","sub-delay",-0.1]}"#);
+        assert_eq!(
+            build_command(&[s("sub-add"), s("https://x.test/a b.vtt"), s("select"), s("online 1"), s("en")]).unwrap(),
+            r#"{"command":["sub-add","https://x.test/a b.vtt","select","online 1","en"]}"#
+        );
+        assert_eq!(build_command(&[s("show-text"), s("Hi \"there\""), Arg::Num(3000.0)]).unwrap(), r#"{"command":["show-text","Hi \"there\"",3000]}"#);
+    }
+
+    #[test]
+    fn page_cannot_run_things() {
+        for bad in [
+            vec![s("run"), s("/bin/sh"), s("-c"), s("echo hi")],
+            vec![s("loadfile"), s("/etc/passwd")],
+            vec![s("script-binding"), s("x")],
+            vec![s("set_property"), s("script-opts"), s("x=y")],
+            vec![s("set_property"), s("input-ipc-server"), s("/tmp/x")],
+            vec![s("set_property"), s("sid")],
+            vec![s("sub-add"), s("/Users/me/secret.srt")],
+            vec![s("sub-add"), s("file:///etc/passwd")],
+            vec![s("audio-add"), s("ftp://x.test/a.mka")],
+            vec![s("sub-add"), s("https://x.test/a.srt"), s("weird")],
+            vec![s("cycle"), s("fullscreen")],
+            vec![s("add"), s("time-pos"), Arg::Num(1.0)],
+            vec![s("seek"), Arg::Num(f64::NAN)],
+            vec![s("seek"), Arg::Num(5.0), s("keyframes;quit")],
+            vec![s("show-text"), s("a\nb")],
+            vec![],
+            vec![Arg::Num(1.0)],
+        ] {
+            assert!(build_command(&bad).is_err(), "should refuse {:?}", bad);
+        }
+    }
+
+    #[test]
+    fn page_gets_track_and_picture_changes() {
+        let list = r#"{"event":"property-change","id":5,"name":"track-list","data":[{"id":1,"type":"audio","lang":"eng","selected":true}]}"#;
+        let ev = feed(&[list, r#"{"event":"property-change","id":7,"name":"sid","data":2}"#, r#"{"event":"property-change","id":9,"name":"sub-delay","data":0.5}"#]);
+        assert_eq!(ev.len(), 3);
+        assert_eq!(ev[0], Ev::Prop(list.to_string()));
+        // things that change all the time are passed on once a second at most
+        let busy = r#"{"event":"property-change","id":14,"name":"frame-drop-count","data":3}"#;
+        let ev = feed(&[busy, busy, busy]);
+        assert_eq!(ev.len(), 1);
+        // pause and position are still handled on their own
+        assert!(feed(&[r#"{"event":"property-change","id":1,"name":"time-pos","data":null}"#]).is_empty());
     }
 
     #[test]

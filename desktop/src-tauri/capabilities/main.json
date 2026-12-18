@@ -20,6 +20,7 @@
     "allow-mpv-play",
     "allow-mpv-stop",
     "allow-mpv-osd",
+    "allow-mpv-cmd",
     "allow-update-check",
     "allow-update-install",
     {
