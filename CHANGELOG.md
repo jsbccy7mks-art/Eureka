@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.91
+
+**New: Incognito (Settings, Accounts). Fixed: focus getting stranded on "Your 2026" after marking something watched.**
+
+- Incognito is an On/Off switch for the profile you're on. While it's on, nothing is kept from what you watch, search or play: no Continue watching or resume points, no watched marks from playing, no Up next, nothing in Your year, nothing sent to Simkl, Stremio, Nuvio or your Axon account, and no recent searches, channels, songs, remembered sources or subtitle timing. A small "Incognito" appears beside the clock as a reminder.
+- What you do by hand still counts (marking watched, the library, ratings), and titles you already have a resume point for still resume. Add-ons and your debrid service still see the streams you open; Incognito only stops Axon keeping records. A backup copy made for someone else leaves the switch out.
+- Marking a title watched from a card's menu on Home now puts focus back on that card (or the one beside it), and if no card can take it the top of Home does. Focus that lands on the "Your 2026" button any way other than pressing Up goes back down to the page.
+- Not tried on a real TV; it only builds and runs its tests here. Worth a look: marking watched from a Continue watching card and from a poster, then pressing a direction; and Incognito on, play a few minutes, back out, Continue watching unchanged. Marking watched from the title page isn't changed.
+
 ## 0.99.90
 
 **Optional sign-in to your Axon account: Continue watching, watched episodes and your Watchlist match the Axon website and the Mac app.**

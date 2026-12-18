@@ -123,6 +123,7 @@ class MusicLibrary(private val settings: Settings) {
     fun opened(p: MusicPlaylist) = addRecent(pack(p).put("kind", "playlist"))
 
     private fun addRecent(entry: JSONObject) {
+        if (settings.incognito) return
         val o = read()
         val old = o.optJSONArray("recent").objects().filterNot { it.optString("kind") == entry.optString("kind") && it.optString("title").equals(entry.optString("title"), true) }
         o.put("recent", JSONArray((listOf(entry) + old).take(16)))

@@ -263,17 +263,35 @@ fun HomeScreen(
         }
     }
 
+    /**
+     * Puts focus on [target] shortly (once the row has changed). If no card takes it (the card has gone), the top of
+     * Home does, so focus is never left stranded, for instance on the buttons beside the clock.
+     */
+    fun focusSoon(target: HomeFocus?, wait: Long = 300) {
+        focusScope.launch {
+            delay(wait)
+            val first = rows.firstOrNull()
+            val top = first?.let { HomeFocus(it.id, if (it.id == CONTINUE_ROW) continueItems.firstOrNull()?.videoId.orEmpty() else "") }
+            val set = target ?: top
+            pending = set
+            delay(900)
+            if (set != null && pending == set) pending = top // nothing picked it up
+        }
+    }
+
     /** After a Continue watching card goes (removed, or watched): the card beside it takes focus. */
     fun focusNeighbourCard(videoId: String) {
-        val i = continueItems.indexOfFirst { it.videoId == videoId }
-        val next = continueItems.getOrNull(i + 1) ?: continueItems.getOrNull(i - 1)
-        focusScope.launch {
-            delay(300)
-            pending = if (next != null) HomeFocus(CONTINUE_ROW, next.videoId) else {
+        // What the row shows: in the Showcase look a title appears once, however many of its episodes are in the list.
+        val shown = if (showcase) continueItems.distinctBy { it.metaId } else continueItems
+        val metaId = continueItems.firstOrNull { it.videoId == videoId }?.metaId
+        val i = shown.indexOfFirst { it.videoId == videoId || (metaId != null && it.metaId == metaId) }
+        val next = shown.getOrNull(i + 1) ?: shown.getOrNull(i - 1)
+        focusSoon(
+            if (next != null) HomeFocus(CONTINUE_ROW, next.videoId) else {
                 val r = rows.indexOfFirst { it.id == CONTINUE_ROW }
                 rows.getOrNull(r + 1)?.let { HomeFocus(it.id, "") }
-            }
-        }
+            },
+        )
     }
     var handledTick by remember { mutableIntStateOf(focusTick) }
     var options by remember { mutableStateOf<RowOptions?>(null) }
@@ -833,7 +851,14 @@ fun HomeScreen(
                     focusNeighbourCard(p.videoId)
                     options = null
                 },
-                onMarkedWatched = { p -> if (p != null) focusNeighbourCard(p.videoId) },
+                onMarkedWatched = { p ->
+                    if (p != null) {
+                        focusNeighbourCard(p.videoId)
+                    } else {
+                        // Any other card: focus goes back onto it once the menu has closed.
+                        o.meta?.let { m -> focusSoon(HomeFocus(o.rowId, if (o.rowId == NEW_EPISODES_ROW) "upnext:${m.id}" else m.id)) }
+                    }
+                },
                 onRemoveUpNext = o.meta?.takeIf { row.id == NEW_EPISODES_ROW && o.progress == null }?.let { m ->
                     val remove: () -> Unit = {
                         // Focus to the card beside it (or the row below), then it goes.

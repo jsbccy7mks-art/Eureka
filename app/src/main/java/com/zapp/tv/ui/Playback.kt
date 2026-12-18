@@ -616,7 +616,7 @@ class Playback(
         scope.launch {
             while (true) {
                 kotlinx.coroutines.delay(30_000)
-                if (player.isPlaying && !fullscreenPreviewOnly()) {
+                if (player.isPlaying && !fullscreenPreviewOnly() && !settings.incognito) {
                     runCatching { com.zapp.tv.data.WatchLog.add(appContext, if (media != null) "vod" else "live", channel?.name, 30) }
                 }
             }

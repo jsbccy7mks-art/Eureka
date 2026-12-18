@@ -82,7 +82,7 @@ class Backup(private val context: Context, private val db: AppDatabase) {
             "stremioAuth", "stremioUser", "stremioLastSync",
             "musicHistory", "musicLibrary", "musicSearches", "recentSearches",
             "ratings", "rateAsked", "rateHidden", "reminders", "subOffsets", "lastSources", "watched",
-            "profileId", "currentPlaylist",
+            "profileId", "currentPlaylist", "incognito",
         )
         /** Settings that belong to a profile other than the first. */
         private val OTHER_PROFILE = Regex("_p\\d+\$|^homeRows_\\d+\$")

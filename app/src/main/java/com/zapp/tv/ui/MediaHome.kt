@@ -601,7 +601,7 @@ fun RowOptionsDialog(
     onRemoveTitle: (WatchProgress) -> Unit,
     onClose: () -> Unit,
     canHide: Boolean = true,
-    /** A Continue watching card was marked watched (it leaves the row). */
+    /** A card was marked watched (a Continue watching card leaves the row; others pass null): focus goes back to the page. */
     onMarkedWatched: (WatchProgress?) -> Unit = {},
     /** Hold Move up or Move down: straight to the top (true) or the bottom. */
     onMoveEnd: ((Boolean) -> Unit)? = null,
@@ -663,6 +663,7 @@ fun RowOptionsDialog(
                             onMarkedWatched(progress)
                         } else {
                             mvm.setWatched(meta, !watched)
+                            onMarkedWatched(null)
                         }
                         onClose()
                     }

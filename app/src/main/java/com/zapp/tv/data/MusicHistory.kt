@@ -24,6 +24,7 @@ class MusicHistory(private val settings: Settings) {
     }.getOrDefault(emptyList())
 
     fun add(t: MusicTrack) {
+        if (settings.incognito) return
         val list = listOf(t) + recent().filterNot { it.title.equals(t.title, true) && it.artist.equals(t.artist, true) }
         val a = JSONArray()
         list.take(60).forEach { x ->

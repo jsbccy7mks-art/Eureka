@@ -54,6 +54,7 @@ class MusicPlays(private val settings: Settings) {
 
     /** A song started playing. */
     fun add(t: MusicTrack) {
+        if (settings.incognito) return
         val c = Calendar.getInstance()
         val key = ym(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
         val list = read(key).toMutableList()

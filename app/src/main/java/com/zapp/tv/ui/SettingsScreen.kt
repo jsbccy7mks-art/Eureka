@@ -1267,7 +1267,18 @@ private fun AccountsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: (String
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        SettingsCaption("Sync", Modifier.padding(top = 0.dp))
+        SettingsCaption("Privacy", Modifier.padding(top = 0.dp))
+        SettingRow(
+            title = "Incognito",
+            body = if (mvm.settings.incognito) {
+                "On for this profile: nothing is kept from what you watch, search or play, and nothing is sent to Simkl, Stremio, Nuvio or your Axon account. Add-ons and your debrid service still see the streams you open."
+            } else {
+                "Off. Turn on to watch without it being remembered: no Continue watching or resume points, watched marks, Your year, recent searches, channels or songs."
+            },
+            value = SettingValue.Toggle(mvm.settings.incognito),
+            onClick = { mvm.settings.incognito = !mvm.settings.incognito },
+        )
+        SettingsCaption("Sync")
         SettingsGroup(
             "Simkl",
             when (state) {

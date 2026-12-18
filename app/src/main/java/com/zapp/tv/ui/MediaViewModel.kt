@@ -378,6 +378,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     /** Called by the player: "start", "pause" or "stop" with how far through the video it is. */
     fun scrobble(event: String, info: MediaInfo, percent: Double, durationMs: Long = 0L) {
         if (info.videoId.startsWith("catchup:")) return // TV replays aren't films or series
+        if (settings.incognito) return // nothing is told to Simkl, Stremio, Nuvio or your Axon account
         // Stremio: send where you got to when you pause or stop.
         if (event != "start") {
             flushNuvio()
@@ -1075,7 +1076,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addRecentSearch(q: String) {
         val t = q.trim()
-        if (t.length < 2) return
+        if (t.length < 2 || settings.incognito) return
         recentSearches = (listOf(t) + recentSearches.filterNot { it.equals(t, ignoreCase = true) }).take(10)
         settings.recentSearches = recentSearches
     }
@@ -1138,7 +1139,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     fun progressFor(metaId: String): Flow<List<WatchProgress>> = repo.progressFor(metaId)
 
     fun saveProgress(info: MediaInfo, position: Long, duration: Long) {
-        if (duration <= 0 || info.videoId.startsWith("catchup:")) return
+        if (duration <= 0 || info.videoId.startsWith("catchup:") || settings.incognito) return
         viewModelScope.launch {
             repo.saveProgress(
                 WatchProgress(
@@ -1169,7 +1170,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
      * ("Up next"). Marked with percent -1 until you start it.
      */
     fun markUpNext(info: MediaInfo, next: Video) = viewModelScope.launch {
-        if (repo.progress(next.id) != null) return@launch
+        if (settings.incognito || repo.progress(next.id) != null) return@launch
         // Not out yet: Up next shows it as coming (with its date) when it's close, not as ready.
         if ((releasedAt(next.released) ?: 0L) > System.currentTimeMillis()) return@launch
         repo.saveProgress(
@@ -1455,6 +1456,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     data class LastSource(val videoId: String, val key: String?, val binge: String?, val addon: String, val quality: Int)
 
     fun rememberSource(metaId: String, videoId: String, s: com.zapp.tv.addons.StreamItem) {
+        if (settings.incognito) return
         val o = try { JSONObject(settings.lastSourcesJson.ifBlank { "{}" }) } catch (e: Exception) { JSONObject() }
         o.put(
             metaId,

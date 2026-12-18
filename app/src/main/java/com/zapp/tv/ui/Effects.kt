@@ -249,17 +249,22 @@ object NavShortcuts {
     /** Which of the two is on screen right now (set by the mini player and the pill themselves). */
     var barShown = false
     var pillShown = false
+    /** When Up last aimed at the pill. It takes focus only then; if focus lands on it any other way (say a card went away), it sends focus back down to the page. */
+    var pillAskedAt = 0L
     /** Where Up from the top row of a page goes: the mini player, else the pill, else nowhere (stays put). */
     fun upTarget(): androidx.compose.ui.focus.FocusRequester? = when {
         barShown -> requester
-        pillShown -> pill
+        pillShown -> pill.also { pillAskedAt = System.currentTimeMillis() }
         else -> null
     }
 }
 
-/** The "Your month / Your year" pill beside the clock, when one is ready (Up from the top of Home can reach it). */
+/**
+ * The "Your month / Your year" pill beside the clock, when one is ready (Up from the top of Home can reach it).
+ * [onlyWhenAskedFor]: on pages where Up is what reaches it, focus that lands on it any other way is sent back down.
+ */
 @Composable
-fun HeaderShortcuts() {
+fun HeaderShortcuts(onlyWhenAskedFor: Boolean = false) {
     Row(
         Modifier.onPreviewKeyEvent { e ->
             if (e.key == androidx.compose.ui.input.key.Key.DirectionDown) {
@@ -281,6 +286,7 @@ fun HeaderShortcuts() {
             FocusSurface(
                 onClick = { WrappedState.open = p },
                 focusRequester = NavShortcuts.pill,
+                onFocusChange = { f -> if (onlyWhenAskedFor && f && !NavShortcuts.barShown && System.currentTimeMillis() - NavShortcuts.pillAskedAt > 1500) NavShortcuts.down() },
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
                 focusScale = 1.06f,
                 restColor = Color.White.copy(alpha = 0.1f),
@@ -303,7 +309,10 @@ fun ClockAndAvatar(mvm: MediaViewModel) {
     val now = rememberNow(15_000)
     val fmt = rememberTimeFormat()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        HeaderShortcuts()
+        // Pages whose top row reaches the pill with Up: focus landing on it any other way goes back to the page.
+        HeaderShortcuts(onlyWhenAskedFor = true)
+        // A reminder while Incognito is on (Settings, Accounts).
+        if (mvm.settings.incognito) Text("Incognito", fontSize = TextSize.Small, color = ZappColors.Faint, letterSpacing = 0.6.sp)
         Spacer(Modifier.width(14.dp))
         Text(fmt.format(now), fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, color = ZappColors.Text)
     }

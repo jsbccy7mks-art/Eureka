@@ -153,10 +153,26 @@ class Settings(context: Context) {
         get() = vodSubRaisedState.value
         set(value) { vodSubRaisedState.value = value; prefs.edit().putBoolean("vodSubRaised", value).apply() }
 
+    /**
+     * Incognito (this profile): while on, nothing is kept from what you watch, search or play. No Continue watching or
+     * resume points, no watched marks from playing, no Your year totals, nothing sent to Simkl, Stremio, Nuvio or
+     * your Axon account, no recent searches, channels, songs, remembered sources or subtitle timing.
+     */
+    var incognito: Boolean
+        get() {
+            accountTick.intValue
+            return prefs.getBoolean(acct("incognito"), false)
+        }
+        set(value) {
+            prefs.edit().putBoolean(acct("incognito"), value).apply()
+            accountTick.intValue++
+        }
+
     /** Subtitle timing per film or episode, in ms (positive: later). */
     fun subtitleOffset(videoId: String): Long =
         runCatching { org.json.JSONObject(prefs.getString("subOffsets", "{}") ?: "{}").optLong(videoId, 0) }.getOrDefault(0)
     fun setSubtitleOffset(videoId: String, ms: Long) {
+        if (incognito) return
         val o = runCatching { org.json.JSONObject(prefs.getString("subOffsets", "{}") ?: "{}") }.getOrDefault(org.json.JSONObject())
         if (ms == 0L) o.remove(videoId) else o.put(videoId, ms)
         // Keep the last 200 titles.

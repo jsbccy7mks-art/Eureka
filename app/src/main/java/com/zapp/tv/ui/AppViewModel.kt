@@ -252,7 +252,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
 
     fun musicRecent(q: String) {
         val t = q.trim()
-        if (t.length < 2) return
+        if (t.length < 2 || settings.incognito) return
         settings.musicSearches = (listOf(t) + settings.musicSearches.filterNot { it.equals(t, true) }).take(10)
     }
 
@@ -606,6 +606,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     suspend fun programmeAfter(channel: Channel, p: com.zapp.tv.data.Programme): com.zapp.tv.data.Programme? = repo.programmeAfter(channel, p)
 
     fun recordWatched(channel: Channel) {
+        if (settings.incognito) return
         viewModelScope.launch { repo.recordWatched(channel) }
     }
 
