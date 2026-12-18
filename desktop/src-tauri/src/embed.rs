@@ -668,7 +668,11 @@ mod cocoa {
             return Err("Couldn't make the picture's view.".to_string());
         }
         send!((), view, "setWantsBestResolutionOpenGLSurface:", bool: true);
-        send!((), view, "setWantsLayer:", bool: true);
+        // A view backed by a layer draws through a layer of its own, and what is drawn into the view's own OpenGL
+        // context from outside never reaches it, so by default the view has no layer. (The build's test can try both.)
+        if std::env::var("AXON_GL_LAYER").map(|v| v == "1").unwrap_or(false) {
+            send!((), view, "setWantsLayer:", bool: true);
+        }
         // Follows the window's size by itself (width and height can both change).
         send!((), view, "setAutoresizingMask:", u64: 18);
         // -1: below the web page's own view.
@@ -702,6 +706,11 @@ mod cocoa {
         let scale = if win.is_null() { 1.0 } else { send!(f64, win, "backingScaleFactor") };
         let scale = if scale >= 1.0 { scale } else { 1.0 };
         ((f.size.w * scale).round() as i32, (f.size.h * scale).round() as i32)
+    }
+
+    /// For the build's own test: hides or shows a view.
+    pub unsafe fn set_hidden(v: usize, hidden: bool) {
+        send!((), v as Id, "setHidden:", bool: hidden);
     }
 
     /// Makes the web page see-through (or solid again).
@@ -862,6 +871,7 @@ mod cocoa {
     pub unsafe fn see_through(_web: Id, _on: bool) -> Result<(), String> {
         Ok(())
     }
+    pub unsafe fn set_hidden(_v: usize, _hidden: bool) {}
     pub unsafe fn remove(_g: &GlView) {}
     pub unsafe fn test_window() -> (usize, bool) {
         (0, false)
@@ -880,6 +890,15 @@ static PROBE: AtomicBool = AtomicBool::new(false);
 static PROBE_FBO: AtomicUsize = AtomicUsize::new(0);
 static PROBE_BRIGHT: AtomicUsize = AtomicUsize::new(0);
 static PROBE_SIZE: AtomicUsize = AtomicUsize::new(0);
+static PROBE_INFO: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn probe_note(m: String) {
+    if let Ok(mut g) = PROBE_INFO.lock() {
+        if g.len() < 8 && !g.contains(&m) {
+            g.push(m);
+        }
+    }
+}
 
 unsafe extern "C" fn get_proc(_ctx: *mut c_void, name: *const c_char) -> *mut c_void {
     dlsym(GL_HANDLE.load(Ordering::SeqCst) as *mut c_void, name)
@@ -940,8 +959,35 @@ unsafe fn render(sh: &Shared, force: bool) {
         Param { kind: RP_FLIP_Y, data: &mut flip as *mut c_int as *mut c_void },
         Param { kind: 0, data: std::ptr::null_mut() },
     ];
+    let probing = PROBE.load(Ordering::Relaxed);
+    let gh = GL_HANDLE.load(Ordering::SeqCst) as *mut c_void;
+    if probing && !gh.is_null() {
+        let status = dlsym(gh, cstr("glCheckFramebufferStatus").as_ptr());
+        let getstr = dlsym(gh, cstr("glGetString").as_ptr());
+        if !status.is_null() {
+            let st: unsafe extern "C" fn(u32) -> u32 = std::mem::transmute(status);
+            probe_note(format!("framebuffer {} status 0x{:X}", fbo_id, st(0x8D40)));
+        }
+        if !getstr.is_null() {
+            let gs: unsafe extern "C" fn(u32) -> *const c_char = std::mem::transmute(getstr);
+            for (n, label) in [(0x1F01u32, "renderer"), (0x1F02u32, "version")] {
+                let p = gs(n);
+                if !p.is_null() {
+                    probe_note(format!("OpenGL {} {}", label, std::ffi::CStr::from_ptr(p).to_string_lossy()));
+                }
+            }
+        }
+    }
     (sh.lib.rc_render)(rc, params.as_mut_ptr());
-    if PROBE.load(Ordering::Relaxed) {
+    if probing {
+        let err = dlsym(gh, cstr("glGetError").as_ptr());
+        if !err.is_null() {
+            let ge: unsafe extern "C" fn() -> u32 = std::mem::transmute(err);
+            let e = ge();
+            if e != 0 {
+                probe_note(format!("OpenGL error 0x{:X} after drawing", e));
+            }
+        }
         if let Some(read) = sh.read_pixels {
             let mut best = 0usize;
             for (fx, fy) in [(0.5, 0.5), (0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75), (0.5, 0.2), (0.5, 0.8), (0.1, 0.5), (0.9, 0.5)] {
@@ -949,7 +995,9 @@ unsafe fn render(sh: &Shared, force: bool) {
                 read(((w as f64) * fx) as i32, ((h as f64) * fy) as i32, 1, 1, 0x1908, 0x1401, px.as_mut_ptr() as *mut c_void);
                 best = best.max(px[0] as usize + px[1] as usize + px[2] as usize);
             }
-            PROBE_BRIGHT.store(best, Ordering::SeqCst);
+            if best > PROBE_BRIGHT.load(Ordering::SeqCst) {
+                PROBE_BRIGHT.store(best, Ordering::SeqCst);
+            }
         }
         PROBE_FBO.store(fbo_id.max(0) as usize, Ordering::SeqCst);
         PROBE_SIZE.store(((w as usize) << 16) | (h as usize & 0xffff), Ordering::SeqCst);
@@ -1157,7 +1205,7 @@ pub mod testkit {
 
     /// Whether a test's notes say it went wrong.
     pub fn went_wrong(notes: &[String]) -> bool {
-        const BAD: [&str; 7] = ["MISSING", "NO PICTURE", "NOTHING WAS DRAWN", "SHOWS NO PICTURE", "UPSIDE DOWN", "NOT SHOWING", "FAILED"];
+        const BAD: [&str; 8] = ["MISSING", "NO PICTURE", "NOTHING WAS DRAWN", "SHOWS NO PICTURE", "UPSIDE DOWN", "NOT SHOWING", "COVERS THE PICTURE", "FAILED"];
         notes.iter().any(|n| BAD.iter().any(|b| n.contains(b)) || n == "loaded 0" || n == "eof 0" || n == "positions 0")
     }
 
@@ -1276,7 +1324,8 @@ pub mod testkit {
         PROBE.store(true, Ordering::SeqCst);
         let t0 = Instant::now();
         let mut shot: Option<Vec<[u8; 3]>> = None;
-        let mut shot_tried = false;
+        let mut shot_bare: Option<Vec<[u8; 3]>> = None;
+        let mut shot_tried = 0u8;
         while t0.elapsed() < Duration::from_secs(secs) {
             loop {
                 let job = queue.lock().ok().and_then(|mut g| g.pop_front());
@@ -1285,10 +1334,27 @@ pub mod testkit {
                     None => break,
                 }
             }
-            if !shot_tried && e.frames() >= 12 {
-                shot_tried = true;
-                // The colour bars: the top is light and colourful, the bottom is dark. Upside down would show the opposite.
-                shot = unsafe { cocoa::capture(web, 640.0, 360.0, &[(0.07, 0.15), (0.07, 0.92), (0.93, 0.15), (0.5, 0.15), (0.92, 0.5)]) };
+            // The colour bars: the top is light and colourful, the bottom is dark. Upside down would show the opposite.
+            let pts = [(0.07, 0.15), (0.07, 0.92), (0.93, 0.15), (0.5, 0.15), (0.92, 0.5)];
+            if shot_tried == 0 && e.frames() >= 12 {
+                shot_tried = 1;
+                // First with the web page hidden: what the window shows of the picture on its own.
+                if real {
+                    unsafe {
+                        cocoa::set_hidden(web, true);
+                        cocoa::pump(0.15);
+                    }
+                }
+                shot_bare = unsafe { cocoa::capture(web, 640.0, 360.0, &pts) };
+                if real {
+                    unsafe {
+                        cocoa::set_hidden(web, false);
+                        cocoa::pump(0.15);
+                    }
+                }
+            } else if shot_tried == 1 && e.frames() >= 16 {
+                shot_tried = 2;
+                shot = unsafe { cocoa::capture(web, 640.0, 360.0, &pts) };
             }
             if seen.lock().map(|g| g.iter().any(|x| matches!(x, Ev::Eof | Ev::Error(_)))).unwrap_or(false) {
                 break;
@@ -1301,21 +1367,39 @@ pub mod testkit {
         if PROBE_BRIGHT.load(Ordering::SeqCst) == 0 {
             notes.push("NOTHING WAS DRAWN INTO THE PICTURE BUFFER".to_string());
         }
-        match &shot {
+        if let Ok(g) = PROBE_INFO.lock() {
+            for m in g.iter() {
+                notes.push(m.clone());
+            }
+        }
+        let sum = |c: &[u8; 3]| c[0] as i32 + c[1] as i32 + c[2] as i32;
+        // smptebars: the top-left bar is light grey, the bottom-left one dark blue.
+        let right_way = |p: &Vec<[u8; 3]>| sum(&p[0]) > sum(&p[1]) + 150;
+        match &shot_bare {
             None => notes.push("window capture: not available here".to_string()),
             Some(p) => {
-                notes.push(format!("window capture: top-left {:?}, bottom-left {:?}, top-right {:?}, top-middle {:?}, red box {:?}", p[0], p[1], p[2], p[3], p[4]));
-                let sum = |c: &[u8; 3]| c[0] as u32 + c[1] as u32 + c[2] as u32;
-                if real {
+                notes.push(format!("window without the web page: top-left {:?}, bottom-left {:?}, top-right {:?}, top-middle {:?}", p[0], p[1], p[2], p[3]));
+                if p.iter().all(|c| sum(c) < 12) {
+                    notes.push("THE WINDOW SHOWS NO PICTURE".to_string());
+                } else if sum(&p[1]) > sum(&p[0]) + 150 {
+                    notes.push("THE PICTURE IS UPSIDE DOWN".to_string());
+                } else if !right_way(p) {
+                    notes.push("THE WINDOW SHOWS NO PICTURE (it shows something plain)".to_string());
+                }
+            }
+        }
+        if real {
+            match &shot {
+                None => notes.push("window capture with the web page: not available".to_string()),
+                Some(p) => {
+                    notes.push(format!("window with the web page: top-left {:?}, bottom-left {:?}, top-right {:?}, top-middle {:?}, red box {:?}", p[0], p[1], p[2], p[3], p[4]));
                     let r = p[4];
                     if !(r[0] > 180 && r[1] < 90 && r[2] < 90) {
                         notes.push("THE WEB PAGE IS NOT SHOWING OVER THE PICTURE".to_string());
                     }
-                }
-                if p.iter().all(|c| sum(c) < 12) {
-                    notes.push("THE WINDOW SHOWS NO PICTURE".to_string());
-                } else if sum(&p[0]) < sum(&p[1]) {
-                    notes.push("THE PICTURE IS UPSIDE DOWN".to_string());
+                    if shot_bare.as_ref().map(|b| right_way(b)).unwrap_or(false) && !right_way(p) {
+                        notes.push("THE WEB PAGE COVERS THE PICTURE".to_string());
+                    }
                 }
             }
         }
