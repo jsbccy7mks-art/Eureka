@@ -31,12 +31,33 @@ const auth = {
   refresh: (refresh_token) => authCall('token?grant_type=refresh_token', { refresh_token }),
   signOut: (token) => authCall('logout', {}, token),
 };
-/** A current access token, renewing it when it's about to run out. */
+/** A current access token, renewing it when it's about to run out. One renewal at a time: a second one with the
+ *  same refresh token (the page reloading itself for an update, or Axon open twice) would be refused, and that
+ *  used to sign you out. */
+let refreshing = null;
 async function token() {
   if (!session) throw new Error('signed out');
   if (session.expires_at - 60 < Date.now() / 1000) {
-    try { keepSession(await auth.refresh(session.refresh_token)); }
-    catch (e) { if (e.status && e.status < 500) { dropSession(); authView('in'); } throw e; }
+    if (!refreshing) {
+      refreshing = (async () => {
+        const used = session.refresh_token;
+        try { keepSession(await auth.refresh(used)); }
+        catch (e) {
+          // Another copy of Axon may have renewed it already: take its session instead of giving up.
+          let other = null;
+          try { other = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (x) { /* none */ }
+          if (other && other.refresh_token && other.refresh_token !== used) {
+            session = other;
+            if (other.expires_at - 60 >= Date.now() / 1000) return;
+            try { keepSession(await auth.refresh(other.refresh_token)); return; } catch (e2) { e = e2; }
+          }
+          if (e.status && e.status < 500) { dropSession(); authView('in'); }
+          throw e;
+        }
+      })().finally(() => { refreshing = null; });
+    }
+    await refreshing;
+    if (!session) throw new Error('signed out');
   }
   return session.access_token;
 }
@@ -94,8 +115,10 @@ async function secretRows() {
   return (rows || []).filter((r) => r.data && r.data.ct);
 }
 /** Unlocks with the key this browser keeps, or with [pass] (making and keeping that key). */
+let vaultLoaded = false;   // the account's keys and add-ons have been read in this page
 async function unlock(pass) {
   const rows = await secretRows();
+  vaultLoaded = true;
   const base = rows.find((r) => r.key === 'torbox') || rows[0];
   let stored = await idbGet('vault:' + session.user.id);
   if (pass) {
@@ -662,23 +685,29 @@ const kidsOk = (m) => !profile || !profile.kids || (m.genres || []).some((g) => 
 
 const titleLink = (m) => m.aid ? `#/item/${m.aid}/${m.type}/${encodeURIComponent(m.id)}` : `#/title/${m.type}/${encodeURIComponent(m.id)}`;
 const posterHtml = (m) => `<a class="poster" href="${titleLink(m)}"><div class="ph">${pic(m.aid ? m.poster : art.poster(m), '', m.name)}</div><div class="t">${esc(m.name)}</div></a>`;
+/** A poster in a Top 10 row: its place as a small white number in the corner. */
+const posterRank = (m, n) => `<a class="poster" href="${titleLink(m)}"><div class="ph">${pic(m.aid ? m.poster : art.poster(m), '', m.name)}<span class="rk">${n}</span></div><div class="t">${esc(m.name)}</div></a>`;
 const skeletonRow = (n = 6, wide = false) => Array.from({ length: n }, () => `<div class="${wide ? 'cw' : 'poster'}"><div class="${wide ? 'img' : 'ph'} sk"></div><div class="t sk-line"></div></div>`).join('');
 
 function rowSection(title, loader, opts = {}) {
   const id = 'row' + Math.random().toString(36).slice(2, 8);
-  setTimeout(() => {
-    const el = $(id); if (!el) return;
+  // The row is put on the page by whoever called this, which can be a moment later: look again for a few seconds.
+  const arm = (tries) => {
+    const el = $(id);
+    if (!el) { if (tries < 60) setTimeout(() => arm(tries + 1), 100); return; }
     const io = new IntersectionObserver(async (es) => {
       if (!es.some((e) => e.isIntersecting)) return;
       io.disconnect();
-      const items = (await loader()).filter(kidsOk).filter((m) => !opts.skip || m.id !== opts.skip).slice(0, 24);
+      const items = (await loader()).filter(kidsOk).filter((m) => !opts.skip || m.id !== opts.skip).slice(0, opts.rank ? 10 : 24);
       const box = $(id); if (!box) return;
       if (!items.length) { box.closest('section').remove(); return; }
-      box.innerHTML = items.map(posterHtml).join('');
+      box.innerHTML = items.map((m, i) => opts.rank ? posterRank(m, i + 1) : posterHtml(m)).join('');
     }, { rootMargin: '400px 0px' });
     io.observe(el);
-  });
-  return `<section><h2 class="rowhead"><span>${esc(title)}</span>${opts.see ? `<a class="seeall" href="${opts.see}">See all</a>` : ''}</h2><div class="row" id="${id}">${skeletonRow()}</div></section>`;
+    if (opts.logo) { const l = el.closest('section').querySelector('.svclogo'); if (l) fillServiceLogo(l, opts.logo); }
+  };
+  setTimeout(() => arm(0));
+  return `<section><h2 class="rowhead"><span>${esc(title)}${opts.logo ? '<img class="svclogo" alt="" hidden>' : ''}</span>${opts.see ? `<a class="seeall" href="${opts.see}">See all</a>` : ''}</h2><div class="row" id="${id}">${skeletonRow()}</div></section>`;
 }
 const seeLink = (src, type, cat, extra, title) => `#/see/${src}/${type}/${encodeURIComponent(cat)}/${encodeURIComponent(extra || '-')}/${encodeURIComponent(title)}`;
 const cine = (title, type, cat, extra) => rowSection(title, () => catalog(type, cat, extra), { see: seeLink('c', type, cat, extra, title) });
@@ -840,6 +869,152 @@ async function addonSearch(text) {
   return [...by.entries()].filter(([, l]) => l.length);
 }
 
+// ------------------------------------------------------------------ Home as the TV has it (its row order, hidden rows and Top 10 charts)
+const layoutCache = new Map();   // profile id -> { at, v }
+/** The TV's Home layout for this profile, from the account (null when the TV hasn't sent one). */
+async function homeLayoutFor(p) {
+  const hit = layoutCache.get(p.id);
+  if (hit && Date.now() - hit.at < 60000) return hit.v;
+  let v = null;
+  try { const raw = await setting.get('homeLayout'); if (raw && Array.isArray(raw.rows) && raw.rows.length) v = raw; } catch (e) { /* the default Home */ }
+  layoutCache.set(p.id, { at: Date.now(), v });
+  return v;
+}
+const layoutOn = (layout, id) => { const r = layout.rows.find((x) => x.id === id); return r ? !!r.on : true; };
+
+let top10Idx = null;
+async function top10Index() {
+  if (!top10Idx) { try { top10Idx = await (await fetch('top10_index.json?v=' + VERSION)).json(); } catch (e) { top10Idx = { countries: [], services: [] }; } }
+  return top10Idx;
+}
+const TOP10_PREFIX = 'catalog:axon.top10:';
+/** The title of a Top 10 row: "Top 10 films on Netflix", with the country when it isn't the UK. */
+async function top10Title(country, service, type) {
+  const ix = await top10Index();
+  const s = (ix.services || []).find((x) => x.id === service);
+  const c = (ix.countries || []).find((x) => x.id === country);
+  return `Top 10 ${type === 'series' ? 'series' : 'films'} on ${s ? s.name : service}` + (country === 'united-kingdom' || !c ? '' : ' · ' + c.name);
+}
+const top10Docs = new Map();
+const norm = (s) => String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]/g, '');
+/** One chart entry as a title with its IMDb id (null when it can't be matched for sure). */
+async function top10Match(e, type) {
+  const tv = type === 'series';
+  let imdb = null;
+  if (e.tmdb && window.AxonTmdb && AxonTmdb.enabled) { try { imdb = await AxonTmdb.imdbOf(tv ? 'tv' : 'movie', e.tmdb); } catch (x) { /* by name */ } }
+  let cm = null;
+  try {
+    if (imdb) cm = (await getJson(`${CINEMETA}/meta/${type}/${imdb}.json`)).meta || null;
+    else {
+      const d = await getJson(`${CINEMETA}/catalog/${type}/top/search=${encodeURIComponent(e.title).replace(/\+/g, '%20')}.json`);
+      const all = (d.metas || []).filter((m) => norm(m.name) === norm(e.title));
+      cm = all.length === 1 ? all[0] : e.year ? all.find((m) => String(m.releaseInfo || '').slice(0, 4) === e.year) || null : null;
+    }
+  } catch (x) { /* left out */ }
+  const id = imdb || (cm && /^tt\d+/.test(cm.id || '') ? cm.id : null);
+  return id ? { id, type, name: (cm && cm.name) || e.title } : null;
+}
+/** A Top 10 row's ten titles, from the daily copy of the charts the TV uses (fp-crawler on GitHub). */
+async function top10Chart(country, service, type) {
+  let doc = top10Docs.get(country);
+  if (!doc || Date.now() - doc.at > 3600000) {
+    try {
+      const r = await fetch(`https://raw.githubusercontent.com/0xConstant1/fp-crawler/main/catalogs/${encodeURIComponent(country)}.json`);
+      doc = r.ok ? { at: Date.now(), v: await r.json() } : null;
+    } catch (e) { doc = null; }
+    if (doc) top10Docs.set(country, doc);
+  }
+  if (!doc) return [];
+  const wanted = `${service}.${type === 'series' ? 'series' : 'movies'}`;
+  const chart = (doc.v.charts || []).find((c) => c.catalog_id === wanted);
+  if (!chart) return [];
+  const day = String(chart.date || doc.v.date || '').slice(0, 10);
+  const t = Date.parse(day);
+  if (t && Date.now() - t > 7 * 86400000) return [];   // too old to be called this week's
+  const kind = type === 'series' ? 'tv' : 'movie';
+  const entries = (chart.entries || []).map((e) => {
+    const tm = e.tmdb && e.tmdb.media_type === kind ? e.tmdb : null;
+    return { rank: Number(e.rank), title: String(e.title || '').trim(), year: tm && tm.release_date ? String(tm.release_date).slice(0, 4) : '', tmdb: tm && tm.id > 0 ? tm.id : 0 };
+  }).filter((e) => e.rank >= 1 && e.rank <= 10 && e.title).sort((a, b) => a.rank - b.rank).slice(0, 10);
+  const out = await Promise.all(entries.map((e) => top10Match(e, type).catch(() => null)));
+  const seen = new Set();
+  return out.filter((m) => m && !seen.has(m.id) && seen.add(m.id));
+}
+/** TMDB's network ids for the services, and the names that must match so a wrong id shows nothing instead of another logo. */
+const SERVICE_NETWORKS = {
+  netflix: [213, ['netflix']], 'amazon-prime': [1024, ['prime video', 'amazon']], disney: [2739, ['disney']], 'apple-tv': [2552, ['apple tv']],
+  paramount: [4330, ['paramount']], 'hbo-max': [3186, ['hbo max', 'max']], hulu: [453, ['hulu']], peacock: [3353, ['peacock']],
+  crunchyroll: [1112, ['crunchyroll']], starz: [318, ['starz']],
+};
+const logoUrls = new Map();
+async function serviceLogoUrl(service) {
+  if (service === 'hbo-max') return 'logo_hbo_max.png';   // TMDB's is mostly black: this one comes with Axon
+  const net = SERVICE_NETWORKS[service];
+  if (!net || !window.AxonTmdb || !AxonTmdb.enabled) return '';
+  if (!logoUrls.has(service)) logoUrls.set(service, AxonTmdb.networkLogo(net[0], net[1]).catch(() => ''));
+  return logoUrls.get(service);
+}
+/** True when the logo is too dark to be seen on the dark page (it's then drawn white, like on the TV). */
+function logoIsDark(im) {
+  const c = document.createElement('canvas'); const w = c.width = 64; const h = c.height = Math.max(8, Math.round(64 * (im.naturalHeight || 1) / (im.naturalWidth || 1)));
+  const g = c.getContext('2d'); g.drawImage(im, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data;
+  const lin = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
+  let lum = 0, wt = 0;
+  for (let i = 0; i < d.length; i += 4) { const a = d[i + 3] / 255; if (a < 0.2) continue; lum += a * (0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2])); wt += a; }
+  return wt > 0 && lum / wt < 0.06;
+}
+async function fillServiceLogo(imgEl, service) {
+  const url = await serviceLogoUrl(service);
+  if (!url || !imgEl.isConnected) return;
+  const probe = new Image(); probe.crossOrigin = 'anonymous';
+  probe.onload = () => {
+    let dark = false;
+    try { dark = logoIsDark(probe); } catch (e) { /* can't read it: leave it as it is */ }
+    if (dark) imgEl.classList.add('inv');
+    imgEl.src = url; imgEl.hidden = false;
+  };
+  probe.src = url;
+}
+/** The rows of the TV's Home, in its order, with the ones it hides left out. Rows only the TV has (For you, Collections, Teams…) aren't here. */
+async function layoutRowsHtml(layout, filter) {
+  const manifests = [];
+  await Promise.all(userAddons.filter((x) => catalogsShownTo(x) && !x.adult).map(async (a) => { const m = await manifestOf(a); if (m && m.id) manifests.push({ a, m }); }));
+  manifests.sort((x, y) => y.m.id.length - x.m.id.length);
+  await top10Index();
+  const wantType = (t) => filter === 'all' || t === filter;
+  const out = [];
+  for (const r of layout.rows) {
+    if (!r.on || !r.id) continue;
+    if (r.id === 'continue' || r.id === 'newEpisodes' || r.id === 'library') continue;   // the top of the page has these
+    if (r.id === 'because') { if (filter === 'all') out.push('<div id="because"></div>'); continue; }
+    if (r.id.startsWith(TOP10_PREFIX)) {
+      const m = /^(movie|series):([^|]+)\|(.+)$/.exec(r.id.slice(TOP10_PREFIX.length));
+      if (!m || !wantType(m[1])) continue;
+      out.push(rowSection(await top10Title(m[2], m[3], m[1]), () => top10Chart(m[2], m[3], m[1]), { rank: true, logo: m[3] }));
+      continue;
+    }
+    if (!r.id.startsWith('catalog:')) continue;
+    const rest = r.id.slice('catalog:'.length);
+    const title = r.title || 'Catalogue';
+    if (rest.startsWith('com.linvo.cinemeta:')) {
+      const p = rest.slice('com.linvo.cinemeta:'.length).split(':');
+      const type = p[0]; const cat = p[1]; const genre = (p[2] || '').replace(/^genre=/, '');
+      if (!cat || !wantType(type)) continue;
+      out.push(rowSection(title, () => catalog(type, cat, genre ? 'genre=' + encodeURIComponent(genre) : ''), { see: seeLink('c', type, cat, genre ? 'genre=' + genre : '', title), rank: !!r.top10 }));
+      continue;
+    }
+    const hit = manifests.find((x) => rest.startsWith(x.m.id + ':'));
+    if (!hit) continue;
+    const p = rest.slice(hit.m.id.length + 1).split(':');
+    const type = p[0]; const cid = p[1]; const genre = (p[2] || '').replace(/^genre=/, '');
+    if (!cid || !wantType(type)) continue;
+    const extra = genre ? 'genre=' + encodeURIComponent(genre) : '';
+    out.push(rowSection(title, () => addonCatalog(hit.a, type, cid, extra), { see: seeLink(addonId(hit.a.base), type, cid, genre ? 'genre=' + genre : '', title), rank: !!r.top10 }));
+  }
+  return out.join('');
+}
+
 // ------------------------------------------------------------------ home
 let heroTimer = 0;
 async function homeView() {
@@ -871,18 +1046,20 @@ async function homeView() {
   ];
   // The chips: everything, films only, series only, or (with the adult PIN) your adult catalogues.
   if (homeFilter === 'adult' && !adultUnlocked()) homeFilter = 'all';
+  const layout = kids || homeFilter === 'adult' ? null : await homeLayoutFor(profile);
   const adultChip = !kids && hasAdultAddons();
   const chips = kids ? '' : `<div class="homechips">${[['all', 'All'], ['movie', 'Films'], ['series', 'Series']].map(([k, n]) => `<button data-hf="${k}" class="${homeFilter === k ? 'on' : ''}">${n}</button>`).join('')}
     ${adultChip && adultUnlocked() ? `<button data-hf="adult" class="${homeFilter === 'adult' ? 'on' : ''}">Private</button><button data-hf="lock" class="lockchip">Hide</button>` : ''}</div>`;
   const pick = (html) => homeFilter === 'all' || (homeFilter !== 'adult' && html.includes(`/see/c/${homeFilter}/`));
-  const shown = kids ? rows : homeFilter === 'adult' ? ['<div id="addonRows"></div>'] : rows.filter((r) => r.includes('addonRows') || pick(r));
+  const defaultRows = () => rows.filter((r) => r.includes('addonRows') || pick(r));
+  const shown = kids ? rows : homeFilter === 'adult' ? ['<div id="addonRows"></div>'] : layout ? ['<div id="layoutRows"></div>'] : defaultRows();
   view.innerHTML = `
     ${homeFilter === 'adult' ? '' : '<section class="hero" id="hero"><div class="slides" id="slides"><div class="slide sk"></div></div><div class="dots" id="dots"></div></section>'}
     <div class="page${homeFilter === 'adult' ? ' nohero' : ''}">
       ${chips}
       ${homeFilter === 'adult' ? '' : `<section id="cw" hidden><h2>Continue watching</h2><div class="row" id="r0">${skeletonRow(3, true)}</div></section>
       <section id="un" hidden><h2>Up next</h2><div class="row" id="r1"></div></section>
-      ${kids ? '' : `<section id="hwl" hidden><h2 class="rowhead"><span>Watch later</span><a class="seeall" href="#/library">See all</a></h2><div class="row" id="hwlRow"></div></section>`}`}
+      ${kids || (layout && !layoutOn(layout, 'library')) ? '' : `<section id="hwl" hidden><h2 class="rowhead"><span>Watch later</span><a class="seeall" href="#/library">See all</a></h2><div class="row" id="hwlRow"></div></section>`}`}
       ${kids || homeFilter !== 'all' ? '' : moodsHtml()}
       ${shown.join('')}
     </div>`;
@@ -897,11 +1074,23 @@ async function homeView() {
     const ci = continueItems().catch(() => []);
     drawContinue('r0', 'cw', 'progress', ci);
     drawContinue('r1', 'un', 'next', ci);
-    if (!kids) drawWatchLater();
+    if (!kids && !(layout && !layoutOn(layout, 'library'))) drawWatchLater();
   }
   view.querySelectorAll('[data-mood]').forEach((b) => b.onclick = () => go('#/discover/mood/' + b.dataset.mood));
-  if (!kids) addonRowsHtml(homeFilter).then((h) => { const box = $('addonRows'); if (box) box.outerHTML = h || (homeFilter === 'adult' ? '<p class="faint" style="margin-top:20px">No adult catalogues to show on this profile.</p>' : ''); });
-  if (!kids && homeFilter === 'all') drawBecause();
+  const fillAddonRows = () => addonRowsHtml(homeFilter).then((h) => { const box = $('addonRows'); if (box) box.outerHTML = h || (homeFilter === 'adult' ? '<p class="faint" style="margin-top:20px">No adult catalogues to show on this profile.</p>' : ''); });
+  if (layout) {
+    // Your TV's Home: its rows in its order. If none of them can be shown here, the usual Home instead.
+    layoutRowsHtml(layout, homeFilter).then((h) => {
+      const box = $('layoutRows'); if (!box) return;
+      if (h) { box.outerHTML = h; if (homeFilter === 'all' && layoutOn(layout, 'because')) drawBecause(); return; }
+      box.outerHTML = defaultRows().join('');
+      fillAddonRows();
+      if (homeFilter === 'all') drawBecause();
+    }).catch(() => { const box = $('layoutRows'); if (box) { box.outerHTML = defaultRows().join(''); fillAddonRows(); } });
+  } else {
+    if (!kids) fillAddonRows();
+    if (!kids && homeFilter === 'all') drawBecause();
+  }
 }
 let homeFilter = 'all';
 
@@ -2900,7 +3089,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 30;
+const VERSION = 32;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -2909,6 +3098,7 @@ async function checkForUpdate() {
     if (sessionStorage.getItem('axon.updatedTo') === String(v)) return;   // tried already: don't loop
     sessionStorage.setItem('axon.updatedTo', String(v));
     if (document.getElementById('vid') && !document.getElementById('vid').paused) return;   // not mid-film
+    if (refreshing) { try { await refreshing; } catch (e) { /* the page reloads anyway */ } }   // let the sign-in renewal finish first
     location.replace(location.pathname + '?v=' + v + (location.hash || ''));
   } catch (e) {}
 }
@@ -2921,12 +3111,32 @@ captureReturn();
   if (!session || !session.refresh_token) { session = null; authView('in'); return; }
   try { const last = localStorage.getItem('axon.profile.' + session.user.id); const t = last && localStorage.getItem('axon.theme.' + last); if (t) applyTheme(t); } catch (e) {}
   view.innerHTML = '<div class="spin" style="margin-top:40vh"></div>';
-  try {
-    const state = await unlock(null);
-    if (state === 'locked') { unlockView(); return; }
-  } catch (e) {
-    toast("Couldn't reach your account; TorBox isn't unlocked yet");
-  }
+  let state = null;
+  try { state = await unlock(null); }
+  catch (e) { toast("Couldn't reach your account yet. Trying again…"); vaultRetry(); }
+  if (state === 'locked') { unlockView(); return; }
   start();
 })();
+
+/** The account's add-ons and keys couldn't be read at start: try again a few times, and whenever Axon comes back to the front. */
+let vaultBusy = false;
+function vaultRetry() {
+  if (vaultBusy) return;
+  vaultBusy = true;
+  (async () => {
+    for (const wait of [2000, 5000, 12000, 30000]) {
+      await new Promise((r) => setTimeout(r, wait));
+      if (!session) break;
+      try {
+        const st = await unlock(null);
+        if (st === 'locked') { unlockView(); break; }
+        if (userAddons.length || tbKey) toast('Your add-ons and keys are ready');
+        route();
+        break;
+      } catch (e) { /* again */ }
+    }
+    vaultBusy = false;
+  })();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && session && !vaultLoaded) vaultRetry(); });
 

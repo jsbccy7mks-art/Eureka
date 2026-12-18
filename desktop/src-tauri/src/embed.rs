@@ -348,6 +348,9 @@ impl Core {
                 // An option this build doesn't know isn't worth stopping for.
                 let _ = (lib.set_option)(h, cstr(k).as_ptr(), cstr(v).as_ptr());
             }
+            if let Some(d) = crate::player::fonts_dir() {
+                let _ = (lib.set_option)(h, cstr("sub-fonts-dir").as_ptr(), cstr(&d.to_string_lossy()).as_ptr());
+            }
             let r = (lib.initialize)(h);
             if r < 0 {
                 let why = lib.err(r);
@@ -1220,7 +1223,7 @@ pub mod testkit {
 
     /// Whether a test's notes say it went wrong.
     pub fn went_wrong(notes: &[String]) -> bool {
-        const BAD: [&str; 8] = ["MISSING", "NO PICTURE", "NOTHING WAS DRAWN", "SHOWS NO PICTURE", "UPSIDE DOWN", "NOT SHOWING", "COVERS THE PICTURE", "FAILED"];
+        const BAD: [&str; 9] = ["MISSING", "NO PICTURE", "NOTHING WAS DRAWN", "SHOWS NO PICTURE", "UPSIDE DOWN", "NOT SHOWING", "COVERS THE PICTURE", "FAILED", "FONT WASN'T FOUND"];
         notes.iter().any(|n| BAD.iter().any(|b| n.contains(b)) || n == "loaded 0" || n == "eof 0" || n == "positions 0")
     }
 
@@ -1397,7 +1400,39 @@ pub mod testkit {
             }
             unsafe { cocoa::pump(0.004) };
         }
+        // A subtitle in the app's font: mpv's log (when asked to be chatty) says which font file it picked.
+        let mut font_note: Option<String> = None;
+        if crate::player::fonts_dir().is_some() {
+            let srt = std::env::temp_dir().join("axon-test-subtitle.srt");
+            if std::fs::write(&srt, "1\n00:00:00,000 --> 00:00:30,000\nAxon subtitle test\n").is_ok() {
+                let _ = e.core.run(&["sub-add".to_string(), srt.to_string_lossy().to_string(), "select".to_string()]);
+                let t_sub = Instant::now();
+                while t_sub.elapsed() < Duration::from_millis(1500) {
+                    e.poke();
+                    loop {
+                        let job = queue.lock().ok().and_then(|mut g| g.pop_front());
+                        match job {
+                            Some(j) => j(),
+                            None => break,
+                        }
+                    }
+                    unsafe { cocoa::pump(0.05) };
+                }
+                let tail = e.log(60);
+                font_note = tail.split(" / ").filter(|l| l.contains("fontselect")).last().map(|l| l.to_string());
+                if font_note.is_none() {
+                    font_note = Some("no line about it in the log".to_string());
+                }
+            }
+        }
         let mut notes = vec![format!("pictures drawn {} (web page: {})", e.frames(), if real { "a real WKWebView, see-through" } else { "a plain view" })];
+        if let Some(l) = font_note {
+            let found = l.contains("Inter-Medium");
+            notes.push(format!("subtitle font: {}", l));
+            if !found && l.contains("fontselect") {
+                notes.push("THE SUBTITLE FONT WASN'T FOUND".to_string());
+            }
+        }
         let size = PROBE_SIZE.load(Ordering::SeqCst);
         notes.push(format!("picture buffer {} ({}x{}), brightest sample read back {}", PROBE_FBO.load(Ordering::SeqCst), size >> 16, size & 0xffff, PROBE_BRIGHT.load(Ordering::SeqCst)));
         if PROBE_BRIGHT.load(Ordering::SeqCst) == 0 {

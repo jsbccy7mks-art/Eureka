@@ -121,6 +121,7 @@ fn play_blocking(app: &AppHandle, url: &str, title: &str, start: f64, inside: bo
         return Err("That isn't a web link.".to_string());
     }
     let data = data_dir(app)?;
+    player::set_fonts_dir(native::ensure_fonts(&data));
     let mut guard = SESSION.lock().map_err(|_| "The player is busy.".to_string())?;
     if let Some(s) = guard.as_mut() {
         let alive = s.alive();

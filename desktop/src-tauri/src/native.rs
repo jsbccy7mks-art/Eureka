@@ -103,6 +103,23 @@ pub fn status(data: &Path) -> String {
     )
 }
 
+/// The subtitle font (Inter, the TV's own), put where the player can find it. Returns the folder.
+pub fn ensure_fonts(data: &Path) -> Option<PathBuf> {
+    const INTER: &[u8] = include_bytes!("../resources/Inter-Medium.otf");
+    const LICENSE: &[u8] = include_bytes!("../resources/Inter-OFL.txt");
+    let dir = data.join("fonts");
+    std::fs::create_dir_all(&dir).ok()?;
+    let font = dir.join("Inter-Medium.otf");
+    if std::fs::metadata(&font).map(|m| m.len() as usize != INTER.len()).unwrap_or(true) {
+        std::fs::write(&font, INTER).ok()?;
+    }
+    let lic = dir.join("Inter-OFL.txt");
+    if !lic.exists() {
+        let _ = std::fs::write(&lic, LICENSE);
+    }
+    Some(dir)
+}
+
 /// Where the library for playing inside the window is kept once it has been fetched.
 pub fn lib_dir(data: &Path) -> PathBuf {
     data.join("libmpv")

@@ -69,6 +69,13 @@
       const r = (tv ? f.tv_results : f.movie_results) || [];
       return r[0] ? { id: r[0].id, kind: tv ? 'tv' : 'movie' } : null;
     },
+    /** A streaming service's wide logo from TMDB's network page ('' when the name doesn't fit, so another service's logo never shows). */
+    async networkLogo(id, names) {
+      const j = await get('network/' + id);
+      if (!j) return '';
+      const name = String(j.name || '').trim().toLowerCase();
+      return names.some((n) => name.startsWith(n)) ? img(j.logo_path, 'w300') : '';
+    },
     /** IMDb's id for one of TMDB's (null if it has none). */
     async imdbOf(kind, tmdbId) {
       const o = await get(`${kind}/${tmdbId}/external_ids`);

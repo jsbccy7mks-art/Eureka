@@ -10,6 +10,23 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// Where the subtitle font (Inter, as on the TV) is kept, given to mpv as its fonts folder. Set by the app before
+/// each play; the build's own tests set it from the environment.
+static FONTS: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+pub fn set_fonts_dir(p: Option<PathBuf>) {
+    if let Ok(mut g) = FONTS.lock() {
+        *g = p;
+    }
+}
+
+pub fn fonts_dir() -> Option<PathBuf> {
+    if let Some(p) = FONTS.lock().ok().and_then(|g| g.clone()) {
+        return Some(p);
+    }
+    std::env::var("AXON_FONTS_DIR").ok().filter(|s| !s.is_empty()).map(PathBuf::from)
+}
+
 /// What the player tells the app.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ev {
@@ -379,6 +396,9 @@ impl Session {
             .arg("--demuxer-readahead-secs=90")
             .arg("--save-position-on-quit=no")
             .arg("--msg-level=all=warn");
+        if let Some(d) = fonts_dir() {
+            cmd.arg(format!("--sub-fonts-dir={}", d.display()));
+        }
         if start > 1.0 {
             cmd.arg(format!("--start={:.3}", start));
         }

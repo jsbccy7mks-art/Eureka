@@ -25,10 +25,11 @@
 
   // ------------------------------------------------------------------ subtitle style (the choices live in Settings and in the player's Subtitles menu)
   const SUB = {
-    sizes: [['Small', 40, '1.05rem'], ['Medium', 55, '1.4rem'], ['Large', 70, '1.8rem'], ['Extra large', 88, '2.3rem']],
+    // mpv's sizes follow the TV's (a fraction of the picture's height, in mpv's scale of a 720-high picture); the rem ones are for a <video>.
+    sizes: [['Small', 24, '0.9rem'], ['Medium', 31, '1.2rem'], ['Large', 37, '1.55rem'], ['Extra large', 45, '2rem']],
     colors: [['white', 'White', '#FFFFFF'], ['yellow', 'Yellow', '#FFE45E'], ['cyan', 'Cyan', '#7FE7FF'], ['green', 'Green', '#9BFF9B']],
     styles: [['outline', 'Outline'], ['shadow', 'Shadow'], ['box', 'Dark box']],
-    fonts: [['sans', 'Default', 'sans-serif', 'system-ui,-apple-system,Helvetica,Arial,sans-serif'], ['serif', 'Serif', 'Georgia', 'Georgia,serif'], ['mono', 'Monospace', 'Menlo', 'Menlo,Consolas,monospace']],
+    fonts: [['sans', 'Default (Inter)', 'Inter Medium', 'Inter,system-ui,-apple-system,Helvetica,Arial,sans-serif'], ['serif', 'Serif', 'Georgia', 'Georgia,serif'], ['mono', 'Monospace', 'Menlo', 'Menlo,Consolas,monospace']],
     positions: [['bottom', 'Bottom', 100], ['raised', 'Raised', 92], ['high', 'High', 82]],
   };
   const pick = (list, key, fallback = 0) => list.find((x) => x[0] === key) || list[fallback];
@@ -39,11 +40,12 @@
     const font = pick(SUB.fonts, pref('subFont'))[2];
     const pos = pick(SUB.positions, pref('subPos'))[2];
     const st = pref('subStyle');
+    const k = (n) => Math.round(size[1] * n * 10) / 10;   // outline and shadow grow and shrink with the text
     const edge = st === 'box'
-      ? { 'sub-border-style': 'background-box', 'sub-border-size': 1.2, 'sub-shadow-offset': 0, 'sub-back-color': '#C0000000' }
+      ? { 'sub-border-style': 'background-box', 'sub-border-size': k(0.022), 'sub-shadow-offset': 0, 'sub-back-color': '#C0000000' }
       : st === 'shadow'
-        ? { 'sub-border-style': 'outline-and-shadow', 'sub-border-size': 0.6, 'sub-shadow-offset': 3, 'sub-shadow-color': '#B0000000', 'sub-back-color': '#00000000' }
-        : { 'sub-border-style': 'outline-and-shadow', 'sub-border-size': 3, 'sub-border-color': '#FF000000', 'sub-shadow-offset': 0, 'sub-back-color': '#00000000' };
+        ? { 'sub-border-style': 'outline-and-shadow', 'sub-border-size': k(0.011), 'sub-shadow-offset': k(0.055), 'sub-shadow-color': '#B0000000', 'sub-back-color': '#00000000' }
+        : { 'sub-border-style': 'outline-and-shadow', 'sub-border-size': k(0.055), 'sub-border-color': '#FF000000', 'sub-shadow-offset': 0, 'sub-back-color': '#00000000' };
     return { 'sub-font-size': size[1], 'sub-color': col, 'sub-font': font, 'sub-pos': pos, ...edge };
   }
   /** What a <video> is told: the ::cue rule. */
@@ -51,14 +53,14 @@
     const size = SUB.sizes[Math.max(0, Math.min(3, Number(pref('subSize'))))] || SUB.sizes[1];
     const st = pref('subStyle');
     const shadow = st === 'box' ? 'none' : st === 'shadow' ? '2px 2px 4px rgba(0,0,0,.9)' : '-1.5px -1.5px 0 #000,1.5px -1.5px 0 #000,-1.5px 1.5px 0 #000,1.5px 1.5px 0 #000,0 0 5px #000';
-    return `video::cue{font-size:${size[2]};color:${pick(SUB.colors, pref('subColor'))[2]};font-family:${pick(SUB.fonts, pref('subFont'))[3]};background:${st === 'box' ? 'rgba(0,0,0,.75)' : 'transparent'};text-shadow:${shadow};}`;
+    return `video::cue{font-size:${size[2]};color:${pick(SUB.colors, pref('subColor'))[2]};font-family:${pick(SUB.fonts, pref('subFont'))[3]};${pick(SUB.fonts, pref('subFont'))[0] === 'sans' ? 'font-weight:500;' : ''}background:${st === 'box' ? 'rgba(0,0,0,.75)' : 'transparent'};text-shadow:${shadow};}`;
   }
   /** How a sample line looks with the chosen style (for the preview in Settings). */
   function previewCss() {
     const size = SUB.sizes[Math.max(0, Math.min(3, Number(pref('subSize'))))] || SUB.sizes[1];
     const st = pref('subStyle');
     const shadow = st === 'box' ? 'none' : st === 'shadow' ? '2px 2px 4px rgba(0,0,0,.9)' : '-1.5px -1.5px 0 #000,1.5px -1.5px 0 #000,-1.5px 1.5px 0 #000,1.5px 1.5px 0 #000,0 0 5px #000';
-    return `font-size:${size[2]};color:${pick(SUB.colors, pref('subColor'))[2]};font-family:${pick(SUB.fonts, pref('subFont'))[3]};background:${st === 'box' ? 'rgba(0,0,0,.75)' : 'transparent'};text-shadow:${shadow};`;
+    return `font-size:${size[2]};color:${pick(SUB.colors, pref('subColor'))[2]};font-family:${pick(SUB.fonts, pref('subFont'))[3]};${pick(SUB.fonts, pref('subFont'))[0] === 'sans' ? 'font-weight:500;' : ''}background:${st === 'box' ? 'rgba(0,0,0,.75)' : 'transparent'};text-shadow:${shadow};`;
   }
   const opt = (list, cur, label = (x) => x[1]) => list.map((x) => `<option value="${x[0]}"${String(cur) === String(x[0]) ? ' selected' : ''}>${esc(label(x))}</option>`).join('');
   /** The five subtitle style choices as drop-downs; [pre] makes their ids unique. */

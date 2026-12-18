@@ -78,15 +78,8 @@ jobs:
         env:
           AXON_MPV_LOG: v
         run: |
-          cd desktop/ci/harness
-          ./target/release/axon-harness window "$GITHUB_WORKSPACE/libmpv"
-
-      # The same with the picture's view backed by a layer, to see which of the two the window really shows.
-      - name: Try it in a window (view with a layer)
-        continue-on-error: true
-        env:
-          AXON_GL_LAYER: "1"
-        run: |
+          mkdir -p "$RUNNER_TEMP/fonts" && cp desktop/src-tauri/resources/Inter-Medium.otf "$RUNNER_TEMP/fonts/"
+          export AXON_FONTS_DIR="$RUNNER_TEMP/fonts"
           cd desktop/ci/harness
           ./target/release/axon-harness window "$GITHUB_WORKSPACE/libmpv"
 
@@ -132,6 +125,8 @@ jobs:
         env:
           AXON_MPV_LOG: v
         run: |
+          mkdir -p "$RUNNER_TEMP/fonts" && cp desktop/src-tauri/resources/Inter-Medium.otf "$RUNNER_TEMP/fonts/"
+          export AXON_FONTS_DIR="$RUNNER_TEMP/fonts"
           cd desktop/ci/harness
           ./target/release/axon-harness window "$GITHUB_WORKSPACE/libmpv"
 
@@ -264,7 +259,11 @@ jobs:
 
       - name: Try the finished app's player in a window
         continue-on-error: true
+        env:
+          AXON_MPV_LOG: v
         run: |
+          mkdir -p "$RUNNER_TEMP/fonts" && cp desktop/src-tauri/resources/Inter-Medium.otf "$RUNNER_TEMP/fonts/"
+          export AXON_FONTS_DIR="$RUNNER_TEMP/fonts"
           try-app/Axon.app/Contents/MacOS/axon-desktop --axon-self-test window "$PWD/libmpv-try"
 
       - name: Name the file
