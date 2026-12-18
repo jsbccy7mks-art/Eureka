@@ -119,6 +119,7 @@
   </div>
   <div class="subs" data-subs="accounts" hidden>
     <button type="button" data-type="stremio" aria-pressed="true">Stremio</button>
+    <button type="button" data-type="axon" aria-pressed="false">Axon account</button>
     <button type="button" data-type="nuvio" aria-pressed="false">Nuvio</button>
     <button type="button" data-type="simkl" aria-pressed="false">Simkl</button>
     <button type="button" data-type="debrid" aria-pressed="false">Debrid</button>
@@ -216,6 +217,21 @@
         <label for="stremioPassword">Password</label>
         <input id="stremioPassword" type="password" autocapitalize="off" spellcheck="false">
         <div class="hint">Used once to sign in. Axon keeps only Stremio's sign-in key (encrypted), never your password.</div>
+      </div>
+    </div>
+
+    <!-- Axon account -->
+    <div data-for="axon" hidden>
+      <h2>Axon account</h2>
+      <p>Optional. Sign in to the account you use on the Axon website or Mac app, and Continue watching, watched episodes and your Watchlist are the same on every screen. Axon works fine without it.</p>
+      <div class="field">
+        <label for="axonEmail">Email</label>
+        <input id="axonEmail" type="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com">
+      </div>
+      <div class="field">
+        <label for="axonPassword">Password</label>
+        <input id="axonPassword" type="password" autocapitalize="off" spellcheck="false">
+        <div class="hint">Used once to sign in. Axon keeps only the account session (encrypted), never your password. New here? Make the account on the Axon website first.</div>
       </div>
     </div>
 
@@ -500,7 +516,7 @@
   let format = 'ts';
   let debridService = 'pm';
   const remembered = { playlist: 'xtream', accounts: 'stremio', addon: 'addon' };
-  const buttonText = { xtream: 'Add playlist', m3u: 'Add playlist', addon: 'Install add-on', music: 'Install add-on', stremio: 'Sign in', nuvio: 'Connect', simkl: 'Save', debrid: 'Connect', tmdb: 'Connect', mdblist: 'Connect', ai: 'Connect', seekr: 'Connect', football: 'Connect', trakt: 'Connect', youtube: 'Save', sportsdb: 'Save', posters: 'Save' };
+  const buttonText = { xtream: 'Add playlist', m3u: 'Add playlist', addon: 'Install add-on', music: 'Install add-on', stremio: 'Sign in', axon: 'Sign in', nuvio: 'Connect', simkl: 'Save', debrid: 'Connect', tmdb: 'Connect', mdblist: 'Connect', ai: 'Connect', seekr: 'Connect', football: 'Connect', trakt: 'Connect', youtube: 'Save', sportsdb: 'Save', posters: 'Save' };
 
   if (!token) $('codeBox').hidden = false;
   function currentToken() { return token || $('code').value.trim().toUpperCase(); }
@@ -568,7 +584,7 @@
   // The TV can open a particular part of this page (?tab=stremio and so on).
   const want = params.get('tab');
   if (want === 'xtream' || want === 'm3u') { remembered.playlist = want; choose('playlist'); }
-  else if (want === 'stremio' || want === 'nuvio' || want === 'simkl' || want === 'debrid' || want === 'tmdb' || want === 'mdblist' || want === 'ai' || want === 'seekr' || want === 'football' || want === 'trakt' || want === 'youtube' || want === 'sportsdb' || want === 'posters') { remembered.accounts = want; choose('accounts'); }
+  else if (want === 'stremio' || want === 'axon' || want === 'nuvio' || want === 'simkl' || want === 'debrid' || want === 'tmdb' || want === 'mdblist' || want === 'ai' || want === 'seekr' || want === 'football' || want === 'trakt' || want === 'youtube' || want === 'sportsdb' || want === 'posters') { remembered.accounts = want; choose('accounts'); }
   else if (want === 'music') { remembered.addon = 'music'; choose('addon'); }
   else if (want === 'addon' || want === 'help' || want === 'backup' || want === 'top10') { choose(want); }
   else { show(); }
@@ -608,6 +624,7 @@
     addon: (b) => !b.addonUrl.trim() && 'Paste the add-on install link first.',
     music: (b) => !b.musicUrl.trim() && 'Paste the music add-on link first.',
     stremio: (b) => (!b.stremioEmail.trim() || !b.stremioPassword) && 'Enter your Stremio email and password.',
+    axon: (b) => (!b.axonEmail.trim() || !b.axonPassword) && 'Enter your Axon account email and password.',
     nuvio: (b) => (!b.nuvioEmail.trim() || !b.nuvioPassword) && 'Enter your Nuvio email and password.',
     simkl: (b) => !b.simklClientId.trim() && 'Paste the Client ID first.',
     debrid: (b) => !b.debridKey.trim() && 'Paste the API key first.',
@@ -627,6 +644,7 @@
     addon: 'Installing the add-on…',
     music: 'Installing the music add-on…',
     stremio: 'Signing in to Stremio…',
+    axon: 'Signing in to your Axon account…',
     nuvio: 'Connecting to Nuvio…',
     simkl: 'Saving…',
     debrid: 'Connecting…',
@@ -658,6 +676,8 @@
       debridKey: $('debridKey').value,
       stremioEmail: $('stremioEmail').value,
       stremioPassword: $('stremioPassword').value,
+      axonEmail: $('axonEmail').value,
+      axonPassword: $('axonPassword').value,
       nuvioEmail: $('nuvioEmail').value,
       nuvioPassword: $('nuvioPassword').value,
       nuvioServer: $('nuvioServer').value,

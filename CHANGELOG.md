@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.99.90
+
+**Optional sign-in to your Axon account: Continue watching, watched episodes and your Watchlist match the Axon website and the Mac app.**
+
+- Settings, Accounts, Axon account, then Sign in on my phone. The phone page asks for the email and password of the account you use on the website; the TV keeps only the sign-in session (encrypted), never the password. Axon works exactly as before if you never do this.
+- Each TV profile links to one profile of the account (it picks the one with the same name, or the only one; otherwise you choose). Signing in once covers the whole TV.
+- The first sync merges both sides (newest wins, nothing is removed), then only changes move: where you got to while you watch, films and episodes marked watched or unmarked, titles taken out of Continue watching, and Watchlist adds and removals. Syncs when Axon opens, on switching profile, on coming back to Axon and every 30 minutes. Films and episodes with IMDb ids only; live TV is never synced.
+- Not included yet: add-ons, your TorBox key, creating TV profiles in the account, and Simkl.
+- A backup file doesn't carry the account sign-in (it belongs to one TV), and a copy made for someone else leaves the account out entirely.
+- Not tried on a real TV; it only builds and runs its tests here, against a pretend account server. Worth a look: the phone sign-in page, the profile choice, and that a title you finish on the TV shows as watched on the website.
+
 ## 0.99.89
 
 **The HBO Max logo on the Top 10 row now shows "HBO" in white.**

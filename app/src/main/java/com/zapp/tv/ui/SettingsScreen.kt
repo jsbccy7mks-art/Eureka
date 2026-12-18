@@ -1359,6 +1359,9 @@ private fun AccountsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: (String
         }
 
         }
+        SettingsGroup("Axon account", axonSummary(mvm), collapsible = true, help = "Optional. Keeps Continue watching, watched and your Watchlist the same on the Axon website, the Mac app and this TV.") {
+            AxonAccountSection(mvm) { onPhone("axon") }
+        }
         SettingsGroup("Stremio", if (mvm.stremio.signedIn) mvm.settings.stremioUser.ifBlank { "Signed in" } else "Not connected", collapsible = true, help = "Brings over your Stremio library and Continue watching.") {
             StremioSection(vm, mvm) { onPhone("stremio") }
         }
@@ -1480,6 +1483,104 @@ private fun StremioSection(vm: AppViewModel, mvm: MediaViewModel, onPhone: () ->
             ZButton("Sign in on my phone", onPhone, style = ButtonStyle.Primary)
         }
     }
+}
+
+private fun axonSummary(mvm: MediaViewModel): String {
+    mvm.axonVersion
+    val pid = mvm.settings.profileId
+    return when {
+        !mvm.axon.signedIn() -> "Not signed in"
+        mvm.axon.linkedProfile(pid).isBlank() -> "Choose a profile"
+        else -> mvm.axon.linkedProfileName(pid).ifBlank { "Signed in" }
+    }
+}
+
+@Composable
+private fun AxonAccountSection(mvm: MediaViewModel, onPhone: () -> Unit) {
+    mvm.axonVersion
+    val pid = mvm.settings.profileId
+    val axon = mvm.axon
+    if (!axon.signedIn()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Optional; Axon works fully without it. Sign in to the account you use on the Axon website and Mac app, and where you got to, " +
+                        "what you've watched and your Watchlist stay the same on every screen. Sign in on your phone; Axon keeps only the account " +
+                        "session, encrypted, never your password.",
+                    color = ZappColors.Dim,
+                    fontSize = TextSize.Small,
+                    lineHeight = 17.sp,
+                )
+                mvm.axonSyncStatus?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(it, color = ZappColors.Faint, fontSize = TextSize.Small)
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            ZButton("Sign in on my phone", onPhone, style = ButtonStyle.Primary)
+        }
+        return
+    }
+    LaunchedEffect(pid, mvm.axonVersion) { if (mvm.axonProfiles.isEmpty()) mvm.loadAxonProfiles() }
+    val linked = axon.linkedProfile(pid)
+    if (linked.isNotBlank()) {
+        val last = axon.lastSync(pid)
+        val pending = axon.pending(pid)
+        SettingRow(
+            title = "Signed in as ${axon.user().ifBlank { "your Axon account" }}",
+            body = buildString {
+                append(
+                    mvm.axonSyncStatus ?: if (last > 0) {
+                        "Last synced " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(last)
+                    } else {
+                        "Not synced yet"
+                    },
+                )
+                if (pending > 0) append(" · $pending waiting to send")
+            },
+            value = SettingValue.Choice(if (mvm.axonSyncing) "Syncing…" else "Sync now"),
+            onClick = { mvm.syncAxon() },
+        )
+        SettingRow(
+            title = "Pull everything again",
+            body = "Brings your whole account history, watched marks and Watchlist across again, including anything an earlier sync missed. " +
+                (mvm.axonSyncStatus ?: ""),
+            value = if (mvm.axonSyncing) SettingValue.Choice("Working…") else SettingValue.Action,
+            onClick = { mvm.syncAxon(everything = true) },
+        )
+    } else {
+        Text(
+            "Signed in as ${axon.user().ifBlank { "your Axon account" }}. Choose which profile of the account this Axon profile syncs with.",
+            color = ZappColors.Dim,
+            fontSize = TextSize.Small,
+            lineHeight = 17.sp,
+        )
+        mvm.axonSyncStatus?.let { Text(it, color = ZappColors.Faint, fontSize = TextSize.Small) }
+    }
+    if (mvm.axonProfiles.size > 1 || linked.isBlank()) {
+        Text("Account profile", color = ZappColors.Faint, fontSize = TextSize.Small, modifier = Modifier.padding(top = 4.dp))
+        mvm.axonProfiles.forEach { p ->
+            SettingRow(
+                title = p.name,
+                body = if (p.id == linked) "Linked to this Axon profile" else "Sync this Axon profile with ${p.name}",
+                value = SettingValue.Choice(if (p.id == linked) "Linked" else "Link"),
+                onClick = { if (p.id != linked) mvm.linkAxonProfile(p) },
+            )
+        }
+    }
+    SettingRow(
+        title = "Sign out of your Axon account",
+        body = "Stops syncing and signs this TV out. What's already here stays.",
+        value = SettingValue.Action,
+        onClick = { mvm.disconnectAxon() },
+    )
+    Text(
+        "Syncs when Axon opens, when you switch profile, when you come back to Axon and every 30 minutes; " +
+            "what you watch is sent while you watch and when you pause or stop. Films and episodes only, never live TV.",
+        color = ZappColors.Faint,
+        fontSize = TextSize.Small,
+        lineHeight = 17.sp,
+    )
 }
 
 private fun nuvioSummary(mvm: MediaViewModel): String {

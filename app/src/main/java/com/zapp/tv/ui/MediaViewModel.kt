@@ -217,6 +217,8 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         recomputeTaste()
         nuvioVersion++
         syncNuvio(quiet = true)
+        axonVersion++
+        syncAxon(quiet = true)
     }
 
     fun addProfile(name: String, color: Int, kids: Boolean, kidsLimit: Int = 1, avatar: Int = 0) = viewModelScope.launch {
@@ -377,7 +379,10 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     fun scrobble(event: String, info: MediaInfo, percent: Double, durationMs: Long = 0L) {
         if (info.videoId.startsWith("catchup:")) return // TV replays aren't films or series
         // Stremio: send where you got to when you pause or stop.
-        if (event != "start") flushNuvio()
+        if (event != "start") {
+            flushNuvio()
+            flushAxon()
+        }
         if (event != "start" && stremio.signedIn && durationMs > 0) {
             val d = durationMs
             viewModelScope.launch {
@@ -400,6 +405,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 if (simkl.client.signedIn) syncSimkl()
                 if (stremio.signedIn) syncStremio(quiet = true)
                 syncNuvio(quiet = true)
+                syncAxon(quiet = true)
                 delay(30 * 60_000L)
             }
         }
@@ -514,6 +520,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     fun onAppResumed() {
         val pid = settings.profileId
         if (System.currentTimeMillis() - nuvio.lastSync(pid) > 2 * 60_000) syncNuvio(quiet = true)
+        if (System.currentTimeMillis() - axon.lastSync(pid) > 2 * 60_000) syncAxon(quiet = true)
     }
 
     fun loadNuvioProfiles() {
@@ -547,6 +554,100 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         nuvioSyncStatus = null
         nuvioProfiles = emptyList()
         nuvioVersion++
+    }
+
+    // ------------------------------------------------------------ Axon account (optional sign-in; syncs with the web version and the Mac app)
+
+    val axon = zapp.axon
+    var axonSyncStatus by mutableStateOf<String?>(null)
+        private set
+    var axonSyncing by mutableStateOf(false)
+        private set
+    /** Bumped when the Axon account connection changes, so screens re-read it. */
+    var axonVersion by mutableStateOf(0)
+        private set
+    var axonProfiles by mutableStateOf<List<com.zapp.tv.data.AxonAccount.WebProfile>>(emptyList())
+        private set
+    private var axonLastFlush = 0L
+
+    fun syncAxon(quiet: Boolean = false, everything: Boolean = false) {
+        val pid = settings.profileId
+        if (axonSyncing || !axon.ready(pid)) return
+        axonSyncing = true
+        if (!quiet) axonSyncStatus = if (everything) "Pulling everything from your Axon account…" else "Syncing with your Axon account…"
+        viewModelScope.launch {
+            try {
+                val s = if (everything) axon.pullAgain(pid) else axon.sync(pid)
+                axonSyncStatus = if (s.progress + s.watched + s.library + s.removed + s.sent == 0) {
+                    "Up to date"
+                } else {
+                    buildList {
+                        if (s.progress > 0) add("${s.progress} in progress")
+                        if (s.watched > 0) add("${s.watched} watched")
+                        if (s.library > 0) add("${s.library} for your library")
+                        if (s.removed > 0) add("${s.removed} removed")
+                        if (s.sent > 0) add("${s.sent} sent to your account")
+                    }.joinToString(", ").replaceFirstChar { it.uppercase() }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                axonSyncStatus = e.message ?: "Couldn't reach your Axon account."
+            } finally {
+                axonSyncing = false
+                axonVersion++
+            }
+        }
+    }
+
+    /** Sends queued changes now, or (when [force] is false) at most about once a minute. */
+    fun flushAxon(force: Boolean = true) {
+        val pid = settings.profileId
+        if (!axon.ready(pid)) return
+        val now = System.currentTimeMillis()
+        if (!force && now - axonLastFlush < 60_000) return
+        axonLastFlush = now
+        viewModelScope.launch {
+            try {
+                axon.flush(pid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Stays queued; sent on the next sync or flush.
+            }
+        }
+    }
+
+    fun loadAxonProfiles() {
+        if (!axon.signedIn()) return
+        viewModelScope.launch {
+            try {
+                axonProfiles = axon.profiles()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                axonSyncStatus = e.message
+            }
+        }
+    }
+
+    fun linkAxonProfile(p: com.zapp.tv.data.AxonAccount.WebProfile) = viewModelScope.launch {
+        axon.linkProfile(settings.profileId, p)
+        axonVersion++
+        syncAxon()
+    }
+
+    fun axonSignedInFromPhone() {
+        axonVersion++
+        loadAxonProfiles()
+        syncAxon()
+    }
+
+    fun disconnectAxon() = viewModelScope.launch {
+        axon.signOut()
+        axonSyncStatus = null
+        axonProfiles = emptyList()
+        axonVersion++
     }
 
     // ------------------------------------------------------------ Nuvio import
@@ -1058,6 +1159,8 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             )
             nuvio.queueProgress(settings.profileId, info.metaId, info.type, info.videoId, position, duration, System.currentTimeMillis())
             flushNuvio(force = false)
+            axon.queueProgress(settings.profileId, info.metaId, info.type, info.videoId, position, duration, System.currentTimeMillis())
+            flushAxon(force = false)
         }
     }
 
@@ -1199,12 +1302,15 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         val pid = settings.profileId
         val rows = runCatching { zapp.mediaDao.progressOfMeta(pid, t.metaId) }.getOrDefault(emptyList())
         repo.unhideFromContinue(t.metaId)
-        // With Nuvio syncing: send it to Nuvio too, so a sync doesn't hide it again.
-        if (nuvioReady()) {
-            rows.filter { !it.watched && (it.percent ?: 0.0) >= 0 && it.duration > 0 }.maxByOrNull { it.updatedAt }?.let { w ->
-                nuvio.queueProgress(pid, w.metaId, w.type, w.videoId, w.position, w.duration, w.updatedAt)
-                flushNuvio(force = false)
-            }
+        // With Nuvio or the Axon account syncing: send it on too, so a sync doesn't hide it again.
+        val unhidden = rows.filter { !it.watched && (it.percent ?: 0.0) >= 0 && it.duration > 0 }.maxByOrNull { it.updatedAt }
+        if (unhidden != null && nuvioReady()) {
+            nuvio.queueProgress(pid, unhidden.metaId, unhidden.type, unhidden.videoId, unhidden.position, unhidden.duration, unhidden.updatedAt)
+            flushNuvio(force = false)
+        }
+        if (unhidden != null && axon.ready(pid)) {
+            axon.queueProgress(pid, unhidden.metaId, unhidden.type, unhidden.videoId, unhidden.position, unhidden.duration, unhidden.updatedAt)
+            flushAxon(force = false)
         }
         upNextVersion++
     }
@@ -2599,8 +2705,10 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     fun hideFromContinue(metaId: String) = viewModelScope.launch {
         val pid = settings.profileId
         if (nuvioReady()) nuvio.queueContinueRemoval(pid, metaId)
+        if (axon.ready(pid)) axon.queueContinueRemoval(pid, metaId)
         repo.hideFromContinue(metaId)
         flushNuvio()
+        flushAxon()
     }
 
     fun inLibrary(metaId: String): Flow<Boolean> = repo.inLibrary(metaId)
@@ -2736,9 +2844,13 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         val dao = zapp.mediaDao
         if (!watched) {
             val rows = dao.progressOfMeta(pid, meta.id).filter { it.watched }
-            rows.forEach { nuvio.queueWatched(pid, meta.id, meta.type, it.videoId, meta.name, false) }
+            rows.forEach {
+                nuvio.queueWatched(pid, meta.id, meta.type, it.videoId, meta.name, false)
+                axon.queueWatched(pid, meta.id, meta.type, it.videoId, meta.name, false)
+            }
             dao.deleteWatched(pid, meta.id)
             flushNuvio()
+            flushAxon()
             return@launch
         }
         val rows = ArrayList<WatchProgress>()
@@ -2747,15 +2859,18 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             d?.videos?.filter { (it.season ?: 0) > 0 && (releasedAt(it.released) ?: 0) <= now }?.forEach { v ->
                 rows.add(watchedRow(meta, v.id, episodeLabel(v), dao.progress(pid, v.id), now))
                 nuvio.queueWatched(pid, meta.id, "series", v.id, meta.name, true)
+                axon.queueWatched(pid, meta.id, "series", v.id, meta.name, true)
             }
         } else {
             nuvio.queueWatched(pid, meta.id, meta.type, meta.id, meta.name, true)
+            axon.queueWatched(pid, meta.id, meta.type, meta.id, meta.name, true)
             if (simkl.client.signedIn) launch { runCatching { simkl.scrobble("stop", meta.id, meta.type, meta.name, 100.0) } }
         }
         // The title itself (for series, a marker meaning "all of it").
         rows.add(watchedRow(meta, meta.id, null, dao.progress(pid, meta.id), now))
         dao.saveProgressList(rows)
         flushNuvio()
+        flushAxon()
     }
 
     /** Marks some episodes watched or unwatched (from the details page or Continue watching). */
@@ -2767,6 +2882,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             dao.saveProgressList(episodes.map { v -> watchedRow(meta, v.id, episodeLabel(v), dao.progress(pid, v.id), now) })
             episodes.forEach { v ->
                 nuvio.queueWatched(pid, meta.id, "series", v.id, meta.name, true)
+                axon.queueWatched(pid, meta.id, "series", v.id, meta.name, true)
                 if (simkl.client.signedIn) launch { runCatching { simkl.scrobble("stop", v.id, "series", meta.name, 100.0) } }
             }
         } else {
@@ -2775,11 +2891,13 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 if (!p.watched) return@forEach
                 dao.deleteProgressRow(p.id)
                 nuvio.queueWatched(pid, meta.id, "series", v.id, meta.name, false)
+                axon.queueWatched(pid, meta.id, "series", v.id, meta.name, false)
             }
             // Not all of it any more.
             dao.progress(pid, meta.id)?.takeIf { it.watched }?.let { dao.deleteProgressRow(it.id) }
         }
         flushNuvio()
+        flushAxon()
     }
 
     /**
@@ -2812,6 +2930,8 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         if (!currentlyIn && simkl.client.signedIn) simkl.addToWatchlist(meta.id, meta.type)
         nuvio.queueLibrary(settings.profileId, meta.id, meta.type, meta.name, meta.poster, !currentlyIn)
         flushNuvio()
+        axon.queueLibrary(settings.profileId, meta.id, meta.type, meta.name, meta.poster, !currentlyIn)
+        flushAxon()
         if (stremio.signedIn) runCatching { stremio.pushLibrary(meta.id, meta.type, meta.name, meta.poster, !currentlyIn) }
     }
 

@@ -68,6 +68,8 @@ class ZappApp : Application(), coil3.SingletonImageLoader.Factory {
     val media: MediaRepository by lazy { MediaRepository(database, httpClient, settings, cacheDir) }
     val stremio: com.zapp.tv.data.StremioSync by lazy { com.zapp.tv.data.StremioSync(database, httpClient, settings) }
     val nuvio: com.zapp.tv.data.NuvioSync by lazy { com.zapp.tv.data.NuvioSync(database, httpClient, settings, tmdb) }
+    /** Optional Axon account sign-in: syncs Continue watching, watched and the Watchlist with the web version and the Mac app. */
+    val axon: com.zapp.tv.data.AxonAccount by lazy { com.zapp.tv.data.AxonAccount(database, httpClient, settings) }
     /** Top 10 rows: streaming charts by country and service. */
     val top10: com.zapp.tv.data.Top10 by lazy { com.zapp.tv.data.Top10(this, httpClient, settings, tmdb) }
     /** Picks' Ask, with your own AI key. */

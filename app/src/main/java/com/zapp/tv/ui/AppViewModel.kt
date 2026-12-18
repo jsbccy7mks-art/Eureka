@@ -951,6 +951,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         val debrid = zapp.debrid.connected.map { it.name }
         return JSONObject()
             .put("stremio", if (zapp.stremio.signedIn) st(true, "Connected" + settings.stremioUser.takeIf { it.isNotBlank() }?.let { " as $it" }.orEmpty()) else st(false, "Not connected"))
+            .put("axon", if (zapp.axon.signedIn()) st(true, "Signed in" + zapp.axon.user().takeIf { it.isNotBlank() }?.let { " as $it" }.orEmpty() + zapp.axon.linkedProfileName(pid).takeIf { it.isNotBlank() }?.let { ", profile $it" }.orEmpty()) else st(false, "Not signed in"))
             .put("nuvio", if (nuvio.signedIn(pid)) st(true, "Connected" + nuvio.user(pid).takeIf { it.isNotBlank() }?.let { " as $it" }.orEmpty() + nuvio.linkedProfileName(pid).takeIf { it.isNotBlank() }?.let { ", profile $it" }.orEmpty()) else st(false, "Not connected"))
             .put("simkl", when {
                 zapp.simkl.client.signedIn -> st(true, "Connected")
@@ -1189,6 +1190,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                     showToast("Stremio connected from your phone")
                     return@withContext "Signed in to Stremio. Your library and Continue watching are coming across now."
                 }
+                "axon" -> {
+                    val email = body.optString("axonEmail").trim()
+                    val pass = body.optString("axonPassword")
+                    if (email.isBlank() || pass.isBlank()) fail("Enter your Axon account email and password.")
+                    val pid = settings.profileId
+                    try {
+                        zapp.axon.signIn(pid, email, pass)
+                    } catch (e: com.zapp.tv.data.AxonAccountException) {
+                        fail(e.message ?: "Couldn't sign in to your Axon account.")
+                    }
+                    onAxonSignedIn?.invoke()
+                    showToast("Axon account signed in from your phone")
+                    return@withContext if (zapp.axon.linkedProfile(pid).isNotBlank()) {
+                        "Signed in. Your Continue watching, watched list and Watchlist are syncing now."
+                    } else {
+                        "Signed in. On your TV, choose which Axon account profile to sync with."
+                    }
+                }
                 "nuvio" -> {
                     val email = body.optString("nuvioEmail").trim()
                     val pass = body.optString("nuvioPassword")
@@ -1246,6 +1265,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
 
     /** Set by the screen so a Nuvio sign-in from the phone shows the profile choice and syncs. */
     var onNuvioSignedIn: (() -> Unit)? = null
+
+    /** Set by the screen so an Axon account sign-in from the phone shows the profile choice and syncs. */
+    var onAxonSignedIn: (() -> Unit)? = null
 
     private fun fail(message: String): Nothing = throw IllegalStateException(message)
 
