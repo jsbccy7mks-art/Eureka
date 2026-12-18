@@ -70,14 +70,14 @@ jobs:
           set -euo pipefail
           cd desktop/ci/harness
           cargo build --release
-          ./target/release/axon-harness headless "$GITHUB_WORKSPACE/libmpv" 15
+          ./target/release/axon-harness headless "$GITHUB_WORKSPACE/libmpv"
 
       # The same, drawing into a real window (this runner may have no screen to draw on: then it only says so).
       - name: Try it in a window
         continue-on-error: true
         run: |
           cd desktop/ci/harness
-          ./target/release/axon-harness window "$GITHUB_WORKSPACE/libmpv" 12
+          ./target/release/axon-harness window "$GITHUB_WORKSPACE/libmpv"
 
       - name: Pack it
         run: |
@@ -115,14 +115,16 @@ jobs:
           ./smoke "$PWD/libmpv/libmpv.2.dylib"
           cd desktop/ci/harness
           cargo build --release
-          ./target/release/axon-harness headless "$GITHUB_WORKSPACE/libmpv" 15
+          ./target/release/axon-harness headless "$GITHUB_WORKSPACE/libmpv"
       - name: Try it in a window
         continue-on-error: true
         run: |
           cd desktop/ci/harness
-          ./target/release/axon-harness window "$GITHUB_WORKSPACE/libmpv" 12
+          ./target/release/axon-harness window "$GITHUB_WORKSPACE/libmpv"
 
   build:
+    # A commit message with [libs only] tries the libraries and Axon's player code without building or publishing the app.
+    if: ${{ !contains(github.event.head_commit.message, '[libs only]') }}
     needs: libs
     # An Intel Mac runner: the Apple-chip ones are often fully booked. It builds the Apple-chip half too.
     runs-on: macos-15-intel
@@ -224,6 +226,26 @@ jobs:
             done
             sleep 15
           done
+
+      # The finished app starts the in-window player on the libraries, as the app will on your Mac (this is what
+      # shows whether the app's own signature lets it load them).
+      - name: Try the finished app's player
+        run: |
+          set -euo pipefail
+          APP=$(find desktop/src-tauri/target/universal-apple-darwin/release/bundle -maxdepth 3 -name '*.app' -type d | head -1)
+          echo "app: $APP"
+          ls -la "$APP/Contents/MacOS"
+          codesign -dv "$APP" 2>&1 | head -12 || true
+          BIN=$(find "$APP/Contents/MacOS" -type f | head -1)
+          mkdir -p libmpv-try && ditto -x -k libmpv-dl/libmpv-mac.zip libmpv-try
+          "$BIN" --axon-self-test headless "$PWD/libmpv-try"
+
+      - name: Try the finished app's player in a window
+        continue-on-error: true
+        run: |
+          APP=$(find desktop/src-tauri/target/universal-apple-darwin/release/bundle -maxdepth 3 -name '*.app' -type d | head -1)
+          BIN=$(find "$APP/Contents/MacOS" -type f | head -1)
+          "$BIN" --axon-self-test window "$PWD/libmpv-try"
 
       - name: Name the file
         run: |

@@ -586,6 +586,7 @@ mod cocoa {
 
     #[cfg_attr(target_os = "macos", link(name = "objc"))]
     #[cfg_attr(target_os = "macos", link(name = "AppKit", kind = "framework"))]
+    #[cfg_attr(target_os = "macos", link(name = "WebKit", kind = "framework"))]
     extern "C" {
         fn objc_getClass(name: *const c_char) -> Id;
         fn sel_registerName(name: *const c_char) -> Sel;
@@ -720,8 +721,91 @@ mod cocoa {
         send!((), g.view, "release");
     }
 
-    /// For the build's own test: a window with a stand-in for the web page in it. Returns that view.
-    pub unsafe fn test_window() -> usize {
+    #[repr(C)]
+    #[derive(Copy, Clone)]
+    struct CGRect {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    }
+    #[cfg_attr(target_os = "macos", link(name = "CoreGraphics", kind = "framework"))]
+    #[cfg_attr(target_os = "macos", link(name = "CoreFoundation", kind = "framework"))]
+    extern "C" {
+        fn CGWindowListCreateImage(bounds: CGRect, option: u32, window: u32, image_option: u32) -> *mut c_void;
+        fn CGImageGetWidth(i: *mut c_void) -> usize;
+        fn CGImageGetHeight(i: *mut c_void) -> usize;
+        fn CGImageGetBytesPerRow(i: *mut c_void) -> usize;
+        fn CGImageGetBitsPerPixel(i: *mut c_void) -> usize;
+        fn CGImageGetDataProvider(i: *mut c_void) -> *mut c_void;
+        fn CGDataProviderCopyData(p: *mut c_void) -> *mut c_void;
+        fn CFDataGetBytePtr(d: *mut c_void) -> *const u8;
+        fn CFDataGetLength(d: *mut c_void) -> isize;
+        fn CFRelease(o: *mut c_void);
+    }
+
+    /// For the build's own test: what the window really looks like on the screen (the window server's
+    /// picture of it, so the OpenGL view and the views over it are as they are composed). The colour (red,
+    /// green, blue) at each of `points` (0 to 1 across and down the window's content), or None if it can't be had.
+    pub unsafe fn capture(web: usize, content_w: f64, content_h: f64, points: &[(f64, f64)]) -> Option<Vec<[u8; 3]>> {
+        let win = send!(Id, web as Id, "window");
+        if win.is_null() {
+            return None;
+        }
+        let number = send!(i64, win, "windowNumber");
+        // CGRectNull: the window's own size. 8: just that window; 1: without its frame and shadow.
+        let null = CGRect { x: f64::INFINITY, y: f64::INFINITY, w: 0.0, h: 0.0 };
+        let img = CGWindowListCreateImage(null, 8, number as u32, 1);
+        if img.is_null() {
+            return None;
+        }
+        let (iw, ih, stride, bits) = (CGImageGetWidth(img), CGImageGetHeight(img), CGImageGetBytesPerRow(img), CGImageGetBitsPerPixel(img));
+        let data = CGDataProviderCopyData(CGImageGetDataProvider(img));
+        let mut out = None;
+        if !data.is_null() && bits == 32 && iw > 0 && ih > 0 {
+            let len = CFDataGetLength(data).max(0) as usize;
+            let bytes = std::slice::from_raw_parts(CFDataGetBytePtr(data), len);
+            // The window's content is at the bottom of the picture (the title bar is above it); the picture may have
+            // more pixels than points (a Retina screen).
+            let scale = (iw as f64 / content_w).max(1.0);
+            let ch = (content_h * scale) as usize;
+            let top = ih.saturating_sub(ch);
+            let mut v = Vec::new();
+            for (fx, fy) in points {
+                let x = ((iw as f64) * fx) as usize;
+                let y = top + ((ch as f64) * fy) as usize;
+                let at = y.min(ih - 1) * stride + x.min(iw - 1) * 4;
+                if at + 3 < bytes.len() {
+                    // Blue, green, red, alpha (the usual order for these pictures).
+                    v.push([bytes[at + 2], bytes[at + 1], bytes[at]]);
+                }
+            }
+            if v.len() == points.len() {
+                out = Some(v);
+            }
+        }
+        if !data.is_null() {
+            CFRelease(data);
+        }
+        CFRelease(img);
+        out
+    }
+
+    #[cfg_attr(target_os = "macos", link(name = "CoreFoundation", kind = "framework"))]
+    extern "C" {
+        static kCFRunLoopDefaultMode: *const c_void;
+        fn CFRunLoopRunInMode(mode: *const c_void, seconds: f64, return_after_source: u8) -> i32;
+    }
+
+    /// For the build's own test: lets the window and the web page do their own work for a moment.
+    pub unsafe fn pump(seconds: f64) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, 0);
+    }
+
+    /// For the build's own test: a window with a web page in it (a real WKWebView, like Axon's own, showing a
+    /// see-through page with a red box), or a plain view in its place if there is no web view. Returns that view
+    /// and whether it is a real web view.
+    pub unsafe fn test_window() -> (usize, bool) {
         let app = send!(Id, class("NSApplication"), "sharedApplication");
         send!(bool, app, "setActivationPolicy:", i64: 1);
         let rect = NSRect { origin: NSPoint { x: 100.0, y: 100.0 }, size: NSSize { w: 640.0, h: 360.0 } };
@@ -729,13 +813,29 @@ mod cocoa {
         let win = send!(Id, alloc, "initWithContentRect:styleMask:backing:defer:", NSRect: rect, u64: 15, u64: 2, bool: false);
         let content = send!(Id, win, "contentView");
         let inner = NSRect { origin: NSPoint { x: 0.0, y: 0.0 }, size: NSSize { w: 640.0, h: 360.0 } };
-        let alloc = send!(Id, class("NSView"), "alloc");
-        let web = send!(Id, alloc, "initWithFrame:", NSRect: inner);
-        send!((), web, "setWantsLayer:", bool: true);
+        let mut real = false;
+        let mut web: Id = std::ptr::null_mut();
+        let wk = class("WKWebView");
+        if !wk.is_null() {
+            let cfg_alloc = send!(Id, class("WKWebViewConfiguration"), "alloc");
+            let cfg = send!(Id, cfg_alloc, "init");
+            let alloc = send!(Id, wk, "alloc");
+            web = send!(Id, alloc, "initWithFrame:configuration:", NSRect: inner, Id: cfg);
+            real = !web.is_null();
+        }
+        if web.is_null() {
+            let alloc = send!(Id, class("NSView"), "alloc");
+            web = send!(Id, alloc, "initWithFrame:", NSRect: inner);
+            send!((), web, "setWantsLayer:", bool: true);
+        }
         send!((), web, "setAutoresizingMask:", u64: 18);
         send!((), content, "addSubview:", Id: web);
         send!((), win, "makeKeyAndOrderFront:", Id: std::ptr::null_mut());
-        web as usize
+        if real {
+            let html = ns_string("<html><body style='margin:0;background:transparent'><div style='position:fixed;left:540px;top:150px;width:100px;height:60px;background:#f00'></div></body></html>");
+            send!(Id, web, "loadHTMLString:baseURL:", Id: html, Id: std::ptr::null_mut());
+        }
+        (web as usize, real)
     }
 }
 
@@ -763,20 +863,30 @@ mod cocoa {
         Ok(())
     }
     pub unsafe fn remove(_g: &GlView) {}
-    pub unsafe fn test_window() -> usize {
-        0
+    pub unsafe fn test_window() -> (usize, bool) {
+        (0, false)
+    }
+    pub unsafe fn pump(_seconds: f64) {}
+    pub unsafe fn capture(_web: usize, _w: f64, _h: f64, _points: &[(f64, f64)]) -> Option<Vec<[u8; 3]>> {
+        None
     }
 }
 
 // ---------------------------------------------------------------- the player
 
 static GL_HANDLE: AtomicUsize = AtomicUsize::new(0);
+/// Set by the build's own test: after each picture, read a few pixels back and keep what was found.
+static PROBE: AtomicBool = AtomicBool::new(false);
+static PROBE_FBO: AtomicUsize = AtomicUsize::new(0);
+static PROBE_BRIGHT: AtomicUsize = AtomicUsize::new(0);
+static PROBE_SIZE: AtomicUsize = AtomicUsize::new(0);
 
 unsafe extern "C" fn get_proc(_ctx: *mut c_void, name: *const c_char) -> *mut c_void {
     dlsym(GL_HANDLE.load(Ordering::SeqCst) as *mut c_void, name)
 }
 
 type GlGetIntegerv = unsafe extern "C" fn(u32, *mut i32);
+type GlReadPixels = unsafe extern "C" fn(i32, i32, i32, i32, u32, u32, *mut c_void);
 
 /// What the picture needs, shared between the player and the main thread.
 struct Shared {
@@ -785,6 +895,7 @@ struct Shared {
     gl: cocoa::GlView,
     rc: AtomicPtr<c_void>,
     get_integerv: Option<GlGetIntegerv>,
+    read_pixels: Option<GlReadPixels>,
     alive: AtomicBool,
     pending: AtomicBool,
     last_size: Mutex<(i32, i32)>,
@@ -830,6 +941,19 @@ unsafe fn render(sh: &Shared, force: bool) {
         Param { kind: 0, data: std::ptr::null_mut() },
     ];
     (sh.lib.rc_render)(rc, params.as_mut_ptr());
+    if PROBE.load(Ordering::Relaxed) {
+        if let Some(read) = sh.read_pixels {
+            let mut best = 0usize;
+            for (fx, fy) in [(0.5, 0.5), (0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75), (0.5, 0.2), (0.5, 0.8), (0.1, 0.5), (0.9, 0.5)] {
+                let mut px = [0u8; 4];
+                read(((w as f64) * fx) as i32, ((h as f64) * fy) as i32, 1, 1, 0x1908, 0x1401, px.as_mut_ptr() as *mut c_void);
+                best = best.max(px[0] as usize + px[1] as usize + px[2] as usize);
+            }
+            PROBE_BRIGHT.store(best, Ordering::SeqCst);
+        }
+        PROBE_FBO.store(fbo_id.max(0) as usize, Ordering::SeqCst);
+        PROBE_SIZE.store(((w as usize) << 16) | (h as usize & 0xffff), Ordering::SeqCst);
+    }
     cocoa::flush(&sh.gl);
     (sh.lib.rc_swap)(rc);
     sh.frames.fetch_add(1, Ordering::SeqCst);
@@ -868,6 +992,7 @@ struct Made {
     gl: cocoa::GlView,
     rc: usize,
     get_integerv: usize,
+    read_pixels: usize,
 }
 unsafe impl Send for Made {}
 
@@ -885,6 +1010,7 @@ unsafe fn make_picture(lib: &Lib, h: usize, web: usize, see_through: bool) -> Re
         return Err("Couldn't load OpenGL.".to_string());
     }
     let giv = dlsym(gh, cstr("glGetIntegerv").as_ptr()) as usize;
+    let grp = dlsym(gh, cstr("glReadPixels").as_ptr()) as usize;
     let mut init = GlInit { get_proc_address: get_proc, get_proc_address_ctx: std::ptr::null_mut() };
     let api = cstr("opengl");
     let mut params = [
@@ -906,7 +1032,7 @@ unsafe fn make_picture(lib: &Lib, h: usize, web: usize, see_through: bool) -> Re
             return Err(e);
         }
     }
-    Ok(Made { gl, rc: rc as usize, get_integerv: giv })
+    Ok(Made { gl, rc: rc as usize, get_integerv: giv, read_pixels: grp })
 }
 
 impl Embed {
@@ -933,6 +1059,7 @@ impl Embed {
             gl: made.gl,
             rc: AtomicPtr::new(made.rc as *mut c_void),
             get_integerv: if made.get_integerv == 0 { None } else { Some(unsafe { std::mem::transmute::<usize, GlGetIntegerv>(made.get_integerv) }) },
+            read_pixels: if made.read_pixels == 0 { None } else { Some(unsafe { std::mem::transmute::<usize, GlReadPixels>(made.read_pixels) }) },
             alive: AtomicBool::new(true),
             pending: AtomicBool::new(false),
             last_size: Mutex::new((0, 0)),
@@ -1028,6 +1155,42 @@ impl Embed {
 pub mod testkit {
     use super::*;
 
+    /// Whether a test's notes say it went wrong.
+    pub fn went_wrong(notes: &[String]) -> bool {
+        const BAD: [&str; 7] = ["MISSING", "NO PICTURE", "NOTHING WAS DRAWN", "SHOWS NO PICTURE", "UPSIDE DOWN", "NOT SHOWING", "FAILED"];
+        notes.iter().any(|n| BAD.iter().any(|b| n.contains(b)) || n == "loaded 0" || n == "eof 0" || n == "positions 0")
+    }
+
+    /// The build's own test of the finished app: `Axon --axon-self-test headless|window <folder with libmpv>`.
+    /// Returns the exit code.
+    pub fn self_test(args: &[String]) -> i32 {
+        let mode = args.first().map(|s| s.as_str()).unwrap_or("headless");
+        let dir = PathBuf::from(args.get(1).cloned().unwrap_or_default());
+        let r = if mode == "window" {
+            play_in_window(&dir, "av://lavfi:smptebars=duration=3:size=640x360:rate=24", 12)
+        } else {
+            play_headless(&dir, "av://lavfi:testsrc=duration=3:size=640x360:rate=24", 15)
+        };
+        match r {
+            Ok(notes) => {
+                for n in &notes {
+                    println!("{}", n);
+                }
+                if went_wrong(&notes) {
+                    println!("FAILED");
+                    1
+                } else {
+                    println!("OK");
+                    0
+                }
+            }
+            Err(e) => {
+                println!("FAILED: {}", e);
+                1
+            }
+        }
+    }
+
     /// Plays `url` with no picture or sound for up to `secs` seconds and says what mpv reported.
     pub fn play_headless(dir: &Path, url: &str, secs: u64) -> Result<Vec<String>, String> {
         let lib = Arc::new(Lib::open(dir)?);
@@ -1083,7 +1246,7 @@ pub mod testkit {
     /// Plays `url` in a real window (made here, with a stand-in for the web page) for `secs` seconds, drawing
     /// into the picture's view. Returns what happened. Must be called on the main thread, which it then keeps busy.
     pub fn play_in_window(dir: &Path, url: &str, secs: u64) -> Result<Vec<String>, String> {
-        let web = unsafe { cocoa::test_window() };
+        let (web, real) = unsafe { cocoa::test_window() };
         if web == 0 {
             return Err("No window".to_string());
         }
@@ -1096,16 +1259,24 @@ pub mod testkit {
                 }
             }),
             webview: web,
-            need_see_through: false,
+            need_see_through: real,
         };
         let seen: Arc<Mutex<Vec<Ev>>> = Arc::new(Mutex::new(Vec::new()));
         let s2 = seen.clone();
+        // The web page gets a moment to load before the picture goes under it.
+        let t_load = Instant::now();
+        while real && t_load.elapsed() < Duration::from_millis(1500) {
+            unsafe { cocoa::pump(0.01) };
+        }
         let mut e = Embed::start(dir, host, url, "Axon test", 0.0, Arc::new(move |ev| {
             if let Ok(mut g) = s2.lock() {
                 g.push(ev);
             }
         }))?;
+        PROBE.store(true, Ordering::SeqCst);
         let t0 = Instant::now();
+        let mut shot: Option<Vec<[u8; 3]>> = None;
+        let mut shot_tried = false;
         while t0.elapsed() < Duration::from_secs(secs) {
             loop {
                 let job = queue.lock().ok().and_then(|mut g| g.pop_front());
@@ -1114,12 +1285,40 @@ pub mod testkit {
                     None => break,
                 }
             }
+            if !shot_tried && e.frames() >= 12 {
+                shot_tried = true;
+                // The colour bars: the top is light and colourful, the bottom is dark. Upside down would show the opposite.
+                shot = unsafe { cocoa::capture(web, 640.0, 360.0, &[(0.07, 0.15), (0.07, 0.92), (0.93, 0.15), (0.5, 0.15), (0.92, 0.5)]) };
+            }
             if seen.lock().map(|g| g.iter().any(|x| matches!(x, Ev::Eof | Ev::Error(_)))).unwrap_or(false) {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(4));
+            unsafe { cocoa::pump(0.004) };
         }
-        let mut notes = vec![format!("pictures drawn {}", e.frames())];
+        let mut notes = vec![format!("pictures drawn {} (web page: {})", e.frames(), if real { "a real WKWebView, see-through" } else { "a plain view" })];
+        let size = PROBE_SIZE.load(Ordering::SeqCst);
+        notes.push(format!("picture buffer {} ({}x{}), brightest sample read back {}", PROBE_FBO.load(Ordering::SeqCst), size >> 16, size & 0xffff, PROBE_BRIGHT.load(Ordering::SeqCst)));
+        if PROBE_BRIGHT.load(Ordering::SeqCst) == 0 {
+            notes.push("NOTHING WAS DRAWN INTO THE PICTURE BUFFER".to_string());
+        }
+        match &shot {
+            None => notes.push("window capture: not available here".to_string()),
+            Some(p) => {
+                notes.push(format!("window capture: top-left {:?}, bottom-left {:?}, top-right {:?}, top-middle {:?}, red box {:?}", p[0], p[1], p[2], p[3], p[4]));
+                let sum = |c: &[u8; 3]| c[0] as u32 + c[1] as u32 + c[2] as u32;
+                if real {
+                    let r = p[4];
+                    if !(r[0] > 180 && r[1] < 90 && r[2] < 90) {
+                        notes.push("THE WEB PAGE IS NOT SHOWING OVER THE PICTURE".to_string());
+                    }
+                }
+                if p.iter().all(|c| sum(c) < 12) {
+                    notes.push("THE WINDOW SHOWS NO PICTURE".to_string());
+                } else if sum(&p[0]) < sum(&p[1]) {
+                    notes.push("THE PICTURE IS UPSIDE DOWN".to_string());
+                }
+            }
+        }
         let g = seen.lock().map(|g| g.clone()).unwrap_or_default();
         notes.push(format!("loaded {}", g.iter().filter(|x| matches!(x, Ev::Loaded)).count()));
         notes.push(format!("positions {}", g.iter().filter(|x| matches!(x, Ev::Pos { .. })).count()));

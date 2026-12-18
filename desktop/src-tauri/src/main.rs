@@ -257,6 +257,11 @@ async fn update_install(app: AppHandle) -> Result<(), String> {
 }
 
 fn main() {
+    // The build service starts the finished app this way to check it can load and use the in-window player.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(|a| a == "--axon-self-test").unwrap_or(false) {
+        std::process::exit(embed::testkit::self_test(&args[1..]));
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
         .on_window_event(|_window, event| {
