@@ -14,7 +14,74 @@ permissions:
   contents: write
 
 jobs:
+  # The in-window player's library (libmpv, with the libraries it needs), taken from IINA's release (IINA is
+  # a free Mac player built on mpv, GPL v3: https://github.com/iina/iina), pointed at each other so they load
+  # from any folder, signed, and checked by starting it. The app fetches it the first time you turn on
+  # playing inside the Axon window.
+  libs:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get IINA's libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p iina-dl && cd iina-dl
+          TAG="$(gh release view -R iina/iina --json tagName -q .tagName)"
+          echo "IINA $TAG"
+          gh release download "$TAG" -R iina/iina -p '*.dmg'
+          ls -la
+          DMG="$(ls *.dmg | head -1)"
+          mkdir -p ../iina-mnt
+          yes | hdiutil attach -nobrowse -readonly -noverify -noautoopen -mountpoint ../iina-mnt "$DMG" >/dev/null
+          APP="$(find ../iina-mnt -maxdepth 2 -name 'IINA.app' -type d | head -1)"
+          echo "app: $APP"
+          ls -la "$APP/Contents/Frameworks" | head -150
+          rm -rf ../iina-frameworks
+          cp -R "$APP/Contents/Frameworks" ../iina-frameworks
+          hdiutil detach ../iina-mnt -force >/dev/null || true
+          echo "$TAG" > ../iina-tag.txt
+          cd ..
+          M=iina-frameworks/libmpv.2.dylib
+          [ -e "$M" ] || { echo "No libmpv.2.dylib in IINA"; find iina-frameworks -maxdepth 2 -name 'libmpv*'; exit 1; }
+          lipo -info "$M"
+          otool -L "$M"
+          du -sh iina-frameworks
+
+      - name: Gather, point at each other, and sign
+        run: |
+          set -euo pipefail
+          python3 desktop/ci/relocate.py libmpv libmpv.2.dylib iina-frameworks
+          ls -la libmpv | head -5
+
+      - name: Start it
+        run: |
+          set -euo pipefail
+          clang -O1 -o smoke desktop/ci/smoke.c
+          ./smoke "$PWD/libmpv/libmpv.2.dylib"
+
+      - name: Pack it
+        run: |
+          set -euo pipefail
+          printf 'libmpv from IINA %s\n' "$(cat iina-tag.txt)" > libmpv/axon-version.txt
+          rm -f libmpv-mac.zip
+          ditto -c -k libmpv libmpv-mac.zip
+          ls -la libmpv-mac.zip
+          cp iina-tag.txt libmpv-tag.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libmpv-mac
+          path: |
+            libmpv-mac.zip
+            libmpv-tag.txt
+
   build:
+    # TEMPORARILY OFF while the libraries are being worked out.
+    if: ${{ false }}
+    needs: libs
     # An Intel Mac runner: the Apple-chip ones are often fully booked. It builds the Apple-chip half too.
     runs-on: macos-15-intel
     steps:
