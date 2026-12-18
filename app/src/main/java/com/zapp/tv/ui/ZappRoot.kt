@@ -205,7 +205,10 @@ fun ZappRoot(vm: AppViewModel) {
 
     LaunchedEffect(Unit) { vm.onStremioSignedIn = { mvm.stremioSignedInFromPhone() } }
     LaunchedEffect(Unit) { vm.onNuvioSignedIn = { mvm.nuvioSignedInFromPhone() } }
-    LaunchedEffect(Unit) { vm.onAxonSignedIn = { mvm.axonSignedInFromPhone() } }
+    LaunchedEffect(Unit) {
+        vm.onAxonSignedIn = { mvm.axonSignedInFromPhone() }
+        vm.onAxonSetupChanged = { mvm.syncAxon(quiet = true) }
+    }
     // Trailers stop whenever something covers them.
     TrailerGate.playing = playRequest != null || vodOpen || playerOpen || music.playing || music.preparing != null
     TrailerGate.filmOpen = playRequest != null || vodOpen || playerOpen

@@ -35,7 +35,7 @@ import java.util.TimeZone
 class AxonAccountTest {
 
     /** A tiny stand-in for the account's server: sign-in, and the `sync_items` table with a change number on every write. */
-    private class FakeAccount : Interceptor {
+    internal class FakeAccount : Interceptor {
         var userId = "u-1"
         var rev = 100L
         var clock = 1_795_600_000_000L

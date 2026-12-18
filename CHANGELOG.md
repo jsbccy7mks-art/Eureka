@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.99.92
+
+**One sign-in: with your Axon account signed in, add-ons, your TorBox, TMDB and MDBList keys and profiles match the Axon website and the Mac app.**
+
+- Settings, Accounts, Axon account. Sign in again on your phone once (the password is needed this time, to open the keys the account keeps; it is used there and then, and only a key made from it is kept, encrypted). The account's add-ons and keys then come to this TV, and what you've set up here goes to the account.
+- Add-ons are matched by their address. One you add or remove on any screen is added or removed on the others the next time they sync (the TV syncs right after you install or remove one). Cinemeta and switched-off add-ons stay put. An add-on that can't be installed yet (it needs setting up on its website first, or can't be reached) is tried again next time.
+- Keys: a key on one side only is copied across. If a key differs, the side that changed since they last agreed wins; if both changed, this TV's wins. Taking a key off this TV doesn't remove it from the account.
+- Profiles are matched by name. A profile here that the account doesn't have is added to the account, with its PIN saved the way the website saves one; a profile only the account has is added here with no PIN (the account keeps only a scrambled copy of it that can't be turned back into the number). Deleting or renaming a profile isn't carried across, and a profile you delete here isn't made again.
+- Not carried: looks, playback and Home layout settings (use a backup for those), and the Simkl and Stremio sign-ins.
+- Settings, Accounts, Axon account has a Sync now row for add-ons, keys and profiles too, and says what moved.
+- Not tried on a real TV or with a real account; it only builds and runs its tests here, with the account and add-ons faked and the scrambling checked against values made by the website's own maths. Worth a look: sign in, then check Settings, Add-ons and your keys against the website.
+
 ## 0.99.91
 
 **New: Incognito (Settings, Accounts). Fixed: focus getting stranded on "Your 2026" after marking something watched.**

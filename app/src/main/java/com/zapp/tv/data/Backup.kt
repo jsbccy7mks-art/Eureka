@@ -65,7 +65,7 @@ class Backup(private val context: Context, private val db: AppDatabase) {
         /** Preference files kept (the main settings, source stats, watching totals, Your year). */
         private val PREF_FILES = listOf("zapp", "zapp_sources", "watch_log", "wrapped", "aired_episodes")
         /** Belong to this TV, not to you (an Axon account session is one device's; copying it to another would sign both out). */
-        private val THIS_TV_ONLY = setOf("installId", "lastUpdateCheck", "axonAccess", "axonRefresh", "axonExpires", "axonUser", "axonUserId")
+        private val THIS_TV_ONLY = setOf("installId", "lastUpdateCheck", "axonAccess", "axonRefresh", "axonExpires", "axonUser", "axonUserId", "axonVaultKey", "axonVaultSalt")
         /** Your own data in the database; channels, categories and guides come back from the provider. */
         private val TABLES = listOf("profiles", "playlists", "addons", "watch_progress", "library", "favorites", "live_prefs", "recent_channels")
         private val PLAYLIST_DATA = listOf("categories", "channels", "programmes", "programmes_staging")

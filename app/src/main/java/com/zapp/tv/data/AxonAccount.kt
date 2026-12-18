@@ -172,7 +172,11 @@ class AxonAccount(db: AppDatabase, private val http: OkHttpClient, private val s
                 val changed = id.isNotBlank() && id != userId()
                 settings.setAcctStrFor(ACCOUNT, "axonUser", email.trim())
                 settings.setAcctStrFor(ACCOUNT, "axonUserId", id)
-                if (changed) forgetAllLinks()
+                if (changed) {
+                    forgetAllLinks()
+                    forgetSetup()
+                }
+                unlockVault(password)
             }
         }
         autoLink(pid)
@@ -186,26 +190,32 @@ class AxonAccount(db: AppDatabase, private val http: OkHttpClient, private val s
         if (match != null) linkProfile(pid, match)
     }
 
-    /** The account's profiles. */
-    suspend fun profiles(): List<WebProfile> = withContext(Dispatchers.IO) {
+    /** One profile of the account as the website keeps it. [implicit]: the first profile before it has a row of its own. */
+    data class AccountProfile(val id: String, val name: String, val color: Int, val kids: Boolean, val order: Int, val implicit: Boolean)
+
+    /** The account's profiles, in their order. */
+    suspend fun accountProfiles(): List<AccountProfile> = withContext(Dispatchers.IO) {
         val text = rest("GET", listOf("kind" to "eq.profile", "deleted" to "eq.false", "select" to "key,data"))
         val a = runCatching { JSONArray(text) }.getOrDefault(JSONArray())
-        val out = ArrayList<Triple<Int, String, String>>()
+        val out = ArrayList<AccountProfile>()
         for (i in 0 until a.length()) {
             val o = a.optJSONObject(i) ?: continue
             val d = o.optJSONObject("data") ?: continue
             val name = d.str("name")
             if (name.isBlank()) continue
-            out.add(Triple(d.optInt("order"), o.optString("key"), name))
+            out.add(AccountProfile(o.optString("key"), name, d.optInt("color"), d.optBoolean("kids"), d.optInt("order"), false))
         }
-        if (out.none { it.second == "main" }) {
+        if (out.none { it.id == "main" }) {
             // The first profile may have no row of its own yet; the web version names it from the email.
             val fromEmail = user().substringBefore('@').replace(Regex("[._-]+"), " ").split(' ')
                 .joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }.take(18).ifBlank { "Me" }
-            out.add(Triple(-1, "main", fromEmail))
+            out.add(AccountProfile("main", fromEmail, 0, false, -1, true))
         }
-        out.sortedWith(compareBy({ it.first }, { it.third })).map { WebProfile(it.second, it.third) }
+        out.sortedWith(compareBy({ it.order }, { it.name }))
     }
+
+    /** The account's profiles, to choose from. */
+    suspend fun profiles(): List<WebProfile> = accountProfiles().map { WebProfile(it.id, it.name) }
 
     /** Links this TV profile to an account profile; the next sync merges the two. */
     suspend fun linkProfile(pid: Long, p: WebProfile) = lock.withLock {
@@ -232,8 +242,104 @@ class AxonAccount(db: AppDatabase, private val http: OkHttpClient, private val s
             clearSession()
             settings.setAcctStrFor(ACCOUNT, "axonUser", "")
             settings.setAcctStrFor(ACCOUNT, "axonUserId", "")
+            settings.setAcctSecretFor(ACCOUNT, "axonVaultKey", "")
+            settings.setAcctStrFor(ACCOUNT, "axonVaultSalt", "")
             forgetAllLinks()
+            forgetSetup()
         }
+    }
+
+    // ------------------------------------------------------------------ the key vault (add-ons and keys, scrambled with the account password)
+
+    private class SecretRow(val name: String, val salt: String, val iv: String, val ct: String)
+
+    private fun vaultKey(): ByteArray? = settings.acctSecretFor(ACCOUNT, "axonVaultKey").takeIf { it.isNotBlank() }?.let { AxonVault.unb64(it) }
+
+    /** Whether this TV can read and write the account's saved add-ons and keys (it can once signed in with the password). */
+    fun vaultOpen(): Boolean = signedIn() && vaultKey() != null
+
+    private fun secretRows(): List<SecretRow> {
+        val t = rest("GET", listOf("kind" to "eq.secret", "deleted" to "eq.false", "select" to "key,data")).trim()
+        val a = if (t.startsWith("[")) JSONArray(t) else JSONArray()
+        val out = ArrayList<SecretRow>()
+        for (i in 0 until a.length()) {
+            val o = a.optJSONObject(i) ?: continue
+            val d = o.optJSONObject("data") ?: continue
+            if (d.str("ct").isBlank() || d.str("iv").isBlank()) continue
+            out.add(SecretRow(o.optString("key"), d.str("salt"), d.str("iv"), d.str("ct")))
+        }
+        return out
+    }
+
+    /**
+     * Makes the vault key from the account password (used here and never kept; only the key made from it is, encrypted).
+     * False when the account has saved keys that this password doesn't open (say the password was changed since).
+     */
+    private fun unlockVault(password: String): Boolean {
+        settings.setAcctSecretFor(ACCOUNT, "axonVaultKey", "")
+        return try {
+            val rows = secretRows()
+            val base = rows.firstOrNull { it.name == "torbox" && it.salt.isNotBlank() } ?: rows.firstOrNull { it.salt.isNotBlank() }
+            val salt = base?.let { AxonVault.unb64(it.salt) } ?: AxonVault.newSalt()
+            val key = AxonVault.deriveKey(password, salt)
+            val opens = base == null || rows.any { AxonVault.open(key, it.iv, it.ct) != null }
+            if (opens) {
+                settings.setAcctSecretFor(ACCOUNT, "axonVaultKey", AxonVault.b64(key))
+                settings.setAcctStrFor(ACCOUNT, "axonVaultSalt", AxonVault.b64(salt))
+            }
+            opens
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Everything in the vault that this TV can open, by name ("torbox", "addons", "tmdb", "mdblist", …). */
+    suspend fun secrets(): Map<String, String> = withContext(Dispatchers.IO) {
+        val key = vaultKey() ?: return@withContext emptyMap()
+        secretRows().mapNotNull { r -> AxonVault.open(key, r.iv, r.ct)?.let { r.name to it } }.toMap()
+    }
+
+    /** Saves [value] under [name] in the vault (scrambled first). */
+    suspend fun saveSecret(name: String, value: String) = withContext(Dispatchers.IO) {
+        val key = vaultKey() ?: throw AxonAccountException("Sign in to your Axon account again to save keys to it.")
+        val (iv, ct) = AxonVault.seal(key, value)
+        val id = userId()
+        send(
+            listOf(
+                JSONObject().apply {
+                    if (id.isNotBlank()) put("user_id", id)
+                    put("kind", "secret"); put("key", name); put("device", device()); put("deleted", false)
+                    put("data", JSONObject().put("v", 1).put("salt", settings.acctStrFor(ACCOUNT, "axonVaultSalt")).put("iv", iv).put("ct", ct))
+                },
+            ),
+        )
+    }
+
+    /** Adds or changes a profile of the account. [pin]: the PIN's digits, saved the way the website saves them (a salted hash). */
+    suspend fun saveProfile(id: String, name: String, color: Int, kids: Boolean, order: Int, pin: String?) = withContext(Dispatchers.IO) {
+        val data = JSONObject().put("name", name.take(18)).put("color", color).put("kids", kids).put("order", order)
+        if (pin != null && pin.isNotBlank()) {
+            val salt = AxonVault.b64(ByteArray(8).also { java.security.SecureRandom().nextBytes(it) })
+            val hash = java.security.MessageDigest.getInstance("SHA-256").digest("$salt:$pin".toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            data.put("pin", JSONObject().put("salt", salt).put("hash", hash).put("len", pin.length))
+        } else {
+            data.put("pin", JSONObject.NULL)
+        }
+        val uid = userId()
+        send(
+            listOf(
+                JSONObject().apply {
+                    if (uid.isNotBlank()) put("user_id", uid)
+                    put("kind", "profile"); put("key", id); put("device", device()); put("deleted", false); put("data", data)
+                },
+            ),
+        )
+    }
+
+    /** What the add-ons, keys and profiles merge remembers about the account it last agreed with. */
+    private fun forgetSetup() {
+        listOf("axonAddonsSeen", "axonKeysSeen", "axonProfilesSeen").forEach { settings.setAcctStrFor(ACCOUNT, it, "") }
     }
 
     // ------------------------------------------------------------------ talking to the table

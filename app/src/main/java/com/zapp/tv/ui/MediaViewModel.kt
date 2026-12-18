@@ -571,6 +571,135 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         private set
     private var axonLastFlush = 0L
 
+    /** Set when something changed (an add-on, a key) while a sync was running: one more follows it. */
+    private var axonAgain = false
+
+    fun syncAxon(quiet: Boolean = false, everything: Boolean = false) {
+        if (!axon.signedIn()) return
+        if (axonSyncing) {
+            axonAgain = true
+            return
+        }
+        axonSyncing = true
+        if (!quiet) axonSyncStatus = if (everything) "Pulling everything from your Axon account…" else "Syncing with your Axon account…"
+        viewModelScope.launch {
+            try {
+                // Add-ons, keys and profiles first (they can link this profile), then what's been watched.
+                var setupError: String? = null
+                val setup = try {
+                    zapp.axonSetup.sync()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    setupError = e.message ?: "Couldn't reach your Axon account."
+                    null
+                }
+                val pid = settings.profileId
+                val s = if (axon.ready(pid)) (if (everything) axon.pullAgain(pid) else axon.sync(pid)) else null
+                val words = buildList {
+                    if (s != null) {
+                        if (s.progress > 0) add("${s.progress} in progress")
+                        if (s.watched > 0) add("${s.watched} watched")
+                        if (s.library > 0) add("${s.library} for your library")
+                        if (s.removed > 0) add("${s.removed} removed")
+                        if (s.sent > 0) add("${s.sent} sent to your account")
+                    }
+                    if (setup != null) addAll(setup.words())
+                }
+                axonSyncStatus = when {
+                    words.isNotEmpty() -> words.joinToString(", ").replaceFirstChar { it.uppercase() }
+                    setupError != null -> setupError
+                    setup?.note != null -> setup.note
+                    s == null -> "Choose which Axon account profile this one is."
+                    else -> "Up to date"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                axonSyncStatus = e.message ?: "Couldn't reach your Axon account."
+            } finally {
+                axonSyncing = false
+                axonVersion++
+                if (axonAgain) {
+                    axonAgain = false
+                    syncAxon(quiet = true)
+                }
+            }
+        }
+    }
+
+    /** Sends queued changes now, or (when [force] is false) at most about once a minute. */
+    fun flushNuvio(force: Boolean = true) {
+        val pid = settings.profileId
+        if (!nuvio.signedIn(pid) || nuvio.linkedProfile(pid) == 0) return
+        val now = System.currentTimeMillis()
+        if (!force && now - nuvioLastFlush < 60_000) return
+        nuvioLastFlush = now
+        viewModelScope.launch {
+            try {
+                nuvio.flush(pid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Stays queued; sent on the next sync or flush.
+            }
+        }
+    }
+
+    /** Back to Zapp after it was in the background. */
+    fun onAppResumed() {
+        val pid = settings.profileId
+        if (System.currentTimeMillis() - nuvio.lastSync(pid) > 2 * 60_000) syncNuvio(quiet = true)
+        if (System.currentTimeMillis() - axon.lastSync(pid) > 2 * 60_000) syncAxon(quiet = true)
+    }
+
+    fun loadNuvioProfiles() {
+        val pid = settings.profileId
+        if (!nuvio.signedIn(pid)) return
+        viewModelScope.launch {
+            try {
+                nuvioProfiles = nuvio.profiles(pid)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                nuvioSyncStatus = e.message
+            }
+        }
+    }
+
+    fun linkNuvioProfile(p: com.zapp.tv.data.NuvioSync.NuvioProfile) = viewModelScope.launch {
+        nuvio.linkProfile(settings.profileId, p)
+        nuvioVersion++
+        syncNuvio()
+    }
+
+    fun nuvioSignedInFromPhone() {
+        nuvioVersion++
+        loadNuvioProfiles()
+        syncNuvio()
+    }
+
+    fun disconnectNuvio() = viewModelScope.launch {
+        nuvio.signOut(settings.profileId)
+        nuvioSyncStatus = null
+        nuvioProfiles = emptyList()
+        nuvioVersion++
+    }
+
+    // ------------------------------------------------------------ Axon account (optional sign-in; syncs with the web version and the Mac app)
+
+    val axon = zapp.axon
+    var axonSyncStatus by mutableStateOf<String?>(null)
+        private set
+    var axonSyncing by mutableStateOf(false)
+        private set
+    /** Bumped when the Axon account connection changes, so screens re-read it. */
+    var axonVersion by mutableStateOf(0)
+        private set
+    var axonProfiles by mutableStateOf<List<com.zapp.tv.data.AxonAccount.WebProfile>>(emptyList())
+        private set
+    private var axonLastFlush = 0L
+
     fun syncAxon(quiet: Boolean = false, everything: Boolean = false) {
         val pid = settings.profileId
         if (axonSyncing || !axon.ready(pid)) return
@@ -933,6 +1062,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 val a = repo.addAddon(url)
                 message = "Installed ${a.manifest.name}"
                 onDone()
+                syncAxon(quiet = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -943,7 +1073,10 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun removeAddon(id: Long) = viewModelScope.launch { repo.removeAddon(id) }
+    fun removeAddon(id: Long) = viewModelScope.launch {
+        repo.removeAddon(id)
+        syncAxon(quiet = true)
+    }
 
     fun setEnabled(id: Long, enabled: Boolean) = viewModelScope.launch { repo.setEnabled(id, enabled) }
 

@@ -1370,7 +1370,7 @@ private fun AccountsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: (String
         }
 
         }
-        SettingsGroup("Axon account", axonSummary(mvm), collapsible = true, help = "Optional. Keeps Continue watching, watched and your Watchlist the same on the Axon website, the Mac app and this TV.") {
+        SettingsGroup("Axon account", axonSummary(mvm), collapsible = true, help = "Optional. Keeps Continue watching, watched, your Watchlist, add-ons, keys and profiles the same on the Axon website, the Mac app and this TV.") {
             AxonAccountSection(mvm) { onPhone("axon") }
         }
         SettingsGroup("Stremio", if (mvm.stremio.signedIn) mvm.settings.stremioUser.ifBlank { "Signed in" } else "Not connected", collapsible = true, help = "Brings over your Stremio library and Continue watching.") {
@@ -1516,8 +1516,8 @@ private fun AxonAccountSection(mvm: MediaViewModel, onPhone: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(
                     "Optional; Axon works fully without it. Sign in to the account you use on the Axon website and Mac app, and where you got to, " +
-                        "what you've watched and your Watchlist stay the same on every screen. Sign in on your phone; Axon keeps only the account " +
-                        "session, encrypted, never your password.",
+                        "what you've watched, your Watchlist, add-ons, TorBox, TMDB and MDBList keys and profiles stay the same on every screen. Sign in " +
+                        "on your phone; Axon keeps only the account session and a key made from your password, encrypted, never the password itself.",
                     color = ZappColors.Dim,
                     fontSize = TextSize.Small,
                     lineHeight = 17.sp,
@@ -1567,6 +1567,12 @@ private fun AxonAccountSection(mvm: MediaViewModel, onPhone: () -> Unit) {
             lineHeight = 17.sp,
         )
         mvm.axonSyncStatus?.let { Text(it, color = ZappColors.Faint, fontSize = TextSize.Small) }
+        SettingRow(
+            title = "Sync add-ons, keys and profiles",
+            body = "Brings across what the account has and sends what this TV has.",
+            value = SettingValue.Choice(if (mvm.axonSyncing) "Syncing…" else "Sync now"),
+            onClick = { mvm.syncAxon() },
+        )
     }
     if (mvm.axonProfiles.size > 1 || linked.isBlank()) {
         Text("Account profile", color = ZappColors.Faint, fontSize = TextSize.Small, modifier = Modifier.padding(top = 4.dp))
@@ -1587,7 +1593,9 @@ private fun AxonAccountSection(mvm: MediaViewModel, onPhone: () -> Unit) {
     )
     Text(
         "Syncs when Axon opens, when you switch profile, when you come back to Axon and every 30 minutes; " +
-            "what you watch is sent while you watch and when you pause or stop. Films and episodes only, never live TV.",
+            "what you watch is sent while you watch and when you pause or stop. Films and episodes only, never live TV. " +
+            "Add-ons, your TorBox, TMDB and MDBList keys and profiles are kept the same too: profiles are matched by name, a PIN goes up " +
+            "from this TV but not down, and looks and playback settings aren't carried (use a backup for those).",
         color = ZappColors.Faint,
         fontSize = TextSize.Small,
         lineHeight = 17.sp,

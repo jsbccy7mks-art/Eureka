@@ -1089,6 +1089,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                     }
                     val name = if (body.optString("debridService") == "pm") "Premiumize" else "TorBox"
                     showToast("$name connected from your phone")
+                    onAxonSetupChanged?.invoke()
                     return@withContext "$name is connected. Torrent sources will play through it."
                 }
                 "tmdb" -> {
@@ -1100,6 +1101,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                         fail("TMDB didn't accept that key. Copy it again from themoviedb.org/settings/api.")
                     }
                     showToast("TMDB connected from your phone")
+                    onAxonSetupChanged?.invoke()
                     return@withContext "TMDB is connected. Details pages now show cast photos, reviews and more."
                 }
                 "seekr" -> {
@@ -1180,6 +1182,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                         fail("MDBList didn't accept that key. Copy it again from mdblist.com/preferences.")
                     }
                     showToast("MDBList connected from your phone")
+                    onAxonSetupChanged?.invoke()
                     return@withContext "MDBList is connected. Details pages now show IMDb, Rotten Tomatoes, Metacritic and Letterboxd scores."
                 }
                 "stremio" -> {
@@ -1203,10 +1206,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                     }
                     onAxonSignedIn?.invoke()
                     showToast("Axon account signed in from your phone")
+                    val keysNote = if (zapp.axon.vaultOpen()) "" else " The keys saved in your account didn't open with that password, so add-ons and keys aren't brought across."
                     return@withContext if (zapp.axon.linkedProfile(pid).isNotBlank()) {
-                        "Signed in. Your Continue watching, watched list and Watchlist are syncing now."
+                        "Signed in. Your Continue watching, watched list, Watchlist, add-ons, keys and profiles are syncing now.$keysNote"
                     } else {
-                        "Signed in. On your TV, choose which Axon account profile to sync with."
+                        "Signed in. Your add-ons, keys and profiles are syncing now. On your TV, choose which Axon account profile to sync this one with.$keysNote"
                     }
                 }
                 "nuvio" -> {
@@ -1247,6 +1251,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                     if (link.isBlank()) fail("Paste the add-on install link first.")
                     val addon = zapp.media.addAddon(link)
                     showToast("Installed ${addon.manifest.name} from your phone")
+                    onAxonSetupChanged?.invoke()
                     return@withContext "Installed ${addon.manifest.name}. Its catalogues are on your TV now."
                 }
                 else -> fail("Choose Xtream login or M3U link.")
@@ -1269,6 +1274,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
 
     /** Set by the screen so an Axon account sign-in from the phone shows the profile choice and syncs. */
     var onAxonSignedIn: (() -> Unit)? = null
+
+    /** Something an Axon account carries (an add-on, a key) was just set up from the phone. */
+    var onAxonSetupChanged: (() -> Unit)? = null
 
     private fun fail(message: String): Nothing = throw IllegalStateException(message)
 
