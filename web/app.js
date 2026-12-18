@@ -13,10 +13,51 @@ const TORRENTIO = 'https://torrentio.strem.fun';
 const SESSION_KEY = 'axon.session';
 function keepSession(d) {
   session = { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600), user: { id: d.user.id, email: d.user.email } };
-  try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (e) {}
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); localStorage.removeItem(WHY_KEY); } catch (e) {}
+  nativeSession(session);
   return session;
 }
-function dropSession() { session = null; try { localStorage.removeItem(SESSION_KEY); } catch (e) {} }
+function dropSession(why) {
+  session = null;
+  try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+  nativeSession(null);
+  try { if (why) localStorage.setItem(WHY_KEY, why + ' (' + new Date().toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ')'); else localStorage.removeItem(WHY_KEY); } catch (e) {}
+}
+/** Axon for Mac also keeps the sign-in in a file of its own, written to disk at once: the app quits for an update
+ *  right after renewing it sometimes, and the page's storage may not have reached the disk yet. */
+const WHY_KEY = 'axon.signedOutWhy';
+const nativeCall = (cmd, args) => { const T = window.__TAURI__; return T && T.core && T.core.invoke ? T.core.invoke(cmd, args || {}) : null; };
+function nativeSession(s) {
+  try { const p = nativeCall('session_save', { json: s ? JSON.stringify(s) : '' }); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+}
+/** At start: whichever copy of the sign-in is newer (the page's storage or the file) is the one to use. */
+async function restoreNativeSession() {
+  try {
+    const p = nativeCall('session_load');
+    if (!p) return;
+    const raw = await p;
+    if (!raw) return;
+    const f = JSON.parse(raw);
+    if (!f || !f.refresh_token || !f.user || !f.user.id) return;
+    if (!session || (f.expires_at || 0) > (session.expires_at || 0)) {
+      session = f;
+      try { localStorage.setItem(SESSION_KEY, raw); } catch (e) {}
+    }
+  } catch (e) { /* the page's own copy is used */ }
+}
+/** Only a plain "that sign-in is finished" from Axon ends it; busy, offline and odd replies leave it to try again. */
+function signInIsDead(e) {
+  if (!e || !e.status || e.status < 400 || e.status > 403) return false;
+  const code = String(e.code || '').toLowerCase(), msg = String(e.message || '').toLowerCase();
+  return ['refresh_token_not_found', 'refresh_token_already_used', 'session_not_found', 'session_expired', 'invalid_grant', 'user_not_found', 'user_banned'].includes(code) ||
+    msg.includes('refresh token') || msg.includes('session');
+}
+function whyDead(e) {
+  const code = String(e.code || '').toLowerCase(), msg = String(e.message || '').toLowerCase();
+  if (code === 'refresh_token_already_used' || msg.includes('already used')) return "Axon said this sign-in's key had already been used (usually the app was closed while it was renewing, or another copy renewed it)";
+  if (code === 'refresh_token_not_found' || msg.includes('not found')) return "Axon didn't recognise the saved sign-in (it was signed out from the account, or it ran out)";
+  return 'Axon said the sign-in had ended (' + (e.status || '') + ' ' + (e.code || e.message || '').toString().slice(0, 60) + ')';
+}
 async function authCall(path, body, token) {
   const headers = { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' };
   if (token) headers.Authorization = 'Bearer ' + token;
@@ -51,7 +92,7 @@ async function token() {
             if (other.expires_at - 60 >= Date.now() / 1000) return;
             try { keepSession(await auth.refresh(other.refresh_token)); return; } catch (e2) { e = e2; }
           }
-          if (e.status && e.status < 500) { dropSession(); authView('in'); }
+          if (signInIsDead(e)) { dropSession(whyDead(e)); authView('in'); }
           throw e;
         }
       })().finally(() => { refreshing = null; });
@@ -61,6 +102,7 @@ async function token() {
   }
   return session.access_token;
 }
+window.axonSettle = async () => { if (refreshing) { try { await refreshing; } catch (e) { /* it's over either way */ } } await new Promise((r) => setTimeout(r, 400)); };
 async function rest(method, path, body, prefer) {
   const headers = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + await token() };
   if (body) headers['Content-Type'] = 'application/json';
@@ -186,6 +228,7 @@ function authView(mode = 'in') {
         <button class="btn primary block" id="go">${mode === 'up' ? 'Create account' : 'Sign in'}</button>
         <div class="msg" id="authMsg"></div>
       </form>
+      ${(() => { let w = ''; try { w = localStorage.getItem(WHY_KEY) || ''; } catch (e) {} return w ? `<p class="faint small" style="margin:12px 0 0">You were signed out: ${esc(w)}.</p>` : ''; })()}
     </div>
     ${mode === 'up' ? '<p class="faint small" style="text-align:center;margin-top:14px">Your password also locks your TorBox key, so keep it safe: if you lose it, you\'ll just need to add the key again.</p>' : ''}
   </div>`;
@@ -3089,7 +3132,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 32;
+const VERSION = 33;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -3108,6 +3151,7 @@ checkForUpdate();
 captureReturn();
 (async () => {
   try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { session = null; }
+  await restoreNativeSession();
   if (!session || !session.refresh_token) { session = null; authView('in'); return; }
   try { const last = localStorage.getItem('axon.profile.' + session.user.id); const t = last && localStorage.getItem('axon.theme.' + last); if (t) applyTheme(t); } catch (e) {}
   view.innerHTML = '<div class="spin" style="margin-top:40vh"></div>';

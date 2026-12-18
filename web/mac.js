@@ -172,6 +172,8 @@
     async updateInstall(progress) {
       const f = (m) => m.t === 'update' && progress && progress(m.mb);
       progressFns.add(f);
+      // Let a sign-in renewal that's under way finish and reach the disk before the app quits.
+      try { if (window.axonSettle) await window.axonSettle(); } catch (e) { /* carry on */ }
       try { await invoke('update_install'); } catch (e) { throw new Error(why(e)); } finally { progressFns.delete(f); }
     },
   };

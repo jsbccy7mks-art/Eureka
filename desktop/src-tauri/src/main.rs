@@ -160,6 +160,42 @@ fn stop_player() {
     }
 }
 
+/// The web version's sign-in, kept in a file of its own as well. It is written and flushed to disk before this returns, so the
+/// app quitting for an update right after a renewal can't leave the page's storage holding a key Axon has already used up.
+#[tauri::command]
+fn session_save(app: AppHandle, json: String) -> Result<(), String> {
+    use std::io::Write;
+    let dir = data_dir(&app)?;
+    let dest = dir.join("session.json");
+    if json.is_empty() {
+        let _ = std::fs::remove_file(&dest);
+        return Ok(());
+    }
+    if json.len() > 20_000 {
+        return Err("That sign-in is too big to keep.".to_string());
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let tmp = dir.join("session.json.tmp");
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(&tmp).map_err(|e| e.to_string())?;
+    f.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
+    f.sync_all().map_err(|e| e.to_string())?;
+    drop(f);
+    std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())
+}
+
+/// The sign-in kept by [session_save] ("" when there is none).
+#[tauri::command]
+fn session_load(app: AppHandle) -> String {
+    data_dir(&app).ok().and_then(|d| std::fs::read_to_string(d.join("session.json")).ok()).unwrap_or_default()
+}
+
 #[tauri::command]
 fn app_info() -> String {
     // "cmd": this build can be steered by the page (mpv_cmd), so Axon's own controls work on the player.
@@ -275,7 +311,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![app_info, mpv_status, mpv_install, lib_install, mpv_play, mpv_stop, mpv_osd, mpv_cmd, update_check, update_install])
+        .invoke_handler(tauri::generate_handler![app_info, session_save, session_load, mpv_status, mpv_install, lib_install, mpv_play, mpv_stop, mpv_osd, mpv_cmd, update_check, update_install])
         .build(tauri::generate_context!())
         .expect("Axon couldn't start")
         .run(|_app, event| {
