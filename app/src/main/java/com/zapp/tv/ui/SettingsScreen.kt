@@ -701,7 +701,7 @@ private fun AdvancedPlaybackSettings(vm: AppViewModel) {
     SettingsGroup("Advanced", if (on == 0) "Experimental, all off" else "$on on") {
         SettingRow(
             title = "Tell the decoder the frame rate",
-            body = "Many MKV files don't state their frame rate, so the video decoder guesses it. This finds it before the film starts and tells the decoder. Applies to the next film.",
+            body = "Many MKV files don't state their frame rate, so the video decoder guesses it. This finds it before the film starts and tells the decoder. On unless you switch it off, as long as Match frame rate is on. Applies to the next film.",
             value = SettingValue.Toggle(s.frameRateHint),
             onClick = { s.frameRateHint = !s.frameRateHint },
         )

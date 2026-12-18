@@ -10,6 +10,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -887,18 +890,44 @@ internal fun DetailsPanel(playback: Playback) {
     }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.tryRequest() }
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     SidePanel("Stream info") {
-        // A focusable holder so Back and the remote keep working while this panel is open.
+        // A focusable holder so Back and the remote keep working while this panel is open; Up and Down scroll
+        // the list when it is taller than the screen (the frame timing rows make it long).
         Box(
             Modifier
+                .fillMaxHeight()
                 .trackedFocusRequester(focus)
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        Key.DirectionDown -> {
+                            if (scroll.canScrollForward) scope.launch { scroll.animateScrollBy(150f) }
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            if (scroll.canScrollBackward) scope.launch { scroll.animateScrollBy(-150f) }
+                            true
+                        }
+                        else -> false
+                    }
+                }
                 .focusable(),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 rows.forEach { (label, value) ->
-                    Row {
-                        Text(label, color = ZappColors.Dim, fontSize = TextSize.Small, modifier = Modifier.width(120.dp))
-                        Text(value, fontSize = TextSize.Small, fontWeight = FontWeight.Medium)
+                    if (value.length > 20) {
+                        // A long value gets the whole width under its label instead of a thin column that wraps to many lines.
+                        Column {
+                            Text(label, color = ZappColors.Dim, fontSize = TextSize.Small)
+                            Text(value, fontSize = TextSize.Small, fontWeight = FontWeight.Medium)
+                        }
+                    } else {
+                        Row {
+                            Text(label, color = ZappColors.Dim, fontSize = TextSize.Small, modifier = Modifier.width(120.dp))
+                            Text(value, fontSize = TextSize.Small, fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
             }

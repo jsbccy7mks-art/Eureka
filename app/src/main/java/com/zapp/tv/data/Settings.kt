@@ -733,12 +733,14 @@ class Settings(context: Context) {
             prefs.edit().putBoolean("matchResolution", value).apply()
         }
 
-    // ---- Settings, Playback, Advanced: experimental, all off
+    // ---- Settings, Playback, Advanced: experimental (all off, except the frame rate hint, which follows Match frame rate)
 
-    private val frameRateHintState = mutableStateOf(prefs.getBoolean("frameRateHint", false))
+    // Until it's switched by hand it follows Match frame rate: that already measures the film's rate before it starts, so
+    // telling the decoder costs nothing. (With matching off it would add a wait of its own, so it stays off.)
+    private val frameRateHintState = mutableStateOf<Boolean?>(if (prefs.contains("frameRateHint")) prefs.getBoolean("frameRateHint", false) else null)
     /** Tell the video decoder the measured frame rate when the file itself states none. */
     var frameRateHint: Boolean
-        get() = frameRateHintState.value
+        get() = frameRateHintState.value ?: (frameRateMode != 0)
         set(value) {
             frameRateHintState.value = value
             prefs.edit().putBoolean("frameRateHint", value).apply()

@@ -39,7 +39,7 @@ object PictureFilter {
     /**
      * A sorting nudge: below zero puts a source after the others (the ready ones still lead).
      * Prefer Dolby Vision / Prefer HDR lift those versions above normal ones of the same quality
-     * (more than a trusted release or a good record, less than a step in quality).
+     * (more than a trusted release and a good record together, less than a step in quality).
      */
     fun bonus(context: Context, mode: Int, s: StreamItem): Int {
         val k = s.pictureKind
@@ -64,8 +64,11 @@ object PictureFilter {
         }
     }
 
-    const val FIRST = 500
-    const val SECOND = 250
+    // Both stay above the most that other nudges give a plain SDR source (a top release group 300 + a good record 180), so
+    // within one resolution a preferred picture always leads; and the first stays under a step in quality (a 1080p never
+    // jumps a 4K). The second is a little below the first, so Prefer HDR still puts HDR ahead of Dolby Vision and the reverse.
+    const val FIRST = 590
+    const val SECOND = 520
 
     /** Every choice, in the order the setting lists them (the number is what's saved). */
     val choices = listOf(0, 4, 5, 1, 2, 3)

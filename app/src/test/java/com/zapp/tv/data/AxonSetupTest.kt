@@ -75,9 +75,13 @@ class AxonSetupTest {
             server.put("secret", name, JSONObject().put("v", 1).put("salt", AxonVault.b64(salt)).put("iv", iv).put("ct", ct))
         }
 
+        private val keys = HashMap<String, ByteArray>()
+
+        /** What the website would read from the row: it makes the key from the password and the salt the row carries. */
         fun webValue(name: String): String? {
             val d = server.row("secret", name)?.takeIf { !it.getBoolean("deleted") }?.getJSONObject("data") ?: return null
-            return AxonVault.open(key, d.getString("iv"), d.getString("ct"))
+            val k = keys.getOrPut(d.getString("salt")) { AxonVault.deriveKey(password, AxonVault.unb64(d.getString("salt"))) }
+            return AxonVault.open(k, d.getString("iv"), d.getString("ct"))
         }
 
         fun webAddons(): List<JSONObject> {

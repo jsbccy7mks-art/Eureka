@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.93
+
+**Playback: the frame rate hint is on by default, Stream info fits the screen and scrolls, and Prefer HDR and Prefer Dolby Vision are firmer.**
+
+- Settings, Playback, Advanced, Tell the decoder the frame rate: now follows Match frame rate until you switch it by hand. With matching on (the default) the film's rate is found before it starts anyway, so telling the decoder costs no extra wait; with matching off it stays off. Switch it off yourself to keep it off whatever matching does.
+- Tunneled playback and the other Advanced switches stay off. Tunneling has frozen the picture or darkened the first Dolby Vision start on some Amlogic boxes, so it is yours to try, not a default.
+- Stream info (the player's side panel) no longer runs off the bottom of the screen: a long value goes under its label instead of wrapping in a thin column, and Up and Down scroll the list when it is still taller than the screen.
+- Prefer HDR and Prefer Dolby Vision now rank those versions above normal ones of the same resolution even when the normal one is from a top release group with a good record here (before, a strong normal release could still beat the second choice). The second choice stays above normal ones too, only a little behind the first. A 1080p still never jumps above a 4K for this.
+- Not tried on a real TV; it only builds and runs its tests here. Worth a look: play a film with Stream info open and scroll it with Up and Down; and, with Prefer HDR on, a title that has both HDR and normal versions.
+
 ## 0.99.92
 
 **One sign-in: with your Axon account signed in, add-ons, your TorBox, TMDB and MDBList keys and profiles match the Axon website and the Mac app.**

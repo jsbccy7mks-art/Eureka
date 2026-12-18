@@ -50,6 +50,12 @@ class DolbyVisionInfoTest {
         assertTrue(pf.bonusFor(5, 3, true, true) > 0)
         // Never more than a step in quality (1080p to 4K) with the other nudges on top.
         assertTrue(com.zapp.tv.data.PictureFilter.FIRST + 300 + 180 < 2160 - 1080)
+        // Firm: a preferred picture beats a normal one of the same quality even when the normal one is a top release
+        // group (300) with a good record here (180); and the second choice is only a little behind the first.
+        assertTrue(com.zapp.tv.data.PictureFilter.SECOND > 300 + 180)
+        assertTrue(com.zapp.tv.data.PictureFilter.FIRST > com.zapp.tv.data.PictureFilter.SECOND)
+        assertTrue(pf.bonusFor(5, 2, true, true) > 300 + 180)
+        assertTrue(pf.bonusFor(4, 1, true, true) > 300 + 180)
         // A screen without HDR still puts them last, as Auto does.
         assertTrue(pf.bonusFor(4, 2, false, false) < 0)
         // Every choice listed once.
