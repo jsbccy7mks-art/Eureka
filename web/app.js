@@ -54,6 +54,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 let session = null;
 let tmdbKey = '', mdbKey = ''; // TMDB and MDBList keys (optional extras), kept encrypted in the account like the TorBox key
+let nuvioSessions = {};   // Nuvio sign-ins by Axon profile id (kept encrypted in the account)
 let tbKey = null;          // TorBox key, only ever in memory (the account holds it encrypted)
 let password = null;       // only between signing in/up and finishing setup, then forgotten
 
@@ -112,6 +113,7 @@ async function unlock(pass) {
       if (r.key === 'addons') userAddons = JSON.parse(plain);
       if (r.key === 'tmdb') tmdbKey = plain;
       if (r.key === 'mdblist') mdbKey = plain;
+      if (r.key.startsWith('nuvio:') && plain) nuvioSessions[r.key.slice(6)] = JSON.parse(plain);
       opened = true;
     } catch (e) {}
   }
@@ -266,7 +268,7 @@ function setupView(fromSettings = false) {
 async function signOut() {
   if (session) await auth.signOut(session.access_token).catch(() => {});
   await idbClear();
-  dropSession(); tbKey = null; tmdbKey = ''; mdbKey = ''; if (window.AxonTmdb) AxonTmdb.setKeys('', ''); password = null;
+  dropSession(); tbKey = null; tmdbKey = ''; mdbKey = ''; nuvioSessions = {}; if (window.AxonTmdb) AxonTmdb.setKeys('', ''); password = null;
   profile = null; profiles = []; progress.rows = null; library.rows = null;
   applyTheme('aurora');
   authView('in');
@@ -354,6 +356,7 @@ async function useProfile(p) {
   profile = p;
   try { localStorage.setItem(lastProfileKey(), p.id); } catch (e) {}
   progress.rows = null; library.rows = null;
+  if (window.AxonNuvio) setTimeout(() => AxonNuvio.auto(), 1500);
   let theme = null;
   try { theme = localStorage.getItem('axon.theme.' + p.id); } catch (e) {}
   applyTheme(theme || 'aurora');
@@ -477,7 +480,7 @@ const library = {
     if (this.rows && !force) return this.rows;
     try {
       const list = await rest('GET', `sync_items?kind=eq.library&deleted=eq.false&${mine()}&select=key,data,updated_at&order=updated_at.desc&limit=300`);
-      this.rows = new Map((list || []).map((r) => [unpk(r.key), { ...r.data, at: Date.parse(r.updated_at) }]));
+      this.rows = new Map((list || []).map((r) => [unpk(r.key), { ...r.data, at: (r.data && r.data.lw) || Date.parse(r.updated_at) }]));
     } catch (e) { this.rows = this.rows || new Map(); }
     return this.rows;
   },
@@ -487,6 +490,7 @@ const library = {
     const on = !this.has(m.id);
     const data = { type: m.type, name: m.name, poster: m.poster || '', background: m.background || '', aid: m.aid || null };
     if (on) this.rows.set(m.id, { ...data, at: Date.now() }); else this.rows.delete(m.id);
+    if (window.AxonNuvio) AxonNuvio.queueLibrary(m, on);
     try { await rest('POST', 'sync_items?on_conflict=user_id,kind,key', { user_id: session.user.id, kind: 'library', key: pk(m.id), device: 'web', deleted: !on, data }, 'resolution=merge-duplicates,return=minimal'); }
     catch (e) { toast("Couldn't save that. Try again."); }
     toast(on ? 'Added to your Watchlist' : 'Removed from your Watchlist');
@@ -505,7 +509,7 @@ const progress = {
     if (this.rows && !force) return this.rows;
     try {
       const list = await rest('GET', `sync_items?kind=eq.progress&deleted=eq.false&${mine()}&select=key,data,updated_at&order=updated_at.desc&limit=300`);
-      this.rows = new Map((list || []).map((r) => [unpk(r.key), { ...r.data, at: Date.parse(r.updated_at) }]));
+      this.rows = new Map((list || []).map((r) => [unpk(r.key), { ...r.data, at: (r.data && r.data.lw) || Date.parse(r.updated_at) }]));
     } catch (e) { this.rows = this.rows || new Map(); }
     return this.rows;
   },
@@ -520,6 +524,7 @@ const progress = {
     if (!session || !profile || !(dur > 0) || pos < 5) return;
     const b = this.body(item, pos, dur, release);
     if (this.rows) this.rows.set(item.id, { ...b.data, at: Date.now() });
+    if (window.AxonNuvio) AxonNuvio.queueProgress(item, pos, dur, b.data.watched);
     const url = `${SUPABASE_URL}/rest/v1/sync_items?on_conflict=user_id,kind,key`;
     if (leaving) {
       // The page is closing: no time to renew the sign-in, so send with what we have and let it go.
@@ -539,13 +544,16 @@ const progress = {
       const bodies = sorted.map((it) => { const d = secs || (it.type === 'series' ? 2700 : 5400); const b = this.body(it, d, d); b.data.watched = true; return b; });
       // The later episode counts as the more recent one.
       bodies.forEach((b, i) => this.rows.set(unpk(b.key), { ...b.data, at: Date.now() + i }));
+      if (window.AxonNuvio) AxonNuvio.queueWatched(sorted, true);
       try { await rest('POST', 'sync_items?on_conflict=user_id,kind,key', bodies, 'resolution=merge-duplicates,return=minimal'); } catch (e) {}
       return;
     }
     for (const it of items) this.rows.delete(it.id);
+    if (window.AxonNuvio) AxonNuvio.queueWatched(items, false);
     await Promise.all(items.map((it) => rest('PATCH', `sync_items?kind=eq.progress&key=eq.${encodeURIComponent(pk(it.id))}`, { deleted: true }, 'return=minimal').catch(() => {})));
   },
   async remove(metaId) {
+    if (window.AxonNuvio) AxonNuvio.queueRemoval(metaId);
     if (this.rows) for (const [k, v] of this.rows) if (v.metaId === metaId) this.rows.delete(k);
     const id = encodeURIComponent(pk(metaId));
     try { await rest('PATCH', `sync_items?kind=eq.progress&or=(key.eq.${id},key.like.${id}:*)`, { deleted: true }, 'return=minimal'); } catch (e) {}
@@ -1260,6 +1268,8 @@ function settingsView() {
       <div class="field"><label for="tmdbKey">TMDB key ${tmdbKey ? '<span class="badge ready">Saved</span>' : ''}</label><input id="tmdbKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${tmdbKey ? 'Paste a new one to change it' : 'Free at themoviedb.org, under API settings'}"></div>
       <div class="field"><label for="mdbKey">MDBList key ${mdbKey ? '<span class="badge ready">Saved</span>' : ''}</label><input id="mdbKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${mdbKey ? 'Paste a new one to change it' : 'Free at mdblist.com, for IMDb and Rotten Tomatoes scores'}"></div>
       <button class="btn block" id="keysSave">Save keys</button>${tmdbKey || mdbKey ? '<button class="btn block" id="keysClear" style="margin-top:8px">Remove both keys</button>' : ''}<div class="msg" id="keysMsg"></div></div>
+    <h2>Nuvio</h2>
+    <div class="card" id="nuvioCard"></div>
     <h2>Backup</h2>
     <div class="card"><div class="faint small" style="margin-bottom:12px">Bring over what you set up on the TV: add-ons, your TorBox key, profiles, Watchlist and Continue watching.</div><button class="btn block" id="bkrestore">Restore from an Axon backup</button></div>
     <h2>Account</h2>
@@ -1307,10 +1317,97 @@ function settingsView() {
   const kc = $('keysClear'); if (kc) kc.onclick = async () => { try { await saveExtraKeys('', ''); toast('Removed'); settingsView(); } catch (e) { toast("Couldn't remove them."); } };
   const sr = $('statsReset'); if (sr) sr.onclick = () => { resetStats(); toast('Forgotten'); };
   if (window.AxonDesktop) macCard();
+  nuvioCard();
   view.querySelectorAll('[data-pl]').forEach((b) => b.onclick = () => {
     setPlayerChoice(b.dataset.pl);
     view.querySelectorAll('[data-pl]').forEach((x) => x.classList.toggle('on', x === b));
   });
+}
+
+// ------------------------------------------------------------------ Nuvio sync (Settings)
+function nuvioAgo(t) {
+  if (!t) return 'not yet';
+  const s = Math.round((Date.now() - t) / 1000);
+  return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : new Date(t).toLocaleDateString();
+}
+function nuvioCard() {
+  const box = $('nuvioCard'); if (!box || !window.AxonNuvio) return;
+  const st = AxonNuvio.status();
+  if (!st.connected) {
+    box.innerHTML = `<div class="faint small" style="margin-bottom:12px">Sign in to your Nuvio account and Continue watching, watched episodes and your Watchlist stay the same here, in Nuvio and on the TV. Films and episodes only. Your password is used once and not kept.</div>
+      <button class="btn block" id="nvConnect">Connect Nuvio</button>`;
+    $('nvConnect').onclick = () => nuvioSheet();
+    return;
+  }
+  if (!st.profileIndex) {
+    box.innerHTML = `<div><b>Connected</b><div class="faint small">${esc(st.user)}</div></div><div class="faint small" style="margin:12px 0">Choose which Nuvio profile this profile syncs with.</div><button class="btn primary block" id="nvPick">Choose Nuvio profile</button>`;
+    $('nvPick').onclick = () => nuvioPick();
+    return;
+  }
+  box.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><div><b>Syncing with ${esc(st.profileName || 'Nuvio profile ' + st.profileIndex)}</b><div class="faint small">${esc(st.user)}</div></div><span class="badge ready">On</span></div>
+    <div class="faint small" style="margin:10px 0 14px">Last synced ${nuvioAgo(st.last)}${st.pending ? ` · ${st.pending} change${st.pending === 1 ? '' : 's'} waiting to send` : ''}</div>
+    <button class="btn block" id="nvNow">Sync now</button>
+    <button class="btn block" id="nvProf" style="margin-top:8px">Change Nuvio profile</button>
+    <button class="btn block" id="nvOff" style="margin-top:8px">Disconnect</button><div class="msg" id="nvMsg"></div>`;
+  $('nvNow').onclick = async () => {
+    $('nvNow').disabled = true; msg($('nvMsg'), 'work', 'Syncing…');
+    try { const c = await AxonNuvio.sync(); progress.rows = null; library.rows = null; toast(nuvioSummary(c)); nuvioCard(); }
+    catch (e) { msg($('nvMsg'), 'err', e.message === 'locked' ? 'Unlock Axon first.' : e.message || "Couldn't sync."); $('nvNow').disabled = false; }
+  };
+  $('nvProf').onclick = () => nuvioPick();
+  $('nvOff').onclick = async () => {
+    $('nvOff').disabled = true;
+    try { await AxonNuvio.signOut(); toast('Disconnected from Nuvio'); } catch (e) { toast("Couldn't disconnect."); }
+    nuvioCard();
+  };
+}
+function nuvioSummary(c) {
+  const bits = [];
+  const got = (c.progress || 0) + (c.watched || 0) + (c.library || 0);
+  if (got) bits.push(`${got} from Nuvio`);
+  if (c.sent) bits.push(`${c.sent} sent`);
+  if (c.removed) bits.push(`${c.removed} removed`);
+  return bits.length ? 'Synced: ' + bits.join(', ') : 'Nuvio is up to date';
+}
+/** Runs the first sync after connecting, with a message in [el]. */
+async function nuvioFirstSync(el) {
+  msg(el, 'work', 'Syncing with Nuvio. The first time can take a minute…');
+  const c = await AxonNuvio.sync();
+  progress.rows = null; library.rows = null;
+  closeSheet(); toast(nuvioSummary(c)); settingsView();
+}
+async function nuvioSheet() {
+  if (!(await idbGet('vault:' + session.user.id))) { unlockView(); return; }
+  openSheet(`<h2 style="margin-top:0">Connect Nuvio</h2>
+    <p class="dim small">Use the email and password of your Nuvio account. They're used once to sign in and not kept.</p>
+    <div class="field"><label for="nvEmail">Email</label><input id="nvEmail" type="email" autocomplete="email" autocapitalize="off" spellcheck="false"></div>
+    <div class="field"><label for="nvPass">Password</label><input id="nvPass" type="password" autocomplete="current-password"></div>
+    <div class="field"><label for="nvServer">Server (only if you host your own)</label><input id="nvServer" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="api.nuvio.tv"></div>
+    <button class="btn primary block" id="nvGo">Connect</button><div class="msg" id="nvSheetMsg"></div>`);
+  $('nvGo').onclick = async () => {
+    const email = $('nvEmail').value.trim(), pass = $('nvPass').value, server = $('nvServer').value.trim();
+    if (!email || !pass) { msg($('nvSheetMsg'), 'err', 'Type your Nuvio email and password.'); return; }
+    $('nvGo').disabled = true; msg($('nvSheetMsg'), 'work', 'Signing in…');
+    try {
+      const list = await AxonNuvio.signIn(server, email, pass);
+      if (AxonNuvio.status().profileIndex) await nuvioFirstSync($('nvSheetMsg')); else nuvioPick(list);
+    } catch (e) { msg($('nvSheetMsg'), 'err', e.message === 'locked' ? 'Unlock Axon first.' : e.message || "Couldn't connect."); $('nvGo').disabled = false; }
+  };
+}
+async function nuvioPick(list) {
+  try { if (!list) { toast('Loading Nuvio profiles…'); list = await AxonNuvio.profiles(); } }
+  catch (e) { toast(e.message || "Couldn't load Nuvio profiles."); return; }
+  const cur = AxonNuvio.status().profileIndex;
+  openSheet(`<h2 style="margin-top:0">Which Nuvio profile?</h2>
+    <p class="dim small">${esc(profile.name)} here syncs with this Nuvio profile.</p>
+    <div class="field"><label for="nvProfile">Nuvio profile</label><select id="nvProfile">${list.map((p) => `<option value="${p.index}"${p.index === cur ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+    <button class="btn primary block" id="nvUse">Use this profile</button><div class="msg" id="nvPickMsg"></div>`);
+  $('nvUse').onclick = async () => {
+    const p = list.find((x) => String(x.index) === $('nvProfile').value); if (!p) return;
+    $('nvUse').disabled = true;
+    try { await AxonNuvio.link(p); await nuvioFirstSync($('nvPickMsg')); }
+    catch (e) { msg($('nvPickMsg'), 'err', e.message || "Couldn't sync."); $('nvUse').disabled = false; }
+  };
 }
 
 function adultLockSheet() {
@@ -2779,7 +2876,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 29;
+const VERSION = 30;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
