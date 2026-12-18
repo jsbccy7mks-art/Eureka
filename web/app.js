@@ -349,10 +349,20 @@ async function useProfile(p) {
   try { theme = localStorage.getItem('axon.theme.' + p.id); } catch (e) {}
   applyTheme(theme || 'aurora');
   $('me').innerHTML = avatar(p, 32);
-  setting.get('player').then((v) => { if (v) try { localStorage.setItem('axon.player.' + p.id, v); } catch (e) {} });
-  for (const n of Object.keys(PREFS)) setting.get(n).then((v) => { if (v != null) try { localStorage.setItem(`axon.pref.${p.id}.${n}`, JSON.stringify(v)); } catch (e) {} });
-  setting.get('allSources').then((v) => { if (v != null) try { localStorage.setItem('axon.allsrc.' + p.id, v ? '1' : '0'); } catch (e) {} });
-  setting.get('theme').then((t) => { if (t && t !== theme) { applyTheme(t); try { localStorage.setItem('axon.theme.' + p.id, t); } catch (e) {} } });
+  // This profile's settings, from the account, in one request.
+  rest('GET', `sync_items?kind=eq.setting&deleted=eq.false&${mine()}&select=key,data`).then((rows) => {
+    if (profile !== p) return;
+    for (const r of rows || []) {
+      const n = unpk(r.key), v = r.data && r.data.value;
+      if (v == null) continue;
+      try {
+        if (n === 'player') localStorage.setItem('axon.player.' + p.id, v);
+        else if (n === 'allSources') localStorage.setItem('axon.allsrc.' + p.id, v ? '1' : '0');
+        else if (n === 'theme') { if (v !== theme) { applyTheme(v); localStorage.setItem('axon.theme.' + p.id, v); } }
+        else if (n in PREFS) localStorage.setItem(`axon.pref.${p.id}.${n}`, JSON.stringify(v));
+      } catch (e) {}
+    }
+  }).catch(() => {});
 }
 
 /** After signing in: who's watching (when there's a choice), then Home. */
@@ -511,6 +521,21 @@ const progress = {
     }
     try { await rest('POST', 'sync_items?on_conflict=user_id,kind,key', b, 'resolution=merge-duplicates,return=minimal'); } catch (e) {}
   },
+  /** Marks films or episodes (movieItem / episodeItem objects) as watched, or as not watched. */
+  async mark(items, on, secs = 0) {
+    if (!session || !profile || !items.length) return;
+    await this.load();
+    if (on) {
+      const sorted = [...items].sort((a, b) => (a.season || 0) - (b.season || 0) || (a.episode || 0) - (b.episode || 0));
+      const bodies = sorted.map((it) => { const d = secs || (it.type === 'series' ? 2700 : 5400); const b = this.body(it, d, d); b.data.watched = true; return b; });
+      // The later episode counts as the more recent one.
+      bodies.forEach((b, i) => this.rows.set(unpk(b.key), { ...b.data, at: Date.now() + i }));
+      try { await rest('POST', 'sync_items?on_conflict=user_id,kind,key', bodies, 'resolution=merge-duplicates,return=minimal'); } catch (e) {}
+      return;
+    }
+    for (const it of items) this.rows.delete(it.id);
+    await Promise.all(items.map((it) => rest('PATCH', `sync_items?kind=eq.progress&key=eq.${encodeURIComponent(pk(it.id))}`, { deleted: true }, 'return=minimal').catch(() => {})));
+  },
   async remove(metaId) {
     if (this.rows) for (const [k, v] of this.rows) if (v.metaId === metaId) this.rows.delete(k);
     const id = encodeURIComponent(pk(metaId));
@@ -539,7 +564,12 @@ function upNextFor(m) {
   const mineRows = [...(progress.rows || new Map()).values()].filter((r) => r.metaId === m.id).sort((a, b) => b.at - a.at);
   const last = mineRows[0];
   if (last && !last.watched) { const v = eps.find((x) => x.season === last.season && x.episode === last.episode); if (v) return { v, resume: last.pos, started: true }; }
-  if (last) { const v = nextEpisode(m, last.season, last.episode); if (v) return { v, resume: 0, started: true }; }
+  if (last) {
+    // After the last one you finished: the next episode you haven't watched.
+    let v = nextEpisode(m, last.season, last.episode);
+    while (v) { const p = progress.get(episodeItem(m, v).id); if (!p || !p.watched) break; v = nextEpisode(m, v.season, v.episode); }
+    if (v) return { v, resume: 0, started: true };
+  }
   const v = eps.filter((x) => x.season > 0).sort((a, b) => a.season - b.season || a.episode - b.episode)[0];
   return v ? { v, resume: 0, started: false } : null;
 }
@@ -893,7 +923,7 @@ function wideCard(c, i) {
   const sub = c.item.type === 'series' ? (c.next ? 'Next · ' : '') + epCode(c.item.season, c.item.episode) + (c.item.epName ? ' · ' + c.item.epName : '') : (r ? minsLeft(r.dur - r.pos) : '');
   const m = { id: c.item.metaId, background: c.item.background, poster: c.item.poster, name: c.item.name };
   return `<div class="cw" data-i="${i}"><div class="img">${pic(c.item.aid ? (m.background || m.poster) : art.bg(m), 'bg')}<div class="cwshade"></div>${c.item.aid ? `<div class="cwlogo logo none"><span class="logotext">${esc(m.name)}</span></div>` : logoHtml(m, 'cwlogo')}
-    <span class="playmark">${icon.play}</span><button class="x" data-x="${i}" aria-label="Remove from Continue watching">×</button>${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
+    <button class="x" data-x="${i}" aria-label="Remove from Continue watching">×</button>${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
     <div class="t">${esc(c.item.name)}</div><div class="s">${esc(sub)}</div></div>`;
 }
 async function drawContinue(rowId = 'r0', boxId = 'cw') {
@@ -904,9 +934,11 @@ async function drawContinue(rowId = 'r0', boxId = 'cw') {
   row.querySelectorAll('.cw').forEach((el) => el.onclick = (ev) => {
     const c = items[Number(el.dataset.i)];
     if (ev.target.closest('.x')) { ev.stopPropagation(); progress.remove(c.item.metaId); el.remove(); if (!row.children.length) $(boxId).hidden = true; return; }
-    startPlay(c.item);
+    openDetails(c.item);
   });
 }
+/** A Continue watching card opens the title's page; Resume (or the episode up next) is its main button. */
+function openDetails(item) { go(titleLink({ aid: item.aid, type: item.type, id: item.metaId })); }
 
 async function drawBecause() {
   const rows = await progress.load();
@@ -1012,6 +1044,22 @@ function settingsView() {
       <div class="field"><label for="maxq">Highest quality</label><select id="maxq">${[[0, 'Best available'], [1080, '1080p'], [720, '720p']].map(([k, n]) => `<option value="${k}"${Number(pref('maxq')) === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
       <button class="btn block" id="statsReset">Forget how sources did here</button>
       <div class="faint small" style="margin-top:8px">Axon learns which add-ons and release groups start well on this device and nudges them up, and the ones that fail down.</div></div>
+    <h2>Episodes and endings</h2>
+    <div class="card">
+      <div class="field"><label for="skipIntro">Skip intros</label><select id="skipIntro">${[['off', 'Off'], ['button', 'Show a button'], ['auto', 'Skip by itself']].map(([k, n]) => `<option value="${k}"${pref('skipIntro') === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="field"><label for="skipRecap">Skip recaps</label><select id="skipRecap">${[['off', 'Off'], ['button', 'Show a button'], ['auto', 'Skip by itself']].map(([k, n]) => `<option value="${k}"${pref('skipRecap') === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="faint small">Intro, recap and credits timings come from IntroDB, a community list. Not every episode is in it.</div>
+      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="nextep" ${pref('nextep') !== false ? 'checked' : ''}><span>Autoplay next episode<small>When the credits start (or the episode ends), the next one starts after a 10 second countdown. Cancel stops it.</small></span></label>
+      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="suggest" ${pref('suggest') !== false ? 'checked' : ''}><span>Suggestions at the end<small>When a film or the last episode ends, shows more to watch.</small></span></label>
+      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="spoiler" ${pref('spoiler') === true ? 'checked' : ''}><span>Spoiler shield<small>Blurs the pictures of episodes you haven't started and hides their stories until you tap Show story.</small></span></label></div>
+    <h2>Subtitles and sound</h2>
+    <div class="card">
+      <label class="toggle"><input type="checkbox" id="subs" ${pref('subs') !== false ? 'checked' : ''}><span>Subtitles on for films and series<small>Turns subtitles on by themselves when there are some in your language.</small></span></label>
+      <div class="field" style="margin-top:14px"><label for="subLang">Subtitle language</label><select id="subLang">${AxonPlayer.langOptions(pref('subLang') || 'en')}</select></div>
+      <div class="field"><label for="audioLang">Sound language</label><select id="audioLang">${AxonPlayer.langOptions(pref('audioLang') || '', 'As the file starts')}</select></div>
+      ${AxonPlayer.styleFields('st')}
+      <div class="subprev"><span id="subPrev" style="${AxonPlayer.previewCss()}">This is how subtitles look.</span></div>
+      <div class="faint small">Applies to text subtitles. Ones that carry their own look (some anime) keep it.</div></div>
     ${window.AxonDesktop ? '<h2>Axon for Mac</h2><div class="card" id="macCard"><div class="faint small">Checking…</div></div>' : ''}
     <h2>TorBox</h2>
     <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><div><b>${tbKey ? 'Linked' : 'Not linked'}</b><div class="faint small">Streams and downloads come from your TorBox account.</div></div>${tbKey ? '<span class="badge ready">Ready</span>' : ''}</div>
@@ -1043,7 +1091,9 @@ function settingsView() {
   const aps = $('apinset'); if (aps) aps.onclick = () => adultLockSheet();
   view.querySelectorAll('[data-ma]').forEach((b) => b.onclick = () => addonManage(userAddons[Number(b.dataset.ma)]));
   const as = $('allsrc'); if (as) as.onchange = () => setShowAllSources(as.checked);
-  for (const n of ['autoplay', 'same', 'trusted']) { const el = $(n); if (el) el.onchange = () => setPref(n, el.checked); }
+  for (const n of ['autoplay', 'same', 'trusted', 'spoiler', 'nextep', 'suggest', 'subs']) { const el = $(n); if (el) el.onchange = () => setPref(n, el.checked); }
+  for (const n of ['skipIntro', 'skipRecap', 'subLang', 'audioLang']) { const el = $(n); if (el) el.onchange = () => setPref(n, el.value); }
+  if ($('stSize')) AxonPlayer.wireStyle('st', () => { $('subPrev').style.cssText = AxonPlayer.previewCss(); });
   const pic = $('pic'); if (pic) pic.onchange = () => setPref('picture', pic.value);
   const mq = $('maxq'); if (mq) mq.onchange = () => setPref('maxq', Number(mq.value));
   const sr = $('statsReset'); if (sr) sr.onclick = () => { resetStats(); toast('Forgotten'); };
@@ -1330,13 +1380,14 @@ async function drawTitle(m, type, id) {
     <div class="page">
       <div class="dact"><button class="btn primary big" id="play">${icon.play} Play</button>
         <button class="iconbtn lg" id="dl" aria-label="Download">${icon.download}</button>
-        <button class="iconbtn lg" id="add" aria-label="Watchlist">${library.has(m.id) ? icon.check : icon.plus}</button></div>
-      <div id="resumeNote" class="faint small"></div>
+        <button class="iconbtn lg" id="add" aria-label="Watchlist">${library.has(m.id) ? icon.check : icon.plus}</button>
+        ${type === 'series' ? '' : `<button class="iconbtn lg" id="seen" aria-label="Mark as watched">${icon.eye}</button>`}</div>
+      <div id="resumeNote" class="faint small"></div><button class="linkbtn" id="fromStart" hidden>Watch from the start</button>
       <div data-fetches="${esc(m.id)}"></div>
       ${showAllSources() ? '<div id="srcs"></div>' : ''}
       <p class="desc clamp" id="desc">${esc(m.description || '')}</p>
       ${director.length || cast.length ? `<div class="people">${director.length ? `<div><span class="faint">Director</span> ${esc(director.join(', '))}</div>` : ''}${cast.length ? `<div><span class="faint">Starring</span> ${esc(cast.slice(0, 5).join(', '))}</div>` : ''}</div>` : ''}
-      ${type === 'series' ? '<h2>Episodes</h2><div class="chips" id="seasons"></div><div id="eps"></div>' : ''}
+      ${type === 'series' ? `<div class="h2row"><h2>Episodes</h2><button class="moreb" id="seasonMore" aria-label="Season options">${icon.more}</button></div><div class="chips" id="seasons"></div><div id="eps"></div>` : ''}
       ${trailer ? `<h2>Trailer</h2><div class="trailer" id="trailer" data-yt="${esc(trailer)}"><img src="https://i.ytimg.com/vi/${esc(trailer)}/hqdefault.jpg" alt="" loading="lazy"><span class="playmark big">${icon.play}</span></div>` : ''}
       ${cast.length ? `<h2>Cast</h2><div class="chips">${cast.map((c) => `<button data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
       <div id="more"></div>
@@ -1351,25 +1402,42 @@ async function drawTitle(m, type, id) {
   if (g && !m.aid) $('more').outerHTML = rowSection('More like this', () => catalog(type, 'top', `genre=${encodeURIComponent(g)}`), { skip: m.id, see: seeLink('c', type, 'top', `genre=${encodeURIComponent(g)}`, `More ${g}`) });
 
   if (type !== 'series') {
-    const item = movieItem(m), p = progress.get(id);
-    if (p && !p.watched && p.pos > 30) { $('play').innerHTML = `${icon.play} Resume`; $('resumeNote').textContent = `Stopped at ${clock(p.pos)} · ${minsLeft(p.dur - p.pos)}`; }
+    const item = movieItem(m);
+    const paintFilm = () => {
+      const p = progress.get(id), resume = p && !p.watched && p.pos > 30;
+      $('play').innerHTML = `${icon.play} ${resume ? 'Resume' : 'Play'}`;
+      $('resumeNote').textContent = resume ? `Stopped at ${clock(p.pos)} · ${minsLeft(p.dur - p.pos)}` : p && p.watched ? 'Watched' : '';
+      $('fromStart').hidden = !resume;
+      const seen = $('seen'); if (seen) { const done = !!(p && p.watched); seen.classList.toggle('on', done); seen.setAttribute('aria-label', done ? 'Mark as unwatched' : 'Mark as watched'); seen.title = done ? 'Watched: tap to undo' : 'Mark as watched'; }
+    };
+    paintFilm();
     $('play').onclick = () => startPlay(item);
+    $('fromStart').onclick = () => startPlay({ ...item, fromStart: true });
+    const seen = $('seen');
+    if (seen) seen.onclick = async () => { const on = !(progress.get(id) || {}).watched; await progress.mark([item], on, runtimeSecs(m.runtime)); paintFilm(); toast(on ? 'Marked as watched' : 'Marked as unwatched'); };
     $('dl').onclick = () => downloads(item);
     if (showAllSources()) sourcesList(item);
     return;
   }
   const eps = (m.videos || []).filter((v) => v.season != null && v.episode != null);
   const seasons = [...new Set(eps.map((v) => v.season))].sort((a, b) => (a || 99) - (b || 99));
-  const u = upNextFor(m);
-  // The episode the Play button and the sources list are about (the one up next, or the one you tapped).
+  let u = upNextFor(m);
+  const eid = (v) => episodeItem(m, v).id;
+  const stateOf = (v) => progress.get(eid(v));
+  // Spoiler shield: the picture and story of an episode you haven't started stay hidden until you ask.
+  const revealed = new Set();
+  const shielded = (v) => { if (pref('spoiler') !== true || revealed.has(eid(v))) return false; const p = stateOf(v); return !p || (!p.watched && p.pos < 60); };
+  // The episode the Play button and the sources list are about (the one up next, or the one you picked).
   let sel = u ? u.v : null;
   const showSel = (v, scroll) => {
     sel = v;
-    const p = progress.get(`${m.id}:${v.season}:${v.episode}`);
+    const p = stateOf(v);
     const resume = p && !p.watched && p.pos > 30 ? p.pos : 0;
     const isNext = u && v === u.v;
     $('play').innerHTML = `${icon.play} ${resume ? 'Resume' : isNext && u.started ? 'Next' : 'Play'} ${epCode(v.season, v.episode)}`;
     $('resumeNote').textContent = (v.name || v.title || '') + (resume ? ` · stopped at ${clock(resume)}` : '');
+    $('fromStart').hidden = !resume;
+    $('fromStart').onclick = () => startPlay({ ...episodeItem(m, v), fromStart: true });
     $('play').onclick = () => startPlay(episodeItem(m, v));
     $('dl').onclick = () => downloads(episodeItem(m, v));
     if (showAllSources()) sourcesList(episodeItem(m, v));
@@ -1377,40 +1445,82 @@ async function drawTitle(m, type, id) {
   };
   if (u) showSel(u.v, false); else { $('play').disabled = true; $('dl').disabled = true; }
   let pick = (u && u.v.season) ?? seasons.find((s) => s > 0) ?? seasons[0];
-  const drawSeason = () => {
+  /** After watched marks change: what is up next now, and the list again. */
+  const refresh = (say) => { u = upNextFor(m); if (u) showSel(u.v, false); drawSeason(); if (say) toast(say); };
+  const markEps = async (list, on, say) => { closeSheet(); await progress.mark(list.map((v) => episodeItem(m, v)), on); refresh(say); };
+  const before = (v) => eps.filter((e) => e.season > 0 && (e.season < v.season || (e.season === v.season && e.episode < v.episode)));
+  const episodeMenu = (v) => {
+    const item = episodeItem(m, v), p = stateOf(v), done = !!(p && p.watched), resume = p && !p.watched && p.pos > 30;
+    openSheet(`<h2 style="margin-top:0">${esc(epCode(v.season, v.episode))} · ${esc(v.name || v.title || 'Episode ' + v.episode)}</h2><div class="menu">
+      <button class="btn primary block" data-a="play">${icon.play} ${resume ? 'Resume' : 'Play'}</button>
+      ${resume ? '<button class="btn block" data-a="start">Watch from the start</button>' : ''}
+      <button class="btn block" data-a="src">Sources</button>
+      <button class="btn block" data-a="dl">Download</button>
+      <button class="btn block" data-a="seen">${done ? 'Mark as unwatched' : 'Mark as watched'}</button>
+      ${before(v).length ? '<button class="btn block" data-a="prev">Mark all previous as watched</button>' : ''}</div>`);
+    const act = {
+      play: () => { closeSheet(); startPlay(item); },
+      start: () => { closeSheet(); startPlay({ ...item, fromStart: true }); },
+      src: () => { closeSheet(); sourcesSheet(item); },
+      dl: () => { closeSheet(); downloads(item); },
+      seen: () => markEps([v], !done, done ? 'Marked as unwatched' : 'Marked as watched'),
+      prev: () => markEps(before(v), true, 'Marked all previous as watched'),
+    };
+    $('sheetBody').querySelectorAll('[data-a]').forEach((b) => b.onclick = act[b.dataset.a]);
+  };
+  const seasonMenu = () => {
+    const list = eps.filter((v) => v.season === pick && (!v.released || new Date(v.released).getTime() <= Date.now()));
+    const all = list.length && list.every((v) => (stateOf(v) || {}).watched);
+    openSheet(`<h2 style="margin-top:0">${pick === 0 ? 'Specials' : 'Season ' + pick}</h2><div class="menu">
+      <button class="btn block" data-a="on"${all ? ' disabled' : ''}>Mark season as watched</button>
+      <button class="btn block" data-a="off">Mark season as unwatched</button>
+      <button class="btn block" data-a="shield">${pref('spoiler') === true ? 'Spoiler shield: on' : 'Spoiler shield: off'}</button></div>`);
+    const act = {
+      on: () => markEps(list, true, 'Season marked as watched'),
+      off: () => markEps(eps.filter((v) => v.season === pick), false, 'Season marked as unwatched'),
+      shield: () => { setPref('spoiler', pref('spoiler') !== true); closeSheet(); refresh(pref('spoiler') === true ? 'Spoiler shield on' : 'Spoiler shield off'); },
+    };
+    $('sheetBody').querySelectorAll('[data-a]').forEach((b) => b.onclick = act[b.dataset.a]);
+  };
+  function drawSeason() {
     $('seasons').innerHTML = seasons.map((s) => `<button data-s="${s}" aria-pressed="${s === pick}">${s === 0 ? 'Specials' : 'Season ' + s}</button>`).join('');
-    $('seasons').querySelectorAll('button').forEach((b) => b.onclick = () => { pick = Number(b.dataset.s); drawSeason(); });
+    $('seasons').querySelectorAll('button[data-s]').forEach((b) => b.onclick = () => { pick = Number(b.dataset.s); drawSeason(); });
+    $('seasonMore').onclick = seasonMenu;
     const list = eps.filter((v) => v.season === pick).sort((a, b) => a.episode - b.episode);
     const now = Date.now();
     $('eps').innerHTML = list.map((v) => {
       const aired = !v.released || new Date(v.released).getTime() <= now;
-      const p = progress.get(`${m.id}:${v.season}:${v.episode}`);
+      const p = stateOf(v), hide = shielded(v);
       const bar = p ? `<div class="bar"><i style="width:${p.watched ? 100 : Math.min(100, Math.round((p.pos / (p.dur || 1)) * 100))}%"></i></div>` : '';
       const about = v.overview || v.description || '';
-      return `<div class="ep${aired ? ' tap' : ''}${sel && sel === v && showAllSources() ? ' sel' : ''}" data-e="${v.episode}">
-        <div class="eprow"><div class="thumb">${pic(v.thumbnail)}${bar}${aired ? `<span class="playmark">${icon.play}</span>` : ''}</div>
-        <div class="info"><div class="name">${v.episode}. ${esc(v.name || v.title || 'Episode ' + v.episode)}${p && p.watched ? ' <span class="badge ready">✓</span>' : ''}</div>
+      const flag = sel === v ? (u && u.v === v ? (u.started ? (p && !p.watched && p.pos > 30 ? 'Resume' : 'Up next') : 'Start here') : 'Selected') : '';
+      return `<div class="ep${aired ? ' tap' : ''}${sel === v ? ' cur' : ''}${sel && sel === v && showAllSources() ? ' sel' : ''}" data-e="${v.episode}">
+        <div class="eprow"><div class="thumb${hide ? ' hidden' : ''}">${pic(v.thumbnail)}${bar}${aired ? `<span class="playmark">${icon.play}</span>` : ''}</div>
+        <div class="info"><div class="name">${v.episode}. ${esc(v.name || v.title || 'Episode ' + v.episode)}${p && p.watched ? ' <span class="badge ready">✓</span>' : ''}${flag ? ` <span class="badge cur">${flag}</span>` : ''}</div>
           <div class="when">${v.released ? new Date(v.released).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}${aired ? '' : ' · not out yet'}${p && !p.watched && p.pos > 30 ? ' · stopped at ' + clock(p.pos) : ''}</div></div>
-        ${aired ? `<button class="iconbtn esrc" aria-label="Sources for episode ${v.episode}" title="Sources">${icon.list}</button><button class="iconbtn dl" aria-label="Download episode ${v.episode}">${icon.download}</button>` : ''}</div>
-        ${about ? `<p class="epdesc">${esc(about)}</p>` : ''}
+        ${aired ? `<button class="iconbtn esrc" aria-label="Sources for episode ${v.episode}" title="Sources">${icon.list}</button><button class="iconbtn emore" aria-label="More for episode ${v.episode}" title="More">${icon.more}</button>` : ''}</div>
+        ${about ? (hide ? `<button class="linkbtn reveal">Show story</button>` : `<p class="epdesc">${esc(about)}</p>`) : ''}
       </div>`;
     }).join('') || '<p class="faint">No episodes listed.</p>';
     const byNum = (n) => list.find((v) => v.episode === n);
     $('eps').querySelectorAll('.ep.tap').forEach((row) => row.onclick = (ev) => {
       const v = byNum(Number(row.dataset.e));
-      if (ev.target.closest('.dl')) downloads(episodeItem(m, v));
+      if (ev.target.closest('.reveal')) { ev.stopPropagation(); revealed.add(eid(v)); drawSeason(); }
+      else if (ev.target.closest('.emore')) episodeMenu(v);
       else if (ev.target.closest('.esrc')) sourcesSheet(episodeItem(m, v));
       // With the sources list on the page, tapping an episode shows that episode's sources (and Play follows it).
       else if (showAllSources() && $('srcs')) showSel(v, true);
       else startPlay(episodeItem(m, v));
     });
-  };
+  }
   if (seasons.length) drawSeason(); else $('eps').innerHTML = '<p class="faint">No episodes listed.</p>';
 }
 
 // ------------------------------------------------------------------ every ready source, on the title page
 // ---- how sources are chosen (the TV's way: sources.js), and the settings that steer it
-const PREFS = { autoplay: true, picture: 'auto', maxq: 0, same: true, trusted: true };
+const PREFS = { autoplay: true, picture: 'auto', maxq: 0, same: true, trusted: true, spoiler: false,
+  skipIntro: 'button', skipRecap: 'button', nextep: true, suggest: true,
+  subs: true, subLang: 'en', audioLang: 'en', subSize: 1, subColor: 'white', subStyle: 'outline', subFont: 'sans', subPos: 'bottom' };
 function pref(name) {
   try { const v = localStorage.getItem(`axon.pref.${profile && profile.id}.${name}`); if (v != null) return JSON.parse(v); } catch (e) {}
   return PREFS[name];
@@ -1437,7 +1547,7 @@ function setLastSource(item, s) {
   try { localStorage.setItem(lastKey(item.metaId), JSON.stringify({ key: s.hash, addon: s.source, res: s.res, binge: s.binge, videoId: item.id })); } catch (e) {}
 }
 // The release group tiers (TRaSH Guides), read once; sorting works without them until they arrive.
-fetch('release_groups.json?v=27').then((r) => r.json()).then((j) => AxonSources.loadGroups(j)).catch(() => {});
+fetch('release_groups.json?v=28').then((r) => r.json()).then((j) => AxonSources.loadGroups(j)).catch(() => {});
 /** Whether this screen shows HDR (a MacBook's built-in display does). */
 const screenCaps = () => { let hdr = false; try { hdr = matchMedia('(dynamic-range: high)').matches; } catch (e) {} return { hdr, dv: false }; };
 /** 2 plays, 1 might, 0 won't: the browser is picky; Lenna and the Mac player play everything. */
@@ -1545,6 +1655,18 @@ const icon = {
   wait: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', 14),
   list: svg('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>', 18),
   phone: svg('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>', 13),
+  more: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  eye: svg('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', 20),
+  back: svg('<path d="M15 5l-7 7 7 7"/>', 22),
+  pause: '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>',
+  fwd: svg('<path d="M20 5v5h-5"/><path d="M20 10a8 8 0 1 0 1 5"/>', 22),
+  rew: svg('<path d="M4 5v5h5"/><path d="M4 10a8 8 0 1 1-1 5"/>', 22),
+  subs: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h3M13 12h4M7 15.5h6M16 15.5h1"/>', 22),
+  audio: svg('<path d="M4 10v4h4l5 4V6L8 10H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/>', 22),
+  info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>', 22),
+  full: svg('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', 22),
+  next: svg('<path d="M6 5l9 7-9 7zM19 5v14"/>', 22),
+  x: svg('<path d="M6 6l12 12M18 6L6 18"/>', 20),
 };
 
 // ------------------------------------------------------------------ sources (TorBox via Torrentio)
@@ -2073,184 +2195,12 @@ async function macNotice() {
 }
 
 /** The Mac app's player (mpv); mac.js provides it. */
-const desktopEngine = (on) => window.AxonDesktop.engine(on);
-
-/** The browser's own player, behind the same few calls as the Mac player (see desktop.js), so play() works with either. */
-function videoEngine(vid, on) {
-  return {
-    name: 'video',
-    load(url, at) {
-      vid.src = url;
-      vid.load();
-      vid.onloadedmetadata = () => {
-        if (at > 0 && at < vid.duration - 10) vid.currentTime = at;
-        vid.play().catch(() => {});
-        on.start();
-      };
-      vid.onerror = () => on.error("That version doesn't play here.");
-    },
-    started: () => vid.readyState >= 1,
-    closed: () => false,
-    time: () => vid.currentTime || 0,
-    dur: () => vid.duration || 0,
-    playing: () => !vid.paused,
-    stop() { vid.pause(); vid.removeAttribute('src'); vid.load(); },
-    wire() { vid.ontimeupdate = on.time; vid.onpause = on.pause; vid.onended = on.end; },
-  };
-}
-
-async function play(item, chosen = null) {
-  if (!hasSources()) return needTorBox();
-  clearInterval(upNextTimer);
-  const old = $('vid'); if (old && old.pause) { old.pause(); old.removeAttribute('src'); old.load(); }
-  await progress.load();
-  const saved = progress.get(item.id);
-  const startAt = saved && !saved.watched && saved.pos > 30 ? saved.pos : 0;
-  const head = `<h2 style="margin-top:0">${esc(item.label)}</h2>${item.epName ? `<div class="dim small" style="margin:-6px 0 10px">${esc(item.epName)}</div>` : ''}`;
-  openSheet(`<h2 style="margin-top:0">${esc(item.label)}</h2><div class="spin"></div>`);
-  if (playerChoice() === 'mpv' && !(await ensurePlayer(item.label, () => play(item, chosen)))) return;
-  let rk, list;
-  try {
-    rk = await rankedFor(item);
-    // What this player can play comes first and is all that's tried automatically; the rest stay in the list for you to pick.
-    list = [...rk.ready.filter((s) => enginePlay(s) > 0), ...rk.ready.filter((s) => enginePlay(s) === 0)];
-    // Which first: the one you're resuming, else the same kind as last time, else the best.
-    const here = list.filter((x) => enginePlay(x) > 0);
-    const resumed = startAt > 0 && saved.release ? here.find((x) => x.release === saved.release) : null;
-    const first = chosen ? null : resumed || AxonSources.choose(here, pref('same') !== false ? lastSource(item.metaId) : null, item.id);
-    if (first) list = [first, ...list.filter((x) => x !== first)];
-    if (chosen) list = [{ ...chosen }, ...list.filter((x) => x.hash !== chosen.hash)];
-  }
-  catch (e) {
-    $('sheetBody').innerHTML = `${head}<div class="msg err">${esc(e && e.friendly ? e.message : "Couldn't get sources right now. Check your connection (and VPN) and try again.")}</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
-    $('again').onclick = () => play(item, chosen);
-    return;
-  }
-  if (!list.length || enginePlay(list[0]) === 0 && !chosen) {
-    const hiding = pref('maxq') || pref('picture') !== 'auto' ? ' Your quality or picture settings (Settings, Playback) may be hiding some.' : '';
-    if (rk.ready.length) {
-      $('sheetBody').innerHTML = `${head}<div class="msg err">None of the ready versions of this play in ${caps.apple ? "an iPhone's" : 'this'} browser (they're MKV files or have cinema sound).</div>
-        <p class="dim small">Download it instead and open it in VLC.</p><button class="btn primary block" id="todl">Download</button>`;
-      $('todl').onclick = () => downloads(item);
-    } else if (rk.later.length) {
-      $('sheetBody').innerHTML = `${head}<div class="msg err">Nothing is ready on TorBox yet. ${rk.later.length} could be fetched first.${hiding}</div><button class="btn primary block" id="seeAll" style="margin-top:12px">See the sources</button>`;
-      $('seeAll').onclick = () => sourcesSheet(item);
-    } else {
-      $('sheetBody').innerHTML = `${head}<div class="msg err">No sources found for this one.${hiding}</div><button class="btn block" style="margin-top:12px" id="again">Try again</button>`;
-      $('again').onclick = () => { streamCache.delete(item.id); play(item, chosen); };
-    }
-    return;
-  }
-  const mpv = playerChoice() === 'mpv';
-  $('sheetBody').innerHTML = `${head}
-    ${mpv ? `<div class="mpvbox" id="vid"><div class="mpvmsg" id="mpvmsg">Starting the player…</div></div>` : '<video id="vid" controls playsinline preload="auto"></video>'}
-    <div class="now small" id="now"></div>
-    <h2 style="font-size:15px;margin:16px 0 2px">Other versions <span class="faint small">${list.length}</span></h2><div class="faint small" style="margin-bottom:8px">No sound or stuck? Pick another one.</div><div class="srclist" id="vers"></div>`;
-  const vid = $('vid');
-  let idx = -1, watchdog = 0, lastSave = 0, startedAt = 0, counted = false, shown = 12, starting = false;
-  const failed = new Set();
-  const notThere = [];
-  const current = () => list[idx];
-  // The Mac player is its own window: this box says what it is doing.
-  const paint = () => {
-    const m = $('mpvmsg'); if (!m || !mpv) return;
-    if (eng.closed()) { m.innerHTML = '<div>The player window was closed.</div><button class="btn" id="mpvAgain" style="margin-top:10px">Play again</button>'; const a = $('mpvAgain'); if (a) a.onclick = () => start(idx, eng.time()); }
-    else if (!eng.started()) m.textContent = 'Starting the player…';
-    else m.innerHTML = `<div>${eng.playing() ? 'Playing' : 'Paused'} in the Axon player window</div><div class="faint small" style="margin-top:4px">${clock(eng.time())}${eng.dur() ? ' of ' + clock(eng.dur()) : ''}</div>`;
-  };
-  const on = {
-    closed() { if (starting) return; save(false); paint(); },
-    start() {
-      clearTimeout(watchdog);
-      starting = false;
-      paint();
-      const s = current();
-      if (counted || !s) return;
-      counted = true;
-      noteSource(s, 'ok', Date.now() - startedAt);
-      setLastSource(item, s);
-    },
-    error(why) { const s = current(); if (s) noteSource(s, 'fail'); next(why); },
-    time() { paint(); if (Date.now() - lastSave > 15000 && eng.playing()) { lastSave = Date.now(); save(false); } },
-    pause() { paint(); save(false); },
-    end() { save(false); if (item.type === 'series') upNext(item); },
-  };
-  const eng = mpv ? desktopEngine(on) : videoEngine(vid, on);
-  const save = (leaving) => { const s = current(); if (s && eng.dur()) progress.save(item, eng.time(), eng.dur(), s.release, leaving); };
-  const drawList = () => {
-    $('vers').innerHTML = list.slice(0, shown).map((s, i) => srcRow(s, i, { playing: i === idx && !failed.has(i), failed: failed.has(i), noDl: true })).join('')
-      + (list.length > shown ? `<button class="btn block" id="verMore" style="margin-top:2px">Show all ${list.length}</button>` : '');
-    $('vers').querySelectorAll('.src').forEach((b) => b.onclick = () => {
-      const i = Number(b.dataset.i);
-      if (failed.has(i) || i === idx) return;
-      const cur = current();
-      // Switching away soon after it started counts against that source.
-      if (cur && counted && Date.now() - startedAt < 90000) noteSource(cur, 'sw');
-      start(i, eng.time() || startAt);
-    });
-    const more = $('verMore'); if (more) more.onclick = () => { shown = list.length; drawList(); };
-  };
-  const next = (why) => {
-    failed.add(idx);
-    const at = eng.time() || startAt;
-    const n = list.findIndex((x, i) => i > idx && !failed.has(i) && enginePlay(x) > 0);
-    if (n < 0) {
-      $('now').innerHTML = `<span style="color:var(--err)">No version played here.${notThere.length ? ' TorBox didn\'t have them yet.' : mpv ? '' : ' Use Download and VLC instead.'}</span>${notThere.length ? '<button class="btn primary block" id="fetchBest" style="margin-top:10px">Fetch one with TorBox</button>' : ''}`;
-      const fb = $('fetchBest'); if (fb) fb.onclick = () => offerFetch(item, notThere[0]);
-      starting = false;
-      drawList(); return;
-    }
-    toast(why + ' Trying another version…');
-    start(n, at);
-  };
-  const start = async (i, at) => {
-    clearTimeout(watchdog);
-    idx = i; counted = false; startedAt = Date.now(); starting = true;
-    const s = current();
-    $('now').textContent = `${s.res ? qLabel(s.res) : ''} · ${fmtSize(s.gb)} · ${s.release}`;
-    if (i >= shown) shown = i + 1;
-    drawList();
-    try { await urlOf(s, item); } catch (e) { if (e.notReady) notThere.push(s); next(e.friendly ? e.message : "That version couldn't be opened."); return; }
-    if (idx !== i) return;
-    startedAt = Date.now();
-    eng.load(s.url, at, { item, source: s });
-    watchdog = setTimeout(() => { if (!eng.started()) { noteSource(s, 'fail'); next('That version is taking too long.'); } }, mpv ? 45000 : 20000);
-  };
-  eng.wire();
-  onSheetClose = () => { clearTimeout(watchdog); clearInterval(upNextTimer); save(false); saveNow = null; if (mpv) eng.stop(); };
-  saveNow = save;
-  start(0, startAt);
-}
+// The player itself (the full-screen layer, its controls and menus) is player.js: play(item) starts it.
 let saveNow = null;
 // Leaving the page or switching apps: keep the place.
 window.addEventListener('pagehide', () => { if (saveNow) saveNow(true); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveNow) saveNow(true); });
-
-/** When an episode ends: the next one starts in 10 seconds, unless you say otherwise. */
 let upNextTimer = 0;
-async function upNext(item) {
-  const m = await meta('series', item.metaId);
-  const n = m && nextEpisode(m, item.season, item.episode);
-  const vid = $('vid');
-  if (!n || !vid) return;
-  try { if (vid.webkitDisplayingFullscreen) vid.webkitExitFullscreen(); else if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
-  const next = episodeItem(m, n);
-  const onPicture = !!window.AxonDesktop && playerChoice() === 'mpv';
-  if (onPicture) window.AxonDesktop.osd(`Up next · ${epCode(n.season, n.episode)} · ${next.epName || 'Episode ' + n.episode} · starting in 8 seconds`);
-  const box = document.createElement('div');
-  box.className = 'upnext';
-  box.innerHTML = `<div class="faint small">Up next</div><div class="unt">${esc(epCode(n.season, n.episode))} · ${esc(next.epName || 'Episode ' + n.episode)}</div>
-    <div class="btns"><button class="btn primary" id="unGo">Play now · <span id="unN">${onPicture ? 8 : 10}</span></button><button class="btn" id="unNo">Cancel</button></div>`;
-  vid.insertAdjacentElement('afterend', box);
-  let left = onPicture ? 8 : 10;
-  clearInterval(upNextTimer);
-  upNextTimer = setInterval(() => {
-    left--; const el = $('unN'); if (el) el.textContent = left;
-    if (left <= 0) { clearInterval(upNextTimer); play(next); }
-  }, 1000);
-  $('unGo').onclick = () => { clearInterval(upNextTimer); play(next); };
-  $('unNo').onclick = () => { clearInterval(upNextTimer); box.remove(); };
-}
 
 // ------------------------------------------------------------------ playing in Lenna (an iPhone player app)
 // Each play is a session saved to the account: who's watching, what, from where, and when. Axon opens
@@ -2283,6 +2233,7 @@ function runtimeSecs(r) {
 
 async function playExternal(item) {
   if (!hasSources()) return needTorBox();
+  if (window.AxonPlayer) window.AxonPlayer.close();
   clearInterval(upNextTimer);
   await progress.load();
   const saved = progress.get(item.id);
@@ -2561,6 +2512,7 @@ function go(hash) { if (location.hash === hash) route(); else location.hash = ha
 async function route() {
   if (!session) { authView('in'); return; }
   closeSheet();
+  if (window.AxonPlayer) window.AxonPlayer.close();
   clearInterval(heroTimer);
   clearTimeout(fetchTimer);
   const h = location.hash.replace(/^#/, '') || '/';
@@ -2585,7 +2537,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 27;
+const VERSION = 28;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });

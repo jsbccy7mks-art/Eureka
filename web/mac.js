@@ -9,6 +9,17 @@
   let on = null;                 // the play() session listening to the player
   let st = { time: 0, dur: 0, paused: false, started: false, closed: false };
   const progressFns = new Set(); // install and update progress listeners
+  let props = {};                // what mpv has told us about the file (tracks, picture, decoder…)
+  const cmd = (...args) => invoke('mpv_cmd', { args }).catch(() => {});
+  const CODEC = { subrip: 'SRT', srt: 'SRT', ass: 'ASS', ssa: 'ASS', webvtt: 'WebVTT', mov_text: 'Text', hdmv_pgs_subtitle: 'PGS', dvd_subtitle: 'VobSub', dvb_subtitle: 'DVB',
+    eac3: 'DD+', ac3: 'DD', dts: 'DTS', truehd: 'TrueHD', aac: 'AAC', flac: 'FLAC', opus: 'Opus', mp3: 'MP3', vorbis: 'Vorbis', pcm_s16le: 'PCM', pcm_s24le: 'PCM' };
+  const named = (code) => (window.AxonPlayer ? window.AxonPlayer.langName(code) : code) || '';
+  function trackLabel(t, kind) {
+    const lang = named(t.lang);
+    const title = t.title && t.title.toLowerCase() !== lang.toLowerCase() ? t.title : '';
+    const chan = kind === 'audio' && t['demux-channels'] ? String(t['demux-channels']).replace('unknown', '') : '';
+    return [lang || 'Track ' + t.id, title, CODEC[t.codec] || (t.codec || '').toUpperCase(), chan, t.forced ? 'forced' : '', t.external ? 'added' : ''].filter(Boolean).join(' · ');
+  }
 
   T.event.listen('axon-mpv', (e) => {
     let m; try { m = JSON.parse(e.payload); } catch (x) { return; }
@@ -23,13 +34,22 @@
     else if (m.t === 'eof') { on.end(); }
     else if (m.t === 'error') { on.error(m.msg ? `That version didn't play (${m.msg}).` : "That version didn't play."); }
     else if (m.t === 'closed') { st.closed = true; if (on.closed) on.closed(); }
+    else if (m.t === 'mpv' && m.e && m.e.event === 'property-change') {
+      props[m.e.name] = m.e.data;
+      if (on.tracks && (m.e.name === 'track-list' || m.e.name === 'aid' || m.e.name === 'sid')) on.tracks();
+      if (m.e.name === 'pause') { const was = st.paused; st.paused = !!m.e.data; if (was !== st.paused) on.pause(); }
+    }
   });
 
   const parse = (s) => { try { return JSON.parse(s); } catch (e) { return null; } };
   const why = (e) => (e && e.message) || String(e || 'Something went wrong');
+  // An older build of the app has no way to send mpv a command, so the player's own controls can't work there yet.
+  let appInfo = null;
+  const ready = invoke('app_info').then((s) => { appInfo = parse(s); }).catch(() => {});
 
   window.AxonDesktop = {
     player: true,
+    ready,
     /** { installed, version, build } */
     async status() { return parse(await invoke('mpv_status').catch(() => null)) || { installed: false, version: '', build: 0 }; },
     /** Downloads the player (about 45 MB). [progress] gets the megabytes so far. */
@@ -42,8 +62,10 @@
     engine(handlers) {
       on = handlers;
       st = { time: 0, dur: 0, paused: false, started: false, closed: false };
+      props = {};
       return {
-        name: 'mpv',
+        name: 'mpv', kind: 'mpv',
+        get limited() { return !(appInfo && appInfo.cmd); },
         load(url, at, ctx) {
           st.started = false; st.closed = false; st.paused = false; st.time = at || 0;
           const item = (ctx && ctx.item) || {};
@@ -57,6 +79,35 @@
         playing: () => st.started && !st.paused && !st.closed,
         stop() { on = null; invoke('mpv_stop').catch(() => {}); },
         wire() {},
+        seek(t) { st.time = Math.max(0, t); cmd('seek', Math.max(0, t), 'absolute'); },
+        toggle() { cmd('cycle', 'pause'); },
+        tracks() {
+          const list = Array.isArray(props['track-list']) ? props['track-list'] : [];
+          return {
+            subs: list.filter((t) => t.type === 'sub').map((t) => ({ id: t.id, lang: t.lang, forced: !!t.forced, label: trackLabel(t, 'sub'), on: !!t.selected })),
+            audio: list.filter((t) => t.type === 'audio').map((t) => ({ id: t.id, lang: t.lang, forced: false, label: trackLabel(t, 'audio'), on: !!t.selected })),
+          };
+        },
+        setSub(id) { cmd('set_property', 'sid', id == null ? 'no' : id); },
+        setAudio(id) { cmd('set_property', 'aid', id); },
+        async addSub(url, lang, label) { await cmd('sub-add', url, 'select', label, lang); return true; },
+        delay: () => Number(props['sub-delay'] || 0),
+        addDelay(d) { props['sub-delay'] = Number(props['sub-delay'] || 0) + d; cmd('add', 'sub-delay', d); },
+        applyStyle() { const sty = window.AxonPlayer ? window.AxonPlayer.mpvStyle() : {}; for (const k of Object.keys(sty)) cmd('set_property', k, sty[k]); },
+        stats() {
+          const out = [], vp = props['video-params'] || {};
+          if (vp.w) out.push(['Picture', `${vp.w} × ${vp.h}${props['estimated-vf-fps'] ? ' · ' + Math.round(props['estimated-vf-fps'] * 100) / 100 + ' fps' : ''}`]);
+          if (vp.gamma) out.push(['Colour', `${vp.primaries || ''} ${vp.gamma === 'pq' ? 'HDR (PQ)' : vp.gamma === 'hlg' ? 'HDR (HLG)' : 'SDR'}`.trim()]);
+          if (props['video-codec']) out.push(['Video', String(props['video-codec']).replace(/\s*\(.*$/, '')]);
+          if (props['hwdec-current']) out.push(['Decoder', props['hwdec-current'] === 'no' ? 'Software' : props['hwdec-current']]);
+          if (props['audio-codec-name']) out.push(['Sound', `${CODEC[props['audio-codec-name']] || props['audio-codec-name']}${props['audio-params'] && props['audio-params'].channels ? ' · ' + props['audio-params'].channels : ''}`]);
+          const br = (Number(props['video-bitrate']) || 0) + (Number(props['audio-bitrate']) || 0);
+          if (br) out.push(['Bitrate', (br / 1e6).toFixed(1) + ' Mb/s']);
+          const dropped = (Number(props['frame-drop-count']) || 0) + (Number(props['decoder-frame-drop-count']) || 0);
+          if (props['frame-drop-count'] != null) out.push(['Frames dropped', String(dropped)]);
+          if (props['demuxer-cache-duration'] != null) out.push(['Buffered', Math.round(props['demuxer-cache-duration']) + ' s ahead']);
+          return out;
+        },
       };
     },
     /** A line of text on the picture. */
