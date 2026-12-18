@@ -35,7 +35,7 @@ jobs:
           ls -la
           DMG="$(ls *.dmg | head -1)"
           mkdir -p ../iina-mnt
-          yes | hdiutil attach -nobrowse -readonly -noverify -noautoopen -mountpoint ../iina-mnt "$DMG" >/dev/null
+          echo Y | hdiutil attach -nobrowse -readonly -noverify -noautoopen -mountpoint ../iina-mnt "$DMG" >/dev/null
           APP="$(find ../iina-mnt -maxdepth 2 -name 'IINA.app' -type d | head -1)"
           echo "app: $APP"
           ls -la "$APP/Contents/Frameworks" | head -150
