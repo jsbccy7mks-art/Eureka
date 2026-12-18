@@ -1522,6 +1522,10 @@ private fun AxonAccountSection(mvm: MediaViewModel, onPhone: () -> Unit) {
                     fontSize = TextSize.Small,
                     lineHeight = 17.sp,
                 )
+                axon.whySignedOut().takeIf { it.isNotBlank() }?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Signed out: $it.", color = ZappColors.Dim, fontSize = TextSize.Small, lineHeight = 17.sp)
+                }
                 mvm.axonSyncStatus?.let {
                     Spacer(Modifier.height(6.dp))
                     Text(it, color = ZappColors.Faint, fontSize = TextSize.Small)

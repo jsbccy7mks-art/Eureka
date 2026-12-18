@@ -350,6 +350,22 @@ class Settings(context: Context) {
         accountTick.intValue
         return secret(acctFor(profile, key))
     }
+
+    /** Whether something is stored under [key], whether or not it can be read back. */
+    fun acctStoredFor(profile: Long, key: String): Boolean = !prefs.getString(acctFor(profile, key), "").isNullOrEmpty()
+
+    /**
+     * Saves a renewed Axon sign-in to disk before returning. The renewal key works only once, so the new one has to be
+     * safe before anything can close the app (an update does); apply() would write it a moment later in the background.
+     */
+    fun saveAxonSession(profile: Long, access: String, refresh: String, expiresAt: Long) {
+        prefs.edit()
+            .putString(acctFor(profile, "axonAccess"), Secrets.encrypt(access) ?: "")
+            .putString(acctFor(profile, "axonRefresh"), Secrets.encrypt(refresh) ?: "")
+            .putLong(acctFor(profile, "axonExpires"), expiresAt)
+            .commit()
+        accountTick.intValue++
+    }
     fun setAcctSecretFor(profile: Long, key: String, value: String) {
         setSecret(acctFor(profile, key), value)
         accountTick.intValue++

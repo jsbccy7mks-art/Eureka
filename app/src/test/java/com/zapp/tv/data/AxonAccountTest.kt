@@ -41,6 +41,11 @@ class AxonAccountTest {
         var clock = 1_795_600_000_000L
         val rows = ArrayList<JSONObject>()
         var signOuts = 0
+        /** When set, the next renewals of the sign-in are answered with this (status to body). */
+        var refreshFail: Pair<Int, String>? = null
+        /** When set, every request to the table is answered with this status. */
+        var tableFail = 0
+        var renewals = 0
 
         private fun iso(ms: Long): String {
             val f = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'+00:00'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
@@ -79,9 +84,14 @@ class AxonAccountTest {
             val body = req.body?.let { b -> Buffer().also { b.writeTo(it) }.readUtf8() }.orEmpty()
             if (path.endsWith("/auth/v1/token")) {
                 if (req.url.queryParameter("grant_type") == "password" && JSONObject(body).optString("password") == "wrong") return reply(req, 400, "{}")
+                val renewing = req.url.queryParameter("grant_type") == "refresh_token"
+                if (renewing) {
+                    refreshFail?.let { return reply(req, it.first, it.second) }
+                    renewals++
+                }
                 return reply(
                     req, 200,
-                    JSONObject().put("access_token", "A-$rev").put("refresh_token", "R-1").put("expires_in", 3600)
+                    JSONObject().put("access_token", "A-$rev").put("refresh_token", if (renewing) "R-r$renewals" else "R-1").put("expires_in", 3600)
                         .put("user", JSONObject().put("id", userId)).toString(),
                 )
             }
@@ -90,6 +100,7 @@ class AxonAccountTest {
                 return reply(req, 204, "")
             }
             if (!path.endsWith("/rest/v1/sync_items")) return reply(req, 404, "{}")
+            if (tableFail != 0) return reply(req, tableFail, "{}")
             val kindFilter = req.url.queryParameter("kind")
             val keyFilter = req.url.queryParameter("key")
             when (req.method) {
@@ -290,6 +301,74 @@ class AxonAccountTest {
         assertFalse(s.row("library", "tt0068646")!!.getBoolean("deleted"))
         assertNull(s.row("progress", "yt:abc"))
         assertNull(s.row("library", "kitsu:1"))
+    }
+
+    @Test
+    fun aRenewedSignInIsOnDiskAtOnce() = runBlocking {
+        val t = Env()
+        t.axon.signIn(t.pid, "sam@example.com", "secret")
+        t.settings.setAcctLongFor(1L, "axonExpires", 0) // the access key has run out, so the next request renews it
+        t.axon.accountProfiles()
+        assertEquals(1, t.server.renewals)
+        // A second Settings reads the same file: the new renewal key is what it finds.
+        assertEquals("R-r1", Settings(t.app).acctSecretFor(1L, "axonRefresh"))
+    }
+
+    @Test
+    fun aBusyOrOddAnswerWhenRenewingKeepsYouSignedIn() = runBlocking {
+        val t = Env()
+        t.axon.signIn(t.pid, "sam@example.com", "secret")
+        for (status in listOf(429, 408, 400)) {
+            t.settings.setAcctLongFor(1L, "axonExpires", 0)
+            t.server.refreshFail = status to (if (status == 400) "{\"error_code\":\"validation_failed\",\"msg\":\"unexpected\"}" else "{}")
+            try {
+                t.axon.accountProfiles()
+                fail("The renewal was refused")
+            } catch (e: AxonAccountException) {
+                // expected
+            }
+            assertTrue("still signed in after $status", t.axon.signedIn())
+            assertEquals("", t.axon.whySignedOut())
+        }
+        t.server.refreshFail = null
+        t.axon.accountProfiles() // and it works again once Axon answers
+        assertTrue(t.axon.signedIn())
+    }
+
+    @Test
+    fun aSignInAxonEndedSaysWhy() = runBlocking {
+        val t = Env()
+        t.axon.signIn(t.pid, "sam@example.com", "secret")
+        t.settings.setAcctLongFor(1L, "axonExpires", 0)
+        t.server.refreshFail = 400 to "{\"code\":400,\"error_code\":\"refresh_token_already_used\",\"msg\":\"Invalid Refresh Token: Already Used\"}"
+        try {
+            t.axon.accountProfiles()
+            fail("The sign-in was ended")
+        } catch (e: AxonAccountException) {
+            assertTrue(e.message!!, e.message!!.contains("signed this TV out"))
+        }
+        assertFalse(t.axon.signedIn())
+        assertTrue(t.axon.whySignedOut(), t.axon.whySignedOut().contains("already been used"))
+        // Signing in again clears the reason.
+        t.server.refreshFail = null
+        t.axon.signIn(t.pid, "sam@example.com", "secret")
+        assertTrue(t.axon.signedIn())
+        assertEquals("", t.axon.whySignedOut())
+    }
+
+    @Test
+    fun oneRefusedRequestAfterARenewalDoesNotSignYouOut() = runBlocking {
+        val t = Env()
+        t.axon.signIn(t.pid, "sam@example.com", "secret")
+        t.server.tableFail = 401
+        try {
+            t.axon.accountProfiles()
+            fail("The request was refused")
+        } catch (e: AxonAccountException) {
+            // expected
+        }
+        assertTrue(t.axon.signedIn())
+        assertEquals("", t.axon.whySignedOut())
     }
 
     @Test

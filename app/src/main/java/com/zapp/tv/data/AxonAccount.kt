@@ -12,6 +12,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
@@ -111,10 +112,41 @@ class AxonAccount(db: AppDatabase, private val http: OkHttpClient, private val s
 
     // ------------------------------------------------------------------ sign-in and session
 
-    private fun clearSession() {
+    /** Forgets the sign-in. [why] (when Axon, not you, ended it) is kept so Settings can say so. */
+    private fun clearSession(why: String = "") {
         settings.setAcctSecretFor(ACCOUNT, "axonAccess", "")
         settings.setAcctSecretFor(ACCOUNT, "axonRefresh", "")
         settings.setAcctLongFor(ACCOUNT, "axonExpires", 0)
+        settings.setAcctStrFor(ACCOUNT, "axonWhy", if (why.isBlank()) "" else why + " (" + SimpleDateFormat("d MMM HH:mm", Locale.UK).format(Date()) + ")")
+    }
+
+    /** Why this TV isn't signed in, when it was Axon or a storage problem rather than you ("" otherwise). */
+    fun whySignedOut(): String {
+        if (signedIn()) return ""
+        val why = settings.acctStrFor(ACCOUNT, "axonWhy")
+        if (why.isNotBlank()) return why
+        return if (settings.acctStoredFor(ACCOUNT, "axonRefresh")) "This TV couldn't read the saved sign-in from its secure storage." else ""
+    }
+
+    /** Only a plain "that sign-in is finished" from Axon ends the session; busy, offline and odd replies leave it alone to retry. */
+    private fun refreshIsDead(code: Int, errCode: String, msg: String): Boolean {
+        if (code !in 400..403) return false
+        val e = errCode.lowercase()
+        val m = msg.lowercase()
+        return e in setOf("refresh_token_not_found", "refresh_token_already_used", "session_not_found", "session_expired", "invalid_grant", "user_not_found", "user_banned") ||
+            m.contains("refresh token") || m.contains("session")
+    }
+
+    private fun deadWhy(code: Int, errCode: String, msg: String): String {
+        val e = errCode.lowercase()
+        val m = msg.lowercase()
+        return when {
+            e == "refresh_token_already_used" || m.contains("already used") ->
+                "Axon said this sign-in's key had already been used (usually the app was closed while it was renewing, or another copy renewed it)"
+            e == "refresh_token_not_found" || m.contains("not found") -> "Axon didn't recognise the saved sign-in (it was signed out from the account, or it ran out)"
+            e.startsWith("session") || m.contains("session") -> "Axon said the sign-in session had ended"
+            else -> "Axon refused to renew the sign-in ($code ${errCode.ifBlank { msg.take(60) }})"
+        }
     }
 
     private fun authCall(grant: String, body: JSONObject): JSONObject {
@@ -130,9 +162,15 @@ class AxonAccount(db: AppDatabase, private val http: OkHttpClient, private val s
         }
         val o = runCatching { JSONObject(text) }.getOrNull() ?: JSONObject()
         if (code !in 200..299) {
-            if (grant == "refresh_token" && code in 400..499) {
-                clearSession()
-                throw AxonAccountException("Your Axon account signed this TV out. Sign in again.")
+            if (grant == "refresh_token") {
+                val errCode = o.optString("error_code").ifBlank { o.optString("error") }
+                val msg = o.optString("msg").ifBlank { o.optString("error_description") }.ifBlank { o.optString("message") }
+                if (refreshIsDead(code, errCode, msg)) {
+                    clearSession(deadWhy(code, errCode, msg))
+                    throw AxonAccountException("Your Axon account signed this TV out. Sign in again.")
+                }
+                // Busy, or something odd: keep the sign-in and try again later.
+                throw AxonAccountException(if (code == 429) "Axon is busy. Axon will try again shortly." else "Axon couldn't renew the sign-in ($code). Axon will try again.")
             }
             throw AxonAccountException(
                 when {
@@ -145,9 +183,8 @@ class AxonAccount(db: AppDatabase, private val http: OkHttpClient, private val s
         val access = o.optString("access_token")
         val refresh = o.optString("refresh_token")
         if (access.isBlank() || refresh.isBlank()) throw AxonAccountException("Axon didn't sign in.")
-        settings.setAcctSecretFor(ACCOUNT, "axonAccess", access)
-        settings.setAcctSecretFor(ACCOUNT, "axonRefresh", refresh)
-        settings.setAcctLongFor(ACCOUNT, "axonExpires", System.currentTimeMillis() + o.optLong("expires_in", 3600) * 1000)
+        settings.saveAxonSession(ACCOUNT, access, refresh, System.currentTimeMillis() + o.optLong("expires_in", 3600) * 1000)
+        settings.setAcctStrFor(ACCOUNT, "axonWhy", "")
         return o
     }
 
@@ -370,10 +407,8 @@ class AxonAccount(db: AppDatabase, private val http: OkHttpClient, private val s
         if (code !in 200..299) {
             throw AxonAccountException(
                 when {
-                    code == 401 -> {
-                        clearSession()
-                        "Your Axon account signed this TV out. Sign in again."
-                    }
+                    // (The sign-in was just renewed for this retry, so it isn't ended by one refused request.)
+                    code == 401 -> "Your Axon account refused a request (401). Axon will try again."
                     code == 429 -> "Your Axon account is busy. Axon will try again shortly."
                     code >= 500 -> "Your Axon account's server had a problem ($code). Axon will try again."
                     else -> "Your Axon account refused a sync request ($code)."

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.95
+
+**Fixed: the Axon account no longer signs the TV out after an update. And if it ever does sign out, Settings says why.**
+
+- The account's sign-in renews itself with a key that works only once. The new one is now saved to the TV's storage the moment it arrives (before, it was saved a moment later in the background, so an update closing the app right then could leave the old, used-up key behind, and the account then refused it and signed you out).
+- Only a plain "this sign-in is finished" from Axon signs the TV out now. A busy account, a dropped connection or an odd reply keeps you signed in and tries again later, and one refused request no longer ends the sign-in.
+- Settings, Accounts, Axon account says why when the TV is signed out and it wasn't you: the key had been used already, Axon didn't recognise it, or the TV couldn't read it back from its secure storage. If it still happens, that line says which.
+- The website and the Mac app got the same fix (the Mac app also keeps a copy of the sign-in in a file of its own, saved to disk at once).
+- Not tried on a real TV or with a real account; it only builds and runs its tests here, with the account's replies faked. Worth a look: update from the previous version and check Settings, Accounts, Axon account still shows you signed in.
+
 ## 0.99.94
 
 **Your Home layout now goes to your Axon account, so the Axon website and the Mac app show the same rows in the same order.**
