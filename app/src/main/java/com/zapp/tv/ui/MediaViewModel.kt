@@ -596,6 +596,8 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 val pid = settings.profileId
                 val s = if (axon.ready(pid)) (if (everything) axon.pullAgain(pid) else axon.sync(pid)) else null
+                // The Home layout goes to the account too, so the website and the Mac app follow it.
+                runCatching { pushHomeLayout() }.onFailure { if (it is CancellationException) throw it }
                 val words = buildList {
                     if (s != null) {
                         if (s.progress > 0) add("${s.progress} in progress")
@@ -624,6 +626,45 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                     axonAgain = false
                     syncAxon(quiet = true)
                 }
+            }
+        }
+    }
+
+    /** This profile's Home rows (their order, which are on, and the Top 10 charts) as the account keeps them. */
+    private suspend fun pushHomeLayout() {
+        val pid = settings.profileId
+        if (isKids || !axon.ready(pid)) return
+        val rows = homeLayout(catalogs(null))
+        val arr = JSONArray()
+        rows.forEach { r ->
+            arr.put(JSONObject().put("id", r.id).put("title", r.name ?: r.title).put("on", r.on).put("landscape", r.landscape).put("top10", r.top10 == true))
+        }
+        val charts = JSONArray()
+        top10.rowsInOrder().forEach { charts.put(it.id) }
+        axon.pushLayout(pid, JSONObject().put("v", 1).put("rows", arr).put("top10", charts).toString())
+    }
+
+    private var layoutPush: Job? = null
+
+    init {
+        // Top 10 charts added, removed or moved (from the TV or the phone page) go to the account with the rest of Home.
+        viewModelScope.launch {
+            snapshotFlow { zapp.top10.version }.drop(1).collect { pushLayoutSoon() }
+        }
+    }
+
+    /** A few seconds after the Home layout changes (so a run of changes goes as one). */
+    fun pushLayoutSoon() {
+        if (!axon.signedIn()) return
+        layoutPush?.cancel()
+        layoutPush = viewModelScope.launch {
+            delay(4000)
+            try {
+                pushHomeLayout()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Sent with the next sync.
             }
         }
     }
@@ -3055,6 +3096,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             })
         }
         settings.homeRowsJson = arr.toString()
+        pushLayoutSoon()
     }
 
     /** Change one row and save. */
@@ -3100,6 +3142,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resetLayout() {
         settings.homeRowsJson = ""
+        pushLayoutSoon()
     }
 
     /** Move a row up (-1) or down (+1) among the catalogue rows; Continue watching stays first. */

@@ -415,6 +415,26 @@ class AxonAccount(db: AppDatabase, private val http: OkHttpClient, private val s
         }
     }
 
+    /**
+     * Saves this profile's Home layout (its rows in order, which are switched on, and its Top 10 charts) to the account,
+     * so the website and the Mac app show the same Home. Only sent when it differs from what was sent last time.
+     */
+    suspend fun pushLayout(pid: Long, layoutJson: String) = withContext(Dispatchers.IO) {
+        if (!signedIn()) return@withContext
+        val web = linkedProfile(pid)
+        if (web.isBlank()) return@withContext
+        val stamp = layoutJson.length.toString() + ":" + layoutJson.hashCode()
+        if (settings.acctStrFor(pid, "axonLayoutSent") == stamp) return@withContext
+        val row = JSONObject().apply {
+            val id = userId()
+            if (id.isNotBlank()) put("user_id", id)
+            put("kind", "setting"); put("key", rowKey(web, "homeLayout")); put("device", device()); put("deleted", false)
+            put("data", JSONObject().put("value", JSONObject(layoutJson)))
+        }
+        send(listOf(row))
+        settings.setAcctStrFor(pid, "axonLayoutSent", stamp)
+    }
+
     private fun markDeleted(kind: String, web: String, keys: List<String>) {
         keys.chunked(40).forEach { chunk ->
             val list = chunk.joinToString(",") { "\"" + rowKey(web, it).replace("\"", "") + "\"" }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.94
+
+**Your Home layout now goes to your Axon account, so the Axon website and the Mac app show the same rows in the same order.**
+
+- With the Axon account signed in and this profile linked, the TV sends its Home layout to the account: the rows in their order, which of them are switched off, their names, and your Top 10 charts. It goes a few seconds after you change the layout or add, remove or move a Top 10 chart, and again with each sync (it is only sent when it changed). Kids profiles don't send one.
+- The website and the Mac app (the newest versions) then follow it: hidden catalogues stay hidden, the order matches, and Top 10 rows show with the streaming service's logo and small white numbers. Rows that only the TV has (For you, Collections, your teams, fights, public lists) aren't shown there yet; until the TV has sent a layout they show their usual Home.
+- Your TMDB and MDBList keys, TorBox key and add-ons already travel through the account (0.99.92); nothing changes there. If Settings, Accounts, Axon account says to sign in again, do that once so this TV can open them.
+- Not tried on a real TV or with a real account; it only builds and runs its tests here. Worth a look: change a row's order or hide one in Settings, Home layout, wait a few seconds, then open the website or the Mac app and check its Home.
+
 ## 0.99.93
 
 **Playback: the frame rate hint is on by default, Stream info fits the screen and scrolls, and Prefer HDR and Prefer Dolby Vision are firmer.**
