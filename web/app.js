@@ -53,6 +53,7 @@ const view = $('view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let session = null;
+let tmdbKey = '', mdbKey = ''; // TMDB and MDBList keys (optional extras), kept encrypted in the account like the TorBox key
 let tbKey = null;          // TorBox key, only ever in memory (the account holds it encrypted)
 let password = null;       // only between signing in/up and finishing setup, then forgotten
 
@@ -109,9 +110,12 @@ async function unlock(pass) {
       const plain = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(r.data.iv) }, stored.key, unb64(r.data.ct)));
       if (r.key === 'torbox') tbKey = plain;
       if (r.key === 'addons') userAddons = JSON.parse(plain);
+      if (r.key === 'tmdb') tmdbKey = plain;
+      if (r.key === 'mdblist') mdbKey = plain;
       opened = true;
     } catch (e) {}
   }
+  if (window.AxonTmdb) AxonTmdb.setKeys(tmdbKey, mdbKey);
   return opened ? (tbKey || userAddons.length ? 'open' : 'empty') : 'locked';
 }
 async function saveSecret(name, value) {
@@ -124,6 +128,11 @@ async function saveSecret(name, value) {
     'resolution=merge-duplicates,return=minimal');
 }
 async function saveTorBox(key) { await saveSecret('torbox', key); tbKey = key; }
+async function saveExtraKeys(t, m) {
+  if (t != null) { await saveSecret('tmdb', t); tmdbKey = t; }
+  if (m != null) { await saveSecret('mdblist', m); mdbKey = m; }
+  AxonTmdb.setKeys(tmdbKey, mdbKey);
+}
 async function saveAddons(list) { await saveSecret('addons', JSON.stringify(list)); userAddons = list; }
 
 /** Asks TorBox whether the key works. null: couldn't ask (offline, or the browser was blocked). */
@@ -257,7 +266,7 @@ function setupView(fromSettings = false) {
 async function signOut() {
   if (session) await auth.signOut(session.access_token).catch(() => {});
   await idbClear();
-  dropSession(); tbKey = null; password = null;
+  dropSession(); tbKey = null; tmdbKey = ''; mdbKey = ''; if (window.AxonTmdb) AxonTmdb.setKeys('', ''); password = null;
   profile = null; profiles = []; progress.rows = null; library.rows = null;
   applyTheme('aurora');
   authView('in');
@@ -601,7 +610,7 @@ async function continueItems() {
       try {
         const m = await meta('series', r.metaId);
         const n = m && nextEpisode(m, r.season, r.episode);
-        if (n && !(rows.get(`${r.metaId}:${n.season}:${n.episode}`) || {}).watched) out.push({ item: episodeItem(m, n), r: null, next: true });
+        if (n && !(rows.get(`${r.metaId}:${n.season}:${n.episode}`) || {}).watched) out.push({ item: episodeItem(m, n), r: null, next: true, fresh: !!n.released && Date.now() - Date.parse(n.released) < 8 * 864e5 });
       } catch (e) {}
     }
     if (out.length >= 15) break;
@@ -863,7 +872,10 @@ async function homeView() {
     ${homeFilter === 'adult' ? '' : '<section class="hero" id="hero"><div class="slides" id="slides"><div class="slide sk"></div></div><div class="dots" id="dots"></div></section>'}
     <div class="page${homeFilter === 'adult' ? ' nohero' : ''}">
       ${chips}
-      ${homeFilter === 'adult' ? '' : `<section id="cw" hidden><h2>Continue watching</h2><div class="row" id="r0">${skeletonRow(3, true)}</div></section>`}
+      ${homeFilter === 'adult' ? '' : `<section id="cw" hidden><h2>Continue watching</h2><div class="row" id="r0">${skeletonRow(3, true)}</div></section>
+      <section id="un" hidden><h2>Up next</h2><div class="row" id="r1"></div></section>
+      ${kids ? '' : `<section id="hwl" hidden><h2 class="rowhead"><span>Watch later</span><a class="seeall" href="#/library">See all</a></h2><div class="row" id="hwlRow"></div></section>`}`}
+      ${kids || homeFilter !== 'all' ? '' : moodsHtml()}
       ${shown.join('')}
     </div>`;
   view.querySelectorAll('[data-hf]').forEach((b) => b.onclick = () => {
@@ -872,7 +884,14 @@ async function homeView() {
     if (k === 'adult' && !adultUnlocked()) { unlockAdult(() => { homeFilter = 'adult'; route(); }); return; }
     homeFilter = k; route();
   });
-  if (homeFilter !== 'adult') { drawHero(kids); drawContinue(); }
+  if (homeFilter !== 'adult') {
+    drawHero(kids);
+    const ci = continueItems().catch(() => []);
+    drawContinue('r0', 'cw', 'progress', ci);
+    drawContinue('r1', 'un', 'next', ci);
+    if (!kids) drawWatchLater();
+  }
+  view.querySelectorAll('[data-mood]').forEach((b) => b.onclick = () => go('#/discover/mood/' + b.dataset.mood));
   if (!kids) addonRowsHtml(homeFilter).then((h) => { const box = $('addonRows'); if (box) box.outerHTML = h || (homeFilter === 'adult' ? '<p class="faint" style="margin-top:20px">No adult catalogues to show on this profile.</p>' : ''); });
   if (!kids && homeFilter === 'all') drawBecause();
 }
@@ -920,25 +939,45 @@ async function drawHero(kids) {
 
 function wideCard(c, i) {
   const r = c.r, pct = r && r.dur ? Math.min(100, Math.round((r.pos / r.dur) * 100)) : 0;
-  const sub = c.item.type === 'series' ? (c.next ? 'Next · ' : '') + epCode(c.item.season, c.item.episode) + (c.item.epName ? ' · ' + c.item.epName : '') : (r ? minsLeft(r.dur - r.pos) : '');
+  const sub = c.item.type === 'series' ? (c.next ? (c.fresh ? 'New · ' : 'Next · ') : '') + epCode(c.item.season, c.item.episode) + (c.item.epName ? ' · ' + c.item.epName : '') : (r ? minsLeft(r.dur - r.pos) : '');
   const m = { id: c.item.metaId, background: c.item.background, poster: c.item.poster, name: c.item.name };
   return `<div class="cw" data-i="${i}"><div class="img">${pic(c.item.aid ? (m.background || m.poster) : art.bg(m), 'bg')}<div class="cwshade"></div>${c.item.aid ? `<div class="cwlogo logo none"><span class="logotext">${esc(m.name)}</span></div>` : logoHtml(m, 'cwlogo')}
-    <button class="x" data-x="${i}" aria-label="Remove from Continue watching">×</button>${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
+    <button class="x" data-x="${i}" aria-label="Remove">×</button>${pct ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}</div>
     <div class="t">${esc(c.item.name)}</div><div class="s">${esc(sub)}</div></div>`;
 }
-async function drawContinue(rowId = 'r0', boxId = 'cw') {
-  const items = await continueItems().catch(() => []);
+/** What Up next hides on this device: an episode you don't want to be reminded of. */
+const hiddenNext = () => { try { return new Set(JSON.parse(localStorage.getItem('axon.hidenext.' + (profile && profile.id)) || '[]')); } catch (e) { return new Set(); } };
+/** [mode] 'all' (the Library's row), 'progress' (what you're part-way through) or 'next' (the next episode of shows you follow). */
+async function drawContinue(rowId = 'r0', boxId = 'cw', mode = 'all', pre = null) {
+  const gone = hiddenNext();
+  const items = (await (pre || continueItems()).catch(() => [])).filter((c) => mode === 'all' || (mode === 'next' ? c.next && !gone.has(c.item.id) : !c.next));
   const row = $(rowId); if (!row) return;
   $(boxId).hidden = !items.length;
   row.innerHTML = items.map(wideCard).join('');
   row.querySelectorAll('.cw').forEach((el) => el.onclick = (ev) => {
     const c = items[Number(el.dataset.i)];
-    if (ev.target.closest('.x')) { ev.stopPropagation(); progress.remove(c.item.metaId); el.remove(); if (!row.children.length) $(boxId).hidden = true; return; }
+    if (ev.target.closest('.x')) {
+      ev.stopPropagation();
+      if (mode === 'next') { gone.add(c.item.id); try { localStorage.setItem('axon.hidenext.' + profile.id, JSON.stringify([...gone].slice(-200))); } catch (e) {} }
+      else progress.remove(c.item.metaId);
+      el.remove(); if (!row.children.length) $(boxId).hidden = true; return;
+    }
     openDetails(c.item);
   });
 }
 /** A Continue watching card opens the title's page; Resume (or the episode up next) is its main button. */
 function openDetails(item) { go(titleLink({ aid: item.aid, type: item.type, id: item.metaId })); }
+
+/** Saved to the Watchlist and never started. */
+async function drawWatchLater() {
+  const [lib, rows] = await Promise.all([library.load(), progress.load()]);
+  const started = new Set([...rows.values()].map((r) => r.metaId));
+  const list = [...lib.entries()].map(([id, d]) => ({ id, ...d })).filter((m) => adultOk(m) && !started.has(m.id)).sort((a, b) => b.at - a.at).slice(0, 24);
+  const box = $('hwl'); if (!box) return;
+  if (!list.length) { box.remove(); return; }
+  $('hwlRow').innerHTML = list.map(posterHtml).join('');
+  box.hidden = false;
+}
 
 async function drawBecause() {
   const rows = await progress.load();
@@ -1001,7 +1040,10 @@ async function libraryView() {
     <div data-fetches="" data-running="1"></div>
     <section id="fdbox" hidden><h2>Fetched</h2><div class="grid" id="fd"></div></section>
     <section id="lcw" hidden><h2>Continue watching</h2><div class="row" id="lr0">${skeletonRow(3, true)}</div></section>
-    <section><h2>Watchlist</h2><div class="grid" id="wl">${skeletonRow(6)}</div></section>
+    <section><h2>Watchlist</h2>
+      <div class="homechips" id="libTabs" style="margin-top:2px">${[['all', 'All'], ['movie', 'Films'], ['series', 'Series']].map(([k, n]) => `<button data-lt="${k}">${n}</button>`).join('')}<button id="libOnly">Unwatched</button></div>
+      <div class="field" style="margin:12px 0 14px;max-width:260px"><label for="libSort">Sort</label><select id="libSort">${[['added', 'Recently added'], ['title', 'A to Z'], ['watched', 'Last watched']].map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></div>
+      <div class="grid" id="wl">${skeletonRow(6)}</div></section>
     <section id="wdbox"><h2>Watched</h2><div class="grid" id="wd"></div></section></div>`;
   drawContinue('lr0', 'lcw');
   drawFetches();
@@ -1010,10 +1052,159 @@ async function libraryView() {
   const ll = $('libLock'); if (ll) ll.onclick = lockAdult;
   const [lib, rows] = await Promise.all([library.load(true), progress.load(true)]);
   const wl = [...lib.entries()].map(([id, d]) => ({ id, ...d })).filter(adultOk);
-  if ($('wl')) $('wl').innerHTML = wl.length ? wl.map(posterHtml).join('') : '<p class="faint small empty">Tap + on any film or series to save it here.</p>';
+  const lastAt = new Map();
+  for (const r of rows.values()) if (r.metaId && (lastAt.get(r.metaId) || 0) < r.at) lastAt.set(r.metaId, r.at);
+  let lt = 'all', only = true, sort = 'added';
+  try { sort = localStorage.getItem('axon.libsort.' + profile.id) || 'added'; } catch (e) {}
+  $('libSort').value = sort;
+  const drawWl = () => {
+    $('libTabs').querySelectorAll('[data-lt]').forEach((b) => b.classList.toggle('on', b.dataset.lt === lt));
+    $('libOnly').classList.toggle('on', only);
+    let list = wl.filter((m) => (lt === 'all' || m.type === lt) && (!only || !lastAt.has(m.id)));
+    const nm = (m) => String(m.name || '').toLowerCase().replace(/^the /, '');
+    list = list.slice().sort(sort === 'title' ? (a, b) => nm(a).localeCompare(nm(b)) : sort === 'watched' ? (a, b) => (lastAt.get(b.id) || 0) - (lastAt.get(a.id) || 0) : (a, b) => b.at - a.at);
+    $('wl').innerHTML = list.length ? list.map(posterHtml).join('')
+      : `<p class="faint small empty">${!wl.length ? 'Tap + on any film or series to save it here.' : only ? 'Nothing unwatched here. Switch off Unwatched to see everything.' : 'Nothing saved in this list yet.'}</p>`;
+  };
+  if ($('wl')) {
+    $('libTabs').querySelectorAll('[data-lt]').forEach((b) => b.onclick = () => { lt = b.dataset.lt; drawWl(); });
+    $('libOnly').onclick = () => { only = !only; drawWl(); };
+    $('libSort').onchange = () => { sort = $('libSort').value; try { localStorage.setItem('axon.libsort.' + profile.id, sort); } catch (e) {} drawWl(); };
+    drawWl();
+  }
   const done = new Map();
   for (const r of [...rows.values()].sort((a, b) => b.at - a.at)) if (r.watched && adultOk(r) && !done.has(r.metaId)) done.set(r.metaId, { id: r.metaId, type: r.type, name: r.name, poster: r.poster, aid: r.aid });
   if ($('wd')) { if (done.size) $('wd').innerHTML = [...done.values()].map(posterHtml).join(''); else $('wdbox').remove(); }
+}
+
+// ------------------------------------------------------------------ Discover and moods
+// [name, TMDB film genre, TMDB series genre (0: none), Cinemeta's name]
+const D_GENRES = [
+  ['Action', 28, 10759, 'Action'], ['Adventure', 12, 10759, 'Adventure'], ['Animation', 16, 16, 'Animation'], ['Comedy', 35, 35, 'Comedy'],
+  ['Crime', 80, 80, 'Crime'], ['Documentary', 99, 99, 'Documentary'], ['Drama', 18, 18, 'Drama'], ['Family', 10751, 10751, 'Family'],
+  ['Fantasy', 14, 10765, 'Fantasy'], ['History', 36, 10768, 'History'], ['Horror', 27, 0, 'Horror'], ['Mystery', 9648, 9648, 'Mystery'],
+  ['Romance', 10749, 0, 'Romance'], ['Science fiction', 878, 10765, 'Sci-Fi'], ['Thriller', 53, 0, 'Thriller'], ['War', 10752, 10768, 'War'], ['Western', 37, 37, 'Western'],
+];
+const D_SERVICES = [[8, 'Netflix'], [9, 'Prime Video'], [337, 'Disney+'], [350, 'Apple TV+'], [531, 'Paramount+'], [39, 'NOW'], [38, 'BBC iPlayer'], [41, 'ITVX'], [103, 'Channel 4']];
+// The TV's moods: genres to lean towards, genres to keep out, and the one catalogue to use without a TMDB key.
+const MOODS = [
+  { id: 'feelgood', name: 'Feel-good', any: [35, 10751, 10402, 16, 10749], none: [27, 53, 80, 10752], cine: 'Comedy' },
+  { id: 'thrilling', name: 'Edge of your seat', any: [53, 28, 80], none: [], cine: 'Thriller' },
+  { id: 'mind', name: 'Mind-bending', any: [878, 9648], none: [], cine: 'Sci-Fi' },
+  { id: 'funny', name: 'Funny', any: [35], none: [27], cine: 'Comedy' },
+  { id: 'romantic', name: 'Romantic', any: [10749], none: [], cine: 'Romance' },
+  { id: 'dark', name: 'Dark', any: [80, 27], none: [35, 10751, 16], cine: 'Crime' },
+  { id: 'epic', name: 'Epic', any: [12, 14, 36, 10752], none: [], cine: 'Adventure' },
+  { id: 'scary', name: 'Scary', any: [27], none: [], cine: 'Horror' },
+  { id: 'true', name: 'True stories', any: [99, 36], none: [], cine: 'Documentary' },
+  { id: 'family', name: 'Family night', any: [10751, 16], none: [27, 53, 80], cine: 'Family' },
+];
+const TV_OF = { 28: 10759, 12: 10759, 14: 10765, 878: 10765, 10752: 10768 };
+const moodsHtml = () => `<section><h2>Browse by mood</h2><div class="homechips moods" style="margin-top:0">${MOODS.map((m) => `<button data-mood="${m.id}">${esc(m.name)}</button>`).join('')}</div></section>`;
+const D_FRESH = { type: 'movie', genre: '', decade: '', service: '', rating: '', length: '', sort: 'popular', year: '', mood: '' };
+let dState = { ...D_FRESH };
+
+/** TMDB's names for the filters chosen. */
+function dParams() {
+  const d = dState, tv = d.type === 'tv';
+  const date = tv ? 'first_air_date' : 'primary_release_date';
+  const today = new Date().toISOString().slice(0, 10);
+  const p = { sort_by: 'popularity.desc' };
+  if (d.sort === 'top') { p.sort_by = 'vote_average.desc'; p['vote_count.gte'] = '500'; }
+  if (d.sort === 'new') { p.sort_by = date + '.desc'; p[date + '.lte'] = today; p['vote_count.gte'] = '30'; }
+  if (d.decade) { p[date + '.gte'] = `${d.decade}-01-01`; const end = `${Number(d.decade) + 9}-12-31`; p[date + '.lte'] = end < today ? end : today; }
+  const mood = MOODS.find((m) => m.id === d.mood);
+  const ids = (a) => [...new Set(a.map((g) => (tv ? TV_OF[g] || (g === 35 || g === 16 || g === 18 || g === 80 || g === 99 || g === 9648 || g === 10751 || g === 37 ? g : 0) : g)).filter(Boolean))];
+  if (mood) {
+    const any = ids(mood.any), none = ids(mood.none);
+    if (any.length) p.with_genres = any.join('|');
+    if (none.length) p.without_genres = none.join(',');
+  } else if (d.genre) {
+    const g = D_GENRES.find((x) => x[0] === d.genre);
+    if (g) p.with_genres = String(tv ? g[2] : g[1]);
+  }
+  if (d.service) { p.with_watch_providers = d.service; p.with_watch_monetization_types = 'flatrate'; }
+  if (d.rating) { p['vote_average.gte'] = d.rating; p['vote_count.gte'] = String(Math.max(100, Number(p['vote_count.gte'] || 0))); }
+  if (d.length && !tv) { const [a, b] = { short: [0, 90], mid: [90, 120], long: [120, 400] }[d.length]; p['with_runtime.gte'] = String(a); p['with_runtime.lte'] = String(b); }
+  return p;
+}
+
+async function discoverView(moodId) {
+  setTab('discover');
+  // A mood in the address starts fresh with that mood; the plain Discover page keeps your filters but not a mood.
+  if (moodId && MOODS.some((m) => m.id === moodId)) dState = { ...D_FRESH, type: dState.type, mood: moodId }; else dState.mood = '';
+  const tm = AxonTmdb.enabled;
+  const sel = (id, label, opts, cur) => `<div class="field"><label for="${id}">${label}</label><select id="${id}">${opts.map(([k, n]) => `<option value="${k}"${String(cur) === String(k) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></div>`;
+  const years = []; for (let y = new Date().getFullYear(); y >= 1980; y--) years.push([String(y), String(y)]);
+  const draw = () => {
+    const d = dState, tv = d.type === 'tv';
+    const genres = D_GENRES.filter((g) => !tm || !tv || g[2]);
+    if (d.genre && !genres.some((g) => g[0] === d.genre)) d.genre = '';
+    const mood = MOODS.find((m) => m.id === d.mood);
+    $('dFilters').innerHTML = (mood ? `<div class="field"><label>Mood</label><button class="btn block" id="dMood" style="text-align:left">${esc(mood.name)} ✕</button></div>` : sel('dGenre', 'Genre', [['', 'Any genre'], ...genres.map((g) => [g[0], g[0]])], d.genre))
+      + (tm ? sel('dDecade', 'Decade', [['', 'Any time'], ...[2020, 2010, 2000, 1990, 1980, 1970].map((y) => [String(y), y + 's'])], d.decade)
+        + sel('dService', 'Streaming on', [['', 'Anywhere'], ...D_SERVICES.map(([k, n]) => [String(k), n])], d.service)
+        + sel('dRating', 'Rating', [['', 'Any rating'], ['6', '6 and up'], ['7', '7 and up'], ['8', '8 and up']], d.rating)
+        + (tv ? '' : sel('dLength', 'Length', [['', 'Any length'], ['short', 'Under 90 minutes'], ['mid', '90 minutes to 2 hours'], ['long', 'Over 2 hours']], d.length))
+        : (mood ? '' : sel('dYear', 'Year', [['', 'Any year'], ...years], d.year)))
+      + sel('dSort', 'Sort', [['popular', 'Popular'], ['top', 'Top rated'], ['new', 'Newest']], d.sort);
+    $('dType').querySelectorAll('[data-dt]').forEach((b) => b.classList.toggle('on', b.dataset.dt === d.type));
+    const set = (id, k) => { const el = $(id); if (el) el.onchange = () => { d[k] = el.value; if (k === 'year' && el.value) d.genre = ''; if (k === 'genre' && el.value) d.year = ''; load(true); draw(); }; };
+    set('dGenre', 'genre'); set('dDecade', 'decade'); set('dService', 'service'); set('dRating', 'rating'); set('dLength', 'length'); set('dSort', 'sort'); set('dYear', 'year');
+    const dm = $('dMood'); if (dm) dm.onclick = () => { d.mood = ''; history.replaceState(null, '', '#/discover'); load(true); draw(); };
+  };
+  view.innerHTML = `<div class="page"><h1 class="pagetitle">Discover</h1>
+    <div class="homechips" id="dType" style="margin-top:6px"><button data-dt="movie">Films</button><button data-dt="tv">Series</button></div>
+    <div class="dfilters" id="dFilters"></div>
+    ${tm ? '' : '<p class="faint small" style="margin-top:12px">Add a free TMDB key under Settings, Extras, to filter by streaming service, decade, rating and length.</p>'}
+    <div class="grid" id="dgrid" style="margin-top:14px"></div><div id="dEnd" class="spin"></div></div>`;
+  let gen = 0, page = 1, done = false, busy = false, seen = new Set();
+  const card = (m) => `<a class="poster" href="#/tmdb/${m.kind}/${m.tmdbId}" title="${esc(m.name)}${m.year ? ' (' + m.year + ')' : ''}"><div class="ph">${pic(m.poster, '', m.name)}</div><div class="t">${esc(m.name)}</div></a>`;
+  async function more() {
+    if (done || busy) return;
+    busy = true; const my = gen;
+    let html = '', got = 0, fresh = 0;
+    const kind = dState.type;
+    if (tm) {
+      const items = await AxonTmdb.discover(kind, dParams(), page);
+      page++; got = items.length;
+      const add = items.filter((m) => !seen.has(m.tmdbId) && seen.add(m.tmdbId));
+      fresh = add.length; html = add.map(card).join('');
+    } else {
+      const type = kind === 'tv' ? 'series' : 'movie';
+      const d = dState, mood = MOODS.find((m) => m.id === d.mood);
+      const g = mood ? mood.cine : (D_GENRES.find((x) => x[0] === d.genre) || [])[3];
+      const skip = (page - 1) * 100;
+      const [cat, extra] = d.year ? ['year', `genre=${d.year}`] : [d.sort === 'top' ? 'imdbRating' : 'top', g ? `genre=${encodeURIComponent(g)}` : ''];
+      let items = await catalog(type, cat, [extra, skip ? `skip=${skip}` : ''].filter(Boolean).join('&'));
+      page++; got = items.length;
+      if (d.sort === 'new') items = items.slice().sort((a, b) => (parseInt(b.releaseInfo || b.year) || 0) - (parseInt(a.releaseInfo || a.year) || 0));
+      const add = items.filter((m) => !seen.has(m.id) && seen.add(m.id));
+      fresh = add.length; html = add.filter(kidsOk).map(posterHtml).join('');
+    }
+    if (my !== gen || !$('dgrid')) return;
+    $('dgrid').insertAdjacentHTML('beforeend', html);
+    if (!got || !fresh) { done = true; const e = $('dEnd'); if (e) e.remove(); if (!$('dgrid').children.length) $('dgrid').innerHTML = '<p class="faint empty">Nothing matches. Try fewer filters.</p>'; }
+    busy = false;
+    const end = $('dEnd');
+    if (!done && end && end.getBoundingClientRect().top < innerHeight + 600) more();
+  }
+  function load() { gen++; page = 1; done = false; busy = false; seen = new Set(); $('dgrid').innerHTML = ''; if (!$('dEnd')) $('dgrid').insertAdjacentHTML('afterend', '<div id="dEnd" class="spin"></div>'); more(); }
+  $('dType').querySelectorAll('[data-dt]').forEach((b) => b.onclick = () => { dState.type = b.dataset.dt; load(); draw(); });
+  draw();
+  const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) more(); }, { rootMargin: '800px 0px' });
+  io.observe($('dEnd'));
+  more();
+}
+
+/** A title found through TMDB: find its IMDb id (that's what sources and Cinemeta go by), then open it. */
+async function tmdbOpen(kind, id) {
+  setTab(null);
+  view.innerHTML = '<div class="spin" style="margin-top:40vh"></div>';
+  const imdb = await AxonTmdb.imdbOf(kind === 'tv' ? 'tv' : 'movie', id);
+  if (!imdb) { toast("Couldn't open that one."); history.back(); return; }
+  history.replaceState(null, '', `#/title/${kind === 'tv' ? 'series' : 'movie'}/${imdb}`);
+  route();
 }
 
 // ------------------------------------------------------------------ settings
@@ -1064,6 +1255,11 @@ function settingsView() {
     <h2>TorBox</h2>
     <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><div><b>${tbKey ? 'Linked' : 'Not linked'}</b><div class="faint small">Streams and downloads come from your TorBox account.</div></div>${tbKey ? '<span class="badge ready">Ready</span>' : ''}</div>
       <a class="btn block" style="margin-top:14px" href="#/torbox">${tbKey ? 'Change TorBox key' : 'Link TorBox'}</a></div>
+    <h2>Extras</h2>
+    <div class="card" id="extrasCard"><div class="faint small" style="margin-bottom:12px">Two free keys add cast photos, reviews, certificates and scores to title pages, and filters (streaming service, decade, rating) to Discover. They're kept encrypted in your account like the TorBox key.</div>
+      <div class="field"><label for="tmdbKey">TMDB key ${tmdbKey ? '<span class="badge ready">Saved</span>' : ''}</label><input id="tmdbKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${tmdbKey ? 'Paste a new one to change it' : 'Free at themoviedb.org, under API settings'}"></div>
+      <div class="field"><label for="mdbKey">MDBList key ${mdbKey ? '<span class="badge ready">Saved</span>' : ''}</label><input id="mdbKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${mdbKey ? 'Paste a new one to change it' : 'Free at mdblist.com, for IMDb and Rotten Tomatoes scores'}"></div>
+      <button class="btn block" id="keysSave">Save keys</button>${tmdbKey || mdbKey ? '<button class="btn block" id="keysClear" style="margin-top:8px">Remove both keys</button>' : ''}<div class="msg" id="keysMsg"></div></div>
     <h2>Backup</h2>
     <div class="card"><div class="faint small" style="margin-bottom:12px">Bring over what you set up on the TV: add-ons, your TorBox key, profiles, Watchlist and Continue watching.</div><button class="btn block" id="bkrestore">Restore from an Axon backup</button></div>
     <h2>Account</h2>
@@ -1096,6 +1292,19 @@ function settingsView() {
   if ($('stSize')) AxonPlayer.wireStyle('st', () => { $('subPrev').style.cssText = AxonPlayer.previewCss(); });
   const pic = $('pic'); if (pic) pic.onchange = () => setPref('picture', pic.value);
   const mq = $('maxq'); if (mq) mq.onchange = () => setPref('maxq', Number(mq.value));
+  const ks = $('keysSave');
+  if (ks) ks.onclick = async () => {
+    const t = $('tmdbKey').value.trim(), m = $('mdbKey').value.trim();
+    if (!t && !m) { msg($('keysMsg'), 'err', 'Paste a key first.'); return; }
+    ks.disabled = true; msg($('keysMsg'), 'work', 'Checking…');
+    try {
+      if (t) { AxonTmdb.setKeys(t, mdbKey); const ok = await AxonTmdb.check(); AxonTmdb.setKeys(tmdbKey, mdbKey); if (!ok) throw new Error("TMDB didn't accept that key."); }
+      if (m) { AxonTmdb.setKeys(tmdbKey, m); const ok = await AxonTmdb.checkMdb(); AxonTmdb.setKeys(tmdbKey, mdbKey); if (ok === false) throw new Error("MDBList didn't accept that key."); }
+      await saveExtraKeys(t || null, m || null);
+      toast('Saved'); settingsView();
+    } catch (e) { msg($('keysMsg'), 'err', e.message === 'locked' ? 'Unlock Axon first.' : e.message || "Couldn't save."); ks.disabled = false; }
+  };
+  const kc = $('keysClear'); if (kc) kc.onclick = async () => { try { await saveExtraKeys('', ''); toast('Removed'); settingsView(); } catch (e) { toast("Couldn't remove them."); } };
   const sr = $('statsReset'); if (sr) sr.onclick = () => { resetStats(); toast('Forgotten'); };
   if (window.AxonDesktop) macCard();
   view.querySelectorAll('[data-pl]').forEach((b) => b.onclick = () => {
@@ -1237,7 +1446,7 @@ function restoreChoose(plan, done) {
   const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
   const watchedN = plan.progress.filter((x) => x.watched).length;
   const parts = [
-    ['addons', plan.addons.length || plan.torbox, 'Add-ons and TorBox key', [plan.addons.length ? n(plan.addons.length, 'add-on', 'add-ons') : '', plan.torbox ? 'TorBox key' : ''].filter(Boolean).join(', ')],
+    ['addons', plan.addons.length || plan.torbox || plan.tmdb || plan.mdblist, 'Add-ons and keys', [plan.addons.length ? n(plan.addons.length, 'add-on', 'add-ons') : '', plan.torbox ? 'TorBox key' : '', plan.tmdb ? 'TMDB key' : '', plan.mdblist ? 'MDBList key' : ''].filter(Boolean).join(', ')],
     ['profiles', plan.profiles.length, 'Profiles', n(plan.profiles.length, 'profile', 'profiles')],
     ['library', plan.library.length, 'Watchlist', n(plan.library.length, 'title', 'titles')],
     ['progress', plan.progress.length, 'Continue watching and watched', `${n(plan.progress.length - watchedN, 'in progress', 'in progress')}, ${watchedN} watched`],
@@ -1304,6 +1513,8 @@ async function restoreApply(plan, want, say) {
     const have = new Set(userAddons.map((a) => a.base));
     const fresh = plan.addons.filter((a) => !have.has(a.base)).map((a) => ({ name: a.name, base: a.base, host: a.host, hasStreams: a.hasStreams, hasCatalogs: a.hasCatalogs, adult: a.adult, catalogsFor: a.adult ? (profile && !profile.kids ? [profile.id] : []) : 'all' }));
     if (fresh.length) { await saveAddons([...userAddons, ...fresh]); said.push(fresh.length === 1 ? '1 add-on' : fresh.length + ' add-ons'); }
+    if (plan.tmdb && plan.tmdb !== tmdbKey) { await saveExtraKeys(plan.tmdb, null); said.push('TMDB key'); }
+    if (plan.mdblist && plan.mdblist !== mdbKey) { await saveExtraKeys(null, plan.mdblist); said.push('MDBList key'); }
     if (plan.torbox && plan.torbox !== tbKey) {
       const ok = await checkTorBox(plan.torbox);
       if (ok === false) throw new Error("TorBox didn't accept the key in this backup. Link TorBox again from Settings. Nothing else was restored.");
@@ -1338,6 +1549,32 @@ async function titleView(type, id) {
   if (!m) { view.innerHTML = '<p class="dim" style="margin-top:30vh;text-align:center">Couldn\'t load this title.</p>'; return; }
   m.type = type;
   return drawTitle(m, type, id);
+}
+
+/** With a TMDB and/or MDBList key: scores, certificate, tagline, cast and crew with photos, and reviews. */
+async function drawExtras(m, type) {
+  if (!(AxonTmdb.enabled || AxonTmdb.mdbEnabled) || !/^tt\d+$/.test(m.id || '')) return;
+  const [d, sc] = await Promise.all([AxonTmdb.enabled ? AxonTmdb.details(m.id, type).catch(() => null) : null, AxonTmdb.mdbEnabled ? AxonTmdb.scores(m.id, type).catch(() => []) : []]);
+  const box = $('scores'); if (!box || !document.body.contains(box)) return;
+  const chips = [];
+  if (d && d.certification) chips.push(`<span class="cert">${esc(d.certification)}</span>`);
+  if (d && d.voteAverage && d.voteCount > 20) chips.push(`<span class="score"><b>${d.voteAverage.toFixed(1)}</b> TMDB</span>`);
+  for (const x of sc) chips.push(`<span class="score${x.good === false ? ' bad' : ''}"><b>${esc(x.value)}</b> ${esc(x.name)}</span>`);
+  if (d && d.network) chips.push(`<span class="faint small">${type === 'series' ? 'On' : 'From'} ${esc(d.network)}</span>`);
+  box.innerHTML = chips.join('');
+  if (!d) return;
+  if (d.tagline) { const desc = $('desc'); if (desc) desc.insertAdjacentHTML('beforebegin', `<p class="tagline">${esc(d.tagline)}</p>`); }
+  const person = (p) => `<button class="person" data-c="${esc(p.name)}"><span class="av">${p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy" onerror="this.remove()">` : esc((p.name || '?')[0])}</span><b>${esc(p.name)}</b><small>${esc(p.role)}</small></button>`;
+  const cb = $('castBox');
+  if (cb && (d.cast.length || d.crew.length)) {
+    cb.innerHTML = `${d.crew.length ? `<h2>Behind the camera</h2><div class="prow">${d.crew.map(person).join('')}</div>` : ''}${d.cast.length ? `<h2>Cast</h2><div class="prow">${d.cast.map(person).join('')}</div>` : ''}`;
+    cb.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => go('#/search/' + encodeURIComponent(b.dataset.c)));
+  }
+  const rb = $('reviewBox');
+  if (rb && d.reviews.length) {
+    rb.innerHTML = `<h2>Reviews</h2>${d.reviews.slice(0, 4).map((r) => `<div class="review"><div class="faint small"><b>${esc(r.author)}</b>${r.rating != null ? ` · ${esc(String(r.rating))}/10` : ''}</div><p class="clamp">${esc(r.text)}</p></div>`).join('')}`;
+    rb.querySelectorAll('.review p').forEach((p) => p.onclick = () => p.classList.toggle('clamp'));
+  }
 }
 
 /** A title from one of your add-ons: its own details where it has them, else what its catalogue said. */
@@ -1385,11 +1622,13 @@ async function drawTitle(m, type, id) {
       <div id="resumeNote" class="faint small"></div><button class="linkbtn" id="fromStart" hidden>Watch from the start</button>
       <div data-fetches="${esc(m.id)}"></div>
       ${showAllSources() ? '<div id="srcs"></div>' : ''}
+      <div class="scores" id="scores"></div>
       <p class="desc clamp" id="desc">${esc(m.description || '')}</p>
       ${director.length || cast.length ? `<div class="people">${director.length ? `<div><span class="faint">Director</span> ${esc(director.join(', '))}</div>` : ''}${cast.length ? `<div><span class="faint">Starring</span> ${esc(cast.slice(0, 5).join(', '))}</div>` : ''}</div>` : ''}
       ${type === 'series' ? `<div class="h2row"><h2>Episodes</h2><button class="moreb" id="seasonMore" aria-label="Season options">${icon.more}</button></div><div class="chips" id="seasons"></div><div id="eps"></div>` : ''}
       ${trailer ? `<h2>Trailer</h2><div class="trailer" id="trailer" data-yt="${esc(trailer)}"><img src="https://i.ytimg.com/vi/${esc(trailer)}/hqdefault.jpg" alt="" loading="lazy"><span class="playmark big">${icon.play}</span></div>` : ''}
-      ${cast.length ? `<h2>Cast</h2><div class="chips">${cast.map((c) => `<button data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
+      <div id="castBox">${cast.length ? `<h2>Cast</h2><div class="chips">${cast.map((c) => `<button data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}</div>
+      <div id="reviewBox"></div>
       <div id="more"></div>
     </div>`;
   $('desc').onclick = () => $('desc').classList.toggle('clamp');
@@ -1398,6 +1637,7 @@ async function drawTitle(m, type, id) {
   const t = $('trailer');
   if (t) t.onclick = () => { t.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(t.dataset.yt)}?autoplay=1&playsinline=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Trailer"></iframe>`; };
   view.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => go('#/search/' + encodeURIComponent(b.dataset.c)));
+  drawExtras(m, type);
   const g = (m.genres || [])[0];
   if (g && !m.aid) $('more').outerHTML = rowSection('More like this', () => catalog(type, 'top', `genre=${encodeURIComponent(g)}`), { skip: m.id, see: seeLink('c', type, 'top', `genre=${encodeURIComponent(g)}`, `More ${g}`) });
 
@@ -1547,7 +1787,7 @@ function setLastSource(item, s) {
   try { localStorage.setItem(lastKey(item.metaId), JSON.stringify({ key: s.hash, addon: s.source, res: s.res, binge: s.binge, videoId: item.id })); } catch (e) {}
 }
 // The release group tiers (TRaSH Guides), read once; sorting works without them until they arrive.
-fetch('release_groups.json?v=28').then((r) => r.json()).then((j) => AxonSources.loadGroups(j)).catch(() => {});
+fetch('release_groups.json?v=29').then((r) => r.json()).then((j) => AxonSources.loadGroups(j)).catch(() => {});
 /** Whether this screen shows HDR (a MacBook's built-in display does). */
 const screenCaps = () => { let hdr = false; try { hdr = matchMedia('(dynamic-range: high)').matches; } catch (e) {} return { hdr, dv: false }; };
 /** 2 plays, 1 might, 0 won't: the browser is picky; Lenna and the Mac player play everything. */
@@ -2527,6 +2767,8 @@ async function route() {
   if (parts[0] === 'item' && parts[3]) return itemView(parts[1], parts[2], decodeURIComponent(parts.slice(3).join('/')));
   if (parts[0] === 'see' && parts[5]) { const d = (x) => decodeURIComponent(x); return seeAllView(parts[1], parts[2], d(parts[3]), parts[4] === '-' ? '' : d(parts[4]), d(parts.slice(5).join('/'))); }
   if (parts[0] === 'search') return searchView(parts[1] ? decodeURIComponent(parts[1]) : '');
+  if (parts[0] === 'discover') return discoverView(parts[1] === 'mood' ? parts[2] : '');
+  if (parts[0] === 'tmdb' && parts[2]) return tmdbOpen(parts[1], parts[2]);
   if (parts[0] === 'library') return libraryView();
   if (parts[0] === 'settings') return settingsView();
   return homeView();
@@ -2537,7 +2779,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 28;
+const VERSION = 29;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });

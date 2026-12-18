@@ -95,9 +95,12 @@
    * Things the web app has no place for (IPTV playlists, music, other debrid keys) aren't listed.
    */
   function plan(json, helpers, cinemeta) {
-    const out = { made: json.createdAt || 0, shared: !!json.shared, torbox: '', addons: [], addonsOff: 0, profiles: [], library: [], progress: [], skipped: 0 };
+    const out = { made: json.createdAt || 0, shared: !!json.shared, torbox: '', tmdb: '', mdblist: '', addons: [], addonsOff: 0, profiles: [], library: [], progress: [], skipped: 0 };
     const tb = pref(json, 'zapp', 'tbKey');
     if (typeof tb === 'string') out.torbox = tb.trim();
+    const tm = pref(json, 'zapp', 'tmdbKey'), md = pref(json, 'zapp', 'mdblistKey');
+    if (typeof tm === 'string') out.tmdb = tm.trim();
+    if (typeof md === 'string') out.mdblist = md.trim();
 
     const seen = new Set();
     for (const r of rows(json, 'addons').slice().sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))) {
