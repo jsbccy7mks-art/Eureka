@@ -357,13 +357,13 @@ fun ZappRoot(vm: AppViewModel) {
         playback.stopAndLetGoOfPicture()
         currentStream = null
         if (!mvm.settings.autoRetry || tries >= MAX_TRIES) {
-            playRequest = req.copy(resumeMs = at, autoPlay = false, failed = failed, attempt = tries,
+            playRequest = req.copy(resumeMs = at, autoPlay = false, failed = failed, attempt = tries, playingKey = null,
                 notice = if (mvm.settings.autoRetry) "None of the $tries versions Axon tried would start. Choose one below." else "$why Choose another version.")
             vm.showToast(why)
             return
         }
         vm.showToast("$why Trying another version…")
-        playRequest = req.copy(resumeMs = at, autoPlay = true, failed = failed, attempt = tries, notice = null)
+        playRequest = req.copy(resumeMs = at, autoPlay = true, failed = failed, attempt = tries, notice = null, playingKey = null)
     }
 
     fun startStream(req: PlayRequest, stream: com.zapp.tv.addons.StreamItem, resolvedUrl: String? = null, gen: Int = startGen[0]) {
@@ -458,7 +458,7 @@ fun ZappRoot(vm: AppViewModel) {
                     if (late.isNotEmpty() && gen == startGen[0] && playback.media?.videoId == info.videoId) playback.addSubtitles(late)
                 }
             }
-            playRequest = req.copy(preferBingeGroup = stream.bingeGroup, autoPlay = false)
+            playRequest = req.copy(preferBingeGroup = stream.bingeGroup, autoPlay = false, playingKey = null)
             vodOpen = true
           } finally {
             // Always cleared, however the start ended (before, one that failed half way blocked every
@@ -1179,7 +1179,8 @@ fun ZappRoot(vm: AppViewModel) {
                     val at = playback.player.currentPosition
                     vodOpen = false
                     playback.stopAndLetGoOfPicture()
-                    playRequest = pr.copy(resumeMs = at, autoPlay = false)
+                    // The list names the version you were watching "Now playing".
+                    playRequest = pr.copy(resumeMs = at, autoPlay = false, playingKey = currentSourceKey)
                 },
                 onLighter = {
                     // This version keeps stopping to load: a lighter one, from where you are.
@@ -1190,7 +1191,7 @@ fun ZappRoot(vm: AppViewModel) {
                     playback.stopAndLetGoOfPicture()
                     currentStream = null
                     playRequest = pr.copy(
-                        resumeMs = at, autoPlay = true, attempt = 0, notice = null,
+                        resumeMs = at, autoPlay = true, attempt = 0, notice = null, playingKey = null,
                         failed = pr.failed + listOfNotNull(currentSourceKey),
                         lighter = s?.let { LighterThan(it.addonName, it.sizeBytes, it.qualityRank) } ?: LighterThan("", 0L, Int.MAX_VALUE),
                     )
@@ -1223,7 +1224,7 @@ fun ZappRoot(vm: AppViewModel) {
                     // (its synced "start at 45%", sources that failed for it, retry count, lighter-version search).
                     playRequest = pr.copy(
                         video = next, resumeMs = 0, resumePercent = null, failed = emptySet(),
-                        attempt = 0, notice = null, lighter = null, autoPlay = true,
+                        attempt = 0, notice = null, lighter = null, autoPlay = true, playingKey = null,
                     )
                 },
                 onClose = {

@@ -106,6 +106,8 @@ data class PlayRequest(
     val notice: String? = null,
     /** Looking for a lighter version than this one (it kept stopping to load). */
     val lighter: LighterThan? = null,
+    /** The source that was playing when the list was asked for from the player (its link or torrent): marked "Now playing". */
+    val playingKey: String? = null,
 ) {
     val videoId: String get() = video?.id ?: meta.id
     val episodeLabel: String? get() = video?.let { episodeLabel(it) }

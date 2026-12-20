@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.97
+
+- **Sources: the version you were watching is tagged "Now playing", and the one used last time "Last used".** Press Sources in the player and the version you were watching has a gold "Now playing" tag at the start of its tag line. Open Sources from a film's or episode's page and the version you played last time for it has "Last used". Axon remembers one version per title, so for a series "Last used" shows on the episode you watched most recently.
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.96
 
 - **Dolby Vision films: skipping no longer flashes the screen.** Every jump makes the video decoder start over, and on a Dolby Vision film that can make the TV drop out of Dolby Vision and back. Now Left and Right (tapped or held) move the seek bar along at once, and the picture jumps a single time, about half a second after the last press, instead of once per press. The bar and its time show where it will land. Films that aren't Dolby Vision (and Dolby Vision played as HDR10) still jump straight away.

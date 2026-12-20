@@ -81,6 +81,9 @@ fun SourcesOverlay(
     val expected = addons.count { it.addon.enabled && it.manifest.supports("stream", request.meta.type, request.videoId) }
 
 
+    // The version played last time for this film or episode (marked "Last used" when none is playing now).
+    val lastKey = remember(request.videoId) { mvm.lastSource(request.meta.id)?.takeIf { it.videoId == request.videoId }?.key }
+
     val settings = mvm.settings
     val viaDebrid = mvm.debridConnected
     val debridName = mvm.debridNames().firstOrNull()
@@ -378,12 +381,16 @@ fun SourcesOverlay(
                                         modifier = Modifier.padding(start = 4.dp, top = if (i == 0) 0.dp else 10.dp, bottom = 6.dp),
                                     )
                                 }
-                                val didntPlay = (s.url ?: s.infoHash) in request.failed
+                                val rowKey = s.url ?: s.infoHash
+                                val didntPlay = rowKey in request.failed
+                                // The one you were watching (when you came here from the player), else the one used last time.
+                                val badge = sourceBadge(rowKey, request.playingKey, lastKey)
                                 StreamRow(
                                     s, if (i == 0) firstFocus else null, if (s.playable) null else if (s.infoHash != null) debridName else null, isReady(s) == true,
                                     if (didntPlay) "Didn't play just now" else (if (settings.formatAware) com.zapp.tv.data.FormatCheck.note(s) else null) ?: stats.note(s),
                                     if (settings.trustedGroups) com.zapp.tv.data.ReleaseGroups.label(s) else null,
                                     Modifier.rememberFocus(listMemory, s.addonName + "|" + (s.url ?: s.infoHash ?: s.name)),
+                                    badge = badge,
                                 ) {
                                     // Picking one by hand is allowed even if it failed a moment ago.
                                     if (canPlay(s) || (didntPlay && (s.playable || (viaDebrid && s.infoHash != null)))) pick(s)
@@ -398,7 +405,7 @@ fun SourcesOverlay(
 }
 
 @Composable
-private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?, readyNow: Boolean, learned: String? = null, group: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?, readyNow: Boolean, learned: String? = null, group: String? = null, modifier: Modifier = Modifier, badge: String? = null, onClick: () -> Unit) {
     val note = when {
         s.playable -> null
         // Ready: the "Ready" tag says it (before, "Ready on TorBox" as well, which squeezed the row).
@@ -456,12 +463,14 @@ private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?
                     )
                 }
                 val tags = s.tags
-                if (tags.isNotEmpty() || note != null || readyNow || learned != null || group != null) {
+                if (tags.isNotEmpty() || note != null || readyNow || learned != null || group != null || badge != null) {
                     Spacer(Modifier.height(5.dp))
                     // One line, the same whether highlighted or not: tags that don't fit are left off
                     // the end, and the note shortens (before, a long line squeezed the note to a letter
                     // wide and the row grew down the screen).
                     OneLine(gap = 6.dp, lastShrinks = note != null) {
+                        // First, so it's never the one left off when the line is full.
+                        badge?.let { Tag(it, highlight = true, onLight = focused) }
                         if (readyNow) Tag("Ready", onLight = focused)
                         learned?.let { Tag(it, highlight = it == "Reliable", onLight = focused) }
                         group?.let { Tag(it, highlight = it == "Top release", onLight = focused) }
@@ -476,6 +485,18 @@ private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?
             }
         }
     }
+}
+
+/**
+ * The tag a source in the list gets: "Now playing" for the one you were watching (when you came here from
+ * the player), else "Last used" for the one played last time for this film or episode. [rowKey] is the
+ * source's link or torrent.
+ */
+internal fun sourceBadge(rowKey: String?, playingKey: String?, lastKey: String?): String? = when {
+    rowKey.isNullOrBlank() -> null
+    rowKey == playingKey -> "Now playing"
+    playingKey == null && rowKey == lastKey -> "Last used"
+    else -> null
 }
 
 private const val ALL_ADDONS = "\u0000all"
