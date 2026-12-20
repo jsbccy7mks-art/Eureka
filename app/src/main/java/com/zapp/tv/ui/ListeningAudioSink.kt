@@ -22,9 +22,10 @@ class ListeningAudioSink(sink: AudioSink, private val speech: SpeechEnvelope) : 
     private var lastBuffer: ByteBuffer? = null
     private var lastUs = Long.MIN_VALUE
 
-    override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
-        super.configure(inputFormat, specifiedBufferSize, outputChannels)
+    override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
+        super.configure(audioSinkConfig)
         lastBuffer = null
+        val inputFormat: Format = audioSinkConfig.format
         val kind: SpeechEnvelope.Kind? = if (inputFormat.sampleMimeType == MimeTypes.AUDIO_RAW) {
             when (inputFormat.pcmEncoding) {
                 C.ENCODING_PCM_16BIT -> SpeechEnvelope.Kind.INT16
