@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.96
+
+- **Dolby Vision films: skipping no longer flashes the screen.** Every jump makes the video decoder start over, and on a Dolby Vision film that can make the TV drop out of Dolby Vision and back. Now Left and Right (tapped or held) move the seek bar along at once, and the picture jumps a single time, about half a second after the last press, instead of once per press. The bar and its time show where it will land. Films that aren't Dolby Vision (and Dolby Vision played as HDR10) still jump straight away.
+- **The end-of-film recommendation page: the small window with the credits moves to the top right.** It sat at the bottom right, over the end of the suggestion's story. The story and the Play and Details buttons now have the bottom of the screen to themselves.
+- Not tried on a real TV or box; it only builds and runs its tests here. If the Dolby Vision flash is the box itself dropping out of Dolby Vision, you may still see one flash per jump, but far fewer.
+
 ## 0.99.95
 
 **Fixed: the Axon account no longer signs the TV out after an update. And if it ever does sign out, Settings says why.**

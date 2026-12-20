@@ -327,6 +327,7 @@ class Playback(
 
     /** Moves playback to [ms] (in a replay, from the start of its programme). */
     fun seekToMs(ms: Long) {
+        cancelSkipAim()
         val r = replay
         if (r != null) replaySeek(r, ms) else player.seekTo(ms)
     }
@@ -337,6 +338,7 @@ class Playback(
      * of first decoding its way to the exact frame. Exact when there's no such point that close.
      */
     fun skipToMs(ms: Long) {
+        cancelSkipAim()
         val r = replay
         if (r != null) {
             replaySeek(r, ms)
@@ -346,6 +348,49 @@ class Playback(
         player.seekTo(ms)
         // Everything else (Skip intro, chapters, resuming) stays exact. The player takes these in order.
         player.setSeekParameters(SeekParameters.EXACT)
+    }
+
+    /**
+     * Where a skip waiting to happen will land (the seek bar shows it), or null when none is waiting.
+     * Only used on Dolby Vision films, see [skipBy].
+     */
+    var skipAimMs by mutableStateOf<Long?>(null)
+        private set
+    private val skipHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val skipNow = Runnable { skipAimMs?.let { skipToMs(it) } }
+
+    private fun cancelSkipAim() {
+        skipHandler.removeCallbacks(skipNow)
+        skipAimMs = null
+    }
+
+    /** Tests have no real picture to look at: this says there is a Dolby Vision one. */
+    internal var dolbyVisionForTests = false
+
+    /** Whether the picture playing is Dolby Vision (as the TV is told: a profile 7 film converted to 8.1 counts, one played as HDR10 doesn't). */
+    fun playingDolbyVision(): Boolean {
+        if (dolbyVisionForTests) return true
+        val v = player.videoFormat ?: return false
+        return v.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || v.codecs?.startsWith("dvh") == true || v.codecs?.startsWith("dva") == true
+    }
+
+    /**
+     * A skip by [deltaMs] from the remote (Left and Right, held or not). Every jump makes the video
+     * decoder start over, and on a Dolby Vision film that can make the TV drop out of Dolby Vision and
+     * back, which flashes. So on those films the presses are gathered (the seek bar moves along at
+     * once) and the picture jumps a single time, a moment after the last press. Anything else jumps
+     * straight away, as before.
+     */
+    fun skipBy(deltaMs: Long) {
+        val d = lengthMs()
+        fun clamp(t: Long): Long = (if (d > 0 && d != C.TIME_UNSET) t.coerceAtMost((d - 1_000).coerceAtLeast(0)) else t).coerceAtLeast(0)
+        if (replay != null || !playingDolbyVision()) {
+            skipToMs(clamp(positionMs() + deltaMs))
+            return
+        }
+        skipAimMs = clamp((skipAimMs ?: positionMs()) + deltaMs)
+        skipHandler.removeCallbacks(skipNow)
+        skipHandler.postDelayed(skipNow, SKIP_GATHER_MS)
     }
 
     /** The film or episode playing, or null for live TV. */
@@ -789,6 +834,7 @@ class Playback(
 
     /** Plays a film or episode, optionally from where it was left. */
     fun playMedia(info: MediaInfo, startMs: Long, startPercent: Double? = null, keepReplay: Boolean = false) {
+        cancelSkipAim()
         // The synchronous decoder option needs a new player; one that is on screen keeps its own until next time.
         if (!fullscreen && builtWithSyncCodec != settings.syncCodec) rebuildPlayer()
         if (!keepReplay) {
@@ -1058,6 +1104,7 @@ class Playback(
     }
 
     fun stop() {
+        cancelSkipAim()
         retryJob?.cancel()
         replayJob?.cancel()
         replay = null
@@ -1130,6 +1177,9 @@ class Playback(
     companion object {
         /** How far either side of the aimed-for spot a skip may land (to start from a keyframe). */
         const val NEAR_US = 2_000_000L
+
+        /** How long after the last press a Dolby Vision skip waits, to gather the presses into one jump. */
+        const val SKIP_GATHER_MS = 600L
 
         fun languageName(code: String?): String? {
             val c = code?.trim()?.takeIf { it.isNotEmpty() && it != "und" } ?: return null

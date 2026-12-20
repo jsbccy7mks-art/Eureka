@@ -514,9 +514,8 @@ fun VodPlayer(
     DisposableEffect(Unit) { onDispose { if (scrubbing) player.setScrubbingModeEnabled(false) } }
 
     fun seekBy(ms: Long) {
-        val d = playback.lengthMs()
-        val target = (playback.positionMs() + ms).coerceAtLeast(0)
-        playback.skipToMs(if (d > 0 && d != C.TIME_UNSET) target.coerceAtMost(d - 1_000) else target)
+        // (On a Dolby Vision film the jumps are gathered into one: see Playback.skipBy.)
+        playback.skipBy(ms)
         barTick++
     }
 
@@ -588,7 +587,8 @@ fun VodPlayer(
                 val fast = e.nativeKeyEvent.repeatCount > 4
                 // Holding Left or Right: the player's scrubbing mode, which shows each new spot
                 // straight away instead of loading properly at every step.
-                if (e.nativeKeyEvent.repeatCount > 0 && !scrubbing && (e.key == Key.DirectionLeft || e.key == Key.DirectionRight || e.key == Key.MediaRewind || e.key == Key.MediaFastForward)) {
+                // (Not on Dolby Vision films: there the jumps are gathered into one instead, see Playback.skipBy.)
+                if (e.nativeKeyEvent.repeatCount > 0 && !scrubbing && !playback.playingDolbyVision() && (e.key == Key.DirectionLeft || e.key == Key.DirectionRight || e.key == Key.MediaRewind || e.key == Key.MediaFastForward)) {
                     scrubbing = true
                     player.setScrubbingModeEnabled(true)
                 }
@@ -649,7 +649,8 @@ fun VodPlayer(
         FullscreenVideo(
             playback = playback,
             modifier = if (endScreen) {
-                Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 56.dp).size(352.dp, 198.dp)
+                // Top right: the suggestion's story and buttons run along the bottom, and would sit under it.
+                Modifier.align(Alignment.TopEnd).padding(end = 56.dp, top = 40.dp).size(352.dp, 198.dp)
             } else when (playback.pictureMode) {
                 // Fill: cover the screen, cropping the edges (the parts off-screen are simply not seen).
                 1 -> if (playback.aspect > sw / sh) {
@@ -664,7 +665,7 @@ fun VodPlayer(
         if (!endScreen) VodSubtitleLayer(playback, mvm.settings, raisedForPanel = panel == VodPanel.Controls)
         // The small window: OK (or Back) makes it full screen again.
         if (endScreen) {
-            Box(Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 56.dp).size(352.dp, 198.dp)) {
+            Box(Modifier.align(Alignment.TopEnd).padding(end = 56.dp, top = 40.dp).size(352.dp, 198.dp)) {
                 FocusSurface(
                     onClick = {
                         endScreen = false
@@ -1668,9 +1669,7 @@ internal fun VodControls(
     }
 
     fun seekBy(ms: Long) {
-        val d = playback.lengthMs()
-        val target = (playback.positionMs() + ms).coerceAtLeast(0)
-        playback.skipToMs(if (d > 0 && d != C.TIME_UNSET) target.coerceAtMost(d - 1_000) else target)
+        playback.skipBy(ms)
     }
 
     // The button you're on is named under it: which one (by key), each one's name and setting, and

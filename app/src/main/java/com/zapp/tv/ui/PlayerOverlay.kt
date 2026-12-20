@@ -617,7 +617,8 @@ internal fun SeekBar(
     val state by produceState(SeekState(0L, 0L, false, 0L), active) {
         var last = playback.positionMs()
         while (true) {
-            val p = playback.positionMs()
+            // On a Dolby Vision film a skip waits a moment to be joined by the next: the bar shows where it will land.
+            val p = playback.skipAimMs ?: playback.positionMs()
             if (kotlin.math.abs(p - last) > 3_000) seekingUntil = System.currentTimeMillis() + 1_600
             last = p
             // A catch-up replay always has a bar: its whole programme, moved through by re-asking the provider.
@@ -706,11 +707,11 @@ internal fun SeekBar(
                     when (e.key) {
                         Key.DirectionRight -> {
                             // A second short of the end, so holding Right never finishes the film by accident.
-                            playback.skipToMs((playback.positionMs() + step).coerceAtMost((playback.lengthMs() - 1_000).coerceAtLeast(0)))
+                            playback.skipBy(step)
                             true
                         }
                         Key.DirectionLeft -> {
-                            playback.skipToMs((playback.positionMs() - step).coerceAtLeast(0))
+                            playback.skipBy(-step)
                             true
                         }
                         else -> false
