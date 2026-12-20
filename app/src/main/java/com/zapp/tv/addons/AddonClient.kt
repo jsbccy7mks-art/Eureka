@@ -163,8 +163,12 @@ class AddonClient(private val http: OkHttpClient) {
         )
     }
 
-    suspend fun subtitles(base: String, addonName: String, type: String, id: String): List<ExternalSubtitle> = withContext(Dispatchers.IO) {
-        val text = get("$base/subtitles/${seg(type)}/${seg(id)}.json")
+    /**
+     * [extra] is the playing file's details in Stremio's extra form (see FileFingerprint), so an
+     * add-on can pick the subtitles made for that very file; empty asks for the title alone.
+     */
+    suspend fun subtitles(base: String, addonName: String, type: String, id: String, extra: String = ""): List<ExternalSubtitle> = withContext(Dispatchers.IO) {
+        val text = get("$base/subtitles/${seg(type)}/${seg(id)}${if (extra.isBlank()) "" else "/$extra"}.json")
         val arr = JSONObject(text).optJSONArray("subtitles") ?: return@withContext emptyList()
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null

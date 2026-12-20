@@ -1124,7 +1124,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         subtitleJobs[videoId]?.let { job ->
             if (!job.isCompleted || runCatching { job.getCompleted() }.getOrNull().orEmpty().isNotEmpty()) return
         }
-        val langs = setOf("en", com.zapp.tv.addons.normalizeLang(settings.subtitleLanguage.ifBlank { "en" }))
+        val langs = subtitleLanguages()
         subtitleJobs[videoId] = viewModelScope.async {
             try {
                 repo.subtitles(type, videoId, langs)
@@ -1132,6 +1132,32 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 emptyList()
             }
         }
+    }
+
+    private fun subtitleLanguages(): Set<String> =
+        setOf("en", com.zapp.tv.addons.normalizeLang(settings.subtitleLanguage.ifBlank { "en" }))
+
+    /**
+     * Subtitles asked for with the playing file's details (its hash, size and name: see
+     * FileFingerprint), so add-ons can put the ones made for that very release first. Waits at most [waitMs].
+     */
+    suspend fun subtitlesForFile(type: String, videoId: String, extra: String, waitMs: Long = 3_000): List<com.zapp.tv.addons.ExternalSubtitle> {
+        val key = "$videoId|$extra"
+        // Asked again if the last try found nothing (an add-on that was slow or down then).
+        subtitleJobs[key]?.let { job ->
+            if (job.isCompleted && runCatching { job.getCompleted() }.getOrNull().orEmpty().isEmpty()) subtitleJobs.remove(key)
+        }
+        val langs = subtitleLanguages()
+        val job = subtitleJobs.getOrPut(key) {
+            viewModelScope.async {
+                try {
+                    repo.subtitles(type, videoId, langs, extra)
+                } catch (e: Exception) {
+                    emptyList()
+                }
+            }
+        }
+        return kotlinx.coroutines.withTimeoutOrNull(waitMs) { job.await() }.orEmpty()
     }
 
     /** The prefetched subtitles, waiting at most [waitMs] for them. */

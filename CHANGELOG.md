@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.98
+
+- **Subtitle timing: a subtitle made for your exact file comes first.** Axon used to ask your subtitle add-ons for the title only, so they had no way to pick the subtitle made for the release you were playing; one made for another cut or frame rate starts right and drifts. It now sends each add-on the playing file's name, size and hash (the OpenSubtitles hash, read from the start and end of the link with two small requests) as soon as the version is chosen, and uses what comes back. If that finds nothing it falls back to the title-only list, as before.
+- **Subtitle timing: a fix for several subtitle files from one add-on.** Files from one add-on in one language all had the same name, so after you nudged the timing the app could read a different file than the one playing, and the menu showed identical entries. They are now numbered: "English · OpenSubtitles", "English · OpenSubtitles (2)".
+- **Auto sync (Subtitles, Timing and look).** Pick an add-on subtitle, press Auto sync, and keep watching. Axon listens to the film's speech, matches when people talk against when the subtitles are on, and moves the subtitles (up to two minutes either way) and, if they run at another speed (the 25 and 24 frames a second mix-ups against 23.976), stretches or tightens them. It needs a few minutes of talking, only changes anything when the match is clear and comes up again half a minute later, and tells you what it did ("moved 1.4 s earlier"). Kept for that title, and Left and Right on Sync still fine-tune it (the Sync control now goes up to 5 minutes).
+- It can only listen to sound the box decodes itself. Sound passed on to your TV or amplifier as it is (Dolby passthrough) never reaches Axon, and it says so.
+- Not tried on a real TV or box; it only builds and runs its tests here. The matching was tuned on made-up audio, so expect it to need adjusting on real films.
+
 ## 0.99.97
 
 - **Sources: the version you were watching is tagged "Now playing", and the one used last time "Last used".** Press Sources in the player and the version you were watching has a gold "Now playing" tag at the start of its tag line. Open Sources from a film's or episode's page and the version you played last time for it has "Last used". Axon remembers one version per title, so for a series "Last used" shows on the episode you watched most recently.

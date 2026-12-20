@@ -407,9 +407,21 @@ fun ZappRoot(vm: AppViewModel) {
         starting = true
         startJob = coroutineScope.launch {
           try {
+            // The file's own details (hash, size, name) go to the subtitle add-ons, so they can put the
+            // subtitles made for this very release first (others start right and drift). Read from the
+            // link's start and end alongside the rest of the start-up.
+            val fileJob = async {
+                try {
+                    com.zapp.tv.data.FileFingerprints.read((context.applicationContext as com.zapp.tv.ZappApp).sharedHttp, info.url, info.headers, stream.filename)
+                } catch (e: Exception) {
+                    null
+                }
+            }
             val subsJob = async {
                 try {
-                    mvm.subtitlesFor(req.meta.type, req.videoId)
+                    val file = kotlinx.coroutines.withTimeoutOrNull(4_000) { fileJob.await() }
+                    val exact: List<com.zapp.tv.addons.ExternalSubtitle> = if (file != null && file.any) mvm.subtitlesForFile(req.meta.type, req.videoId, file.extra) else emptyList()
+                    exact.ifEmpty { mvm.subtitlesFor(req.meta.type, req.videoId, 2_000) }
                 } catch (e: Exception) {
                     emptyList()
                 }
@@ -454,7 +466,13 @@ fun ZappRoot(vm: AppViewModel) {
             // soon as they arrive, from the same place.
             if (subs.isEmpty()) {
                 coroutineScope.launch {
-                    val late = runCatching { mvm.subtitlesFor(req.meta.type, req.videoId, 25_000) }.getOrDefault(emptyList())
+                    val file = runCatching { kotlinx.coroutines.withTimeoutOrNull(10_000) { fileJob.await() } }.getOrNull()
+                    var late: List<com.zapp.tv.addons.ExternalSubtitle> = if (file != null && file.any) {
+                        runCatching { mvm.subtitlesForFile(req.meta.type, req.videoId, file.extra, 25_000) }.getOrDefault(emptyList())
+                    } else {
+                        emptyList()
+                    }
+                    if (late.isEmpty()) late = runCatching { mvm.subtitlesFor(req.meta.type, req.videoId, 25_000) }.getOrDefault(emptyList())
                     if (late.isNotEmpty() && gen == startGen[0] && playback.media?.videoId == info.videoId) playback.addSubtitles(late)
                 }
             }

@@ -263,14 +263,14 @@ class MediaRepository(private val db: AppDatabase, http: OkHttpClient, private v
      * Subtitles from every subtitles add-on, limited to the languages you want (your subtitle
      * language and English), a few of each.
      */
-    suspend fun subtitles(type: String, videoId: String, languages: Set<String>): List<ExternalSubtitle> = coroutineScope {
+    suspend fun subtitles(type: String, videoId: String, languages: Set<String>, extra: String = ""): List<ExternalSubtitle> = coroutineScope {
         val sources = enabledAddons().filter { it.manifest.supports("subtitles", type, videoId) }
         sources.map { a ->
             async {
                 // OpenSubtitles and the like can take a good few seconds to answer.
                 withTimeoutOrNull(20_000) {
                     try {
-                        client.subtitles(a.base, a.manifest.name, type, videoId)
+                        client.subtitles(a.base, a.manifest.name, type, videoId, extra)
                     } catch (e: Exception) {
                         null
                     }

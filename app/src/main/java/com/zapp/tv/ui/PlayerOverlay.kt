@@ -1329,8 +1329,8 @@ internal fun VodSubtitleLayer(playback: Playback, settings: com.zapp.tv.data.Set
     val scope = rememberCoroutineScope()
     val http = remember { (context.applicationContext as com.zapp.tv.ZappApp).sharedHttp }
     // With an offset, the text is worked out from the playback position several times a second.
-    val shifted by produceState<List<String>?>(null, playback.subtitleOffsetMs, playback.media?.videoId) {
-        while (playback.subtitleOffsetMs != 0L) {
+    val shifted by produceState<List<String>?>(null, playback.subtitleOffsetMs, playback.subtitleRate, playback.media?.videoId) {
+        while (playback.subtitleOffsetMs != 0L || playback.subtitleRate != 1.0) {
             value = playback.subtitleTextNow(http, scope)
             delay(100)
         }
@@ -1390,15 +1390,29 @@ internal fun SubtitleStylePanel(playback: Playback, settings: com.zapp.tv.data.S
             }
         }
         val o = playback.subtitleOffsetMs
+        val speed = playback.subtitleRate
+        val timing = when {
+            o == 0L && speed == 1.0 -> "In time"
+            o == 0L -> "0.0 s"
+            o > 0 -> "+%.1f s later".format(java.util.Locale.UK, o / 1000f)
+            else -> "%.1f s earlier".format(java.util.Locale.UK, -o / 1000f)
+        }
         row(
             "Sync",
-            when {
-                o == 0L -> "In time"
-                o > 0 -> "+%.1f s later".format(java.util.Locale.UK, o / 1000f)
-                else -> "%.1f s earlier".format(java.util.Locale.UK, -o / 1000f)
-            },
+            // (A speed difference comes from Auto sync: the subtitles are stretched or tightened to the film.)
+            if (speed == 1.0) timing else timing + ", speed %+.1f%%".format(java.util.Locale.UK, (speed - 1.0) * 100),
             first,
         ) { d -> playback.setSubtitleOffset(o + d * 100L) }
+        row(
+            "Auto sync",
+            when {
+                playback.syncBusy -> "Listening… OK stops"
+                else -> "Match to the sound"
+            },
+        ) { d -> if (d > 0) playback.autoSync() }
+        playback.syncStatus?.let { say ->
+            Text(say, color = ZappColors.Dim, fontSize = TextSize.Small, lineHeight = 16.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
+        }
         row("Font", SubtitleFontNames[settings.vodSubFont.coerceIn(0, 4)]) { d -> settings.vodSubFont = (settings.vodSubFont + d).mod(SubtitleFontNames.size) }
         row("Bold", if (settings.vodSubBold) "On" else "Off") { settings.vodSubBold = !settings.vodSubBold }
         row("Style", SubtitleStyleNames[settings.vodSubStyle.coerceIn(0, 4)]) { d -> settings.vodSubStyle = (settings.vodSubStyle + d).mod(SubtitleStyleNames.size) }
@@ -1407,7 +1421,8 @@ internal fun SubtitleStylePanel(playback: Playback, settings: com.zapp.tv.data.S
         Spacer(Modifier.height(10.dp))
         Text(
             "Sync is kept for this title; the look is for all films and series (live TV keeps its own). " +
-                "Subtitles inside the video can only move later; add-on subtitles can move either way.",
+                "Subtitles inside the video can only move later; add-on subtitles can move either way. " +
+                "Auto sync listens to the film for a few minutes and lines an add-on subtitle up with the voices.",
             color = ZappColors.Faint,
             fontSize = TextSize.Small,
             lineHeight = 16.sp,

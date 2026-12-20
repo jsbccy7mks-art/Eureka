@@ -180,6 +180,17 @@ class Settings(context: Context) {
         prefs.edit().putString("subOffsets", o.toString()).apply()
     }
 
+    /** Subtitle speed per film or episode: 1.0 unless Auto sync found the subtitles run at another speed than the film. */
+    fun subtitleRate(videoId: String): Double =
+        runCatching { org.json.JSONObject(prefs.getString("subRates", "{}") ?: "{}").optDouble(videoId, 1.0) }.getOrDefault(1.0)
+    fun setSubtitleRate(videoId: String, rate: Double) {
+        if (incognito) return
+        val o = runCatching { org.json.JSONObject(prefs.getString("subRates", "{}") ?: "{}") }.getOrDefault(org.json.JSONObject())
+        if (rate == 1.0) o.remove(videoId) else o.put(videoId, rate)
+        while (o.length() > 200) o.remove(o.keys().next())
+        prefs.edit().putString("subRates", o.toString()).apply()
+    }
+
     // ---------------------------------------------------------------- films and series
 
     private val autoPlayFirstState = mutableStateOf(

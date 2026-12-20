@@ -925,7 +925,7 @@ fun VodPlayer(
                     title = "Subtitles",
                     choices = playback.choices(C.TRACK_TYPE_TEXT),
                     offOption = !playback.subtitlesShowing,
-                    late = playback.lateSubtitles.map { playback.subtitleLabel(it) to "Arrived after the start" },
+                    late = playback.lateSubtitleLabels().map { it to "Arrived after the start" },
                     onLate = { i ->
                         playback.lateSubtitles.getOrNull(i)?.let { playback.useLateSubtitle(it) }
                         panel = VodPanel.Controls
@@ -975,6 +975,29 @@ fun VodPlayer(
         ) {
             Text(
                 "TV  ·  " + (note ?: ""),
+                color = Color.White,
+                fontSize = TextSize.Small,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 5.dp),
+            )
+        }
+
+        // A brief note in the corner when Auto sync has lined the subtitles up.
+        val syncNote = playback.syncNote
+        LaunchedEffect(syncNote) {
+            if (syncNote != null) {
+                delay(5_000)
+                playback.syncNote = null
+            }
+        }
+        AnimatedVisibility(
+            visible = syncNote != null && panel == VodPanel.None,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 30.dp, end = 40.dp),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Text(
+                syncNote ?: "",
                 color = Color.White,
                 fontSize = TextSize.Small,
                 fontWeight = FontWeight.SemiBold,

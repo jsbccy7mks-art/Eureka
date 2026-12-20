@@ -123,11 +123,14 @@ class Playback(
         .setConnectTimeoutMs(10_000)
         .setReadTimeoutMs(15_000)
 
+    /** What the film's sound is doing, heard as it plays (for Auto sync of subtitles). Made before the player, which feeds it. */
+    private val speech = com.zapp.tv.data.SpeechEnvelope()
+
     /**
      * The player. After a Dolby Vision or HDR film it is replaced by a fresh one (see
      * [stopAndLetGoOfPicture]), so always read it when needed rather than keeping a copy.
      */
-    var player: ExoPlayer by mutableStateOf(createPlayer(context, settings.largeBuffer, settings.syncCodec, dataSourceFactory, videoOptions()) { settings.convertProfile7 })
+    var player: ExoPlayer by mutableStateOf(createPlayer(context, settings.largeBuffer, settings.syncCodec, dataSourceFactory, videoOptions(), speech) { settings.convertProfile7 })
         private set
 
     /** Whether the player in use was made with the synchronous decoder option (it takes a new player to change). */
@@ -405,6 +408,11 @@ class Playback(
     // ---- subtitle timing (films and series)
     /** Positive: subtitles later; negative: earlier. */
     var subtitleOffsetMs by mutableStateOf(0L)
+    /**
+     * 1.0, unless the subtitles run at another speed than the film (Auto sync finds this: a release
+     * at 25 frames a second against one at 23.976). A subtitle at time T shows at rate × T + offset.
+     */
+    var subtitleRate by mutableStateOf(1.0)
     /** What the subtitles showed, and when (for showing them later). */
     private val cueHistory = ArrayList<Pair<Long, List<Cue>>>()
     /** Add-on subtitles by their track label, so they can be read directly (for showing them earlier). */
@@ -415,8 +423,18 @@ class Playback(
     data class SubCue(val start: Long, val end: Long, val text: String)
 
     fun setSubtitleOffset(ms: Long) {
-        subtitleOffsetMs = ms.coerceIn(-10_000, 10_000)
+        subtitleOffsetMs = ms.coerceIn(-MAX_SYNC_MS, MAX_SYNC_MS)
         media?.let { settings.setSubtitleOffset(it.videoId, subtitleOffsetMs) }
+    }
+
+    /** Sets both parts of the subtitle timing (Auto sync's answer), kept for this title. */
+    fun setSubtitleTiming(ms: Long, rate: Double) {
+        subtitleOffsetMs = ms.coerceIn(-MAX_SYNC_MS, MAX_SYNC_MS)
+        subtitleRate = rate
+        media?.let {
+            settings.setSubtitleOffset(it.videoId, subtitleOffsetMs)
+            settings.setSubtitleRate(it.videoId, rate)
+        }
     }
 
     /** The add-on subtitle file in use, if one is selected. */
@@ -435,8 +453,11 @@ class Playback(
      */
     fun subtitleTextNow(http: okhttp3.OkHttpClient, scope: CoroutineScope): List<String>? {
         val offset = subtitleOffsetMs
-        if (offset == 0L) return null
-        val pos = player.currentPosition - offset
+        val rate = subtitleRate
+        if (offset == 0L && rate == 1.0) return null
+        val raw = player.currentPosition - offset
+        // The subtitle file's own time for what is on screen now.
+        val pos = if (rate == 1.0) raw else (raw / rate).toLong()
         selectedExternalUrl()?.let { url ->
             val parsed = parsedSubs[url]
             if (parsed == null) {
@@ -454,7 +475,7 @@ class Playback(
             }
         }
         if (offset > 0) {
-            val entry = cueHistory.lastOrNull { it.first <= pos } ?: return emptyList()
+            val entry = cueHistory.lastOrNull { it.first <= raw } ?: return emptyList()
             return entry.second.mapNotNull { c -> c.text?.toString()?.takeIf { it.isNotBlank() } }
         }
         return null
@@ -478,6 +499,138 @@ class Playback(
             if (body.isNotEmpty()) out.add(SubCue(ms(times[0]), ms(times[1]), body))
         }
         return out
+    }
+
+    // ---- Auto sync: add-on subtitles lined up with the film by listening to it
+
+    /** Whether Auto sync is listening now. */
+    var syncBusy by mutableStateOf(false)
+        private set
+
+    /** What Auto sync is doing or found, in words for the Subtitles panel (null: nothing yet). */
+    var syncStatus by mutableStateOf<String?>(null)
+        private set
+
+    /** A short note over the picture when Auto sync has finished (cleared by whoever shows it). */
+    var syncNote by mutableStateOf<String?>(null)
+
+    private var syncJob: Job? = null
+
+    /**
+     * Starts Auto sync for the add-on subtitle showing, or stops it if it is running. It listens as the
+     * film plays (a few minutes of people talking are needed) and matches when they speak against
+     * when the subtitles are on; nothing changes unless the match is clear and holds up.
+     */
+    fun autoSync() {
+        if (syncJob?.isActive == true) {
+            cancelAutoSync()
+            syncStatus = "Stopped."
+            return
+        }
+        val m = media ?: return
+        val url = selectedExternalUrl()
+        if (url == null) {
+            syncStatus = "Pick one of the add-on subtitles first (they're named after the add-on). Subtitles inside the video are already in time with it."
+            return
+        }
+        syncBusy = true
+        syncStatus = "Starting…"
+        syncJob = scope.launch {
+            try {
+                runAutoSync(m.videoId, url)
+            } finally {
+                syncBusy = false
+            }
+        }
+    }
+
+    /** Stops Auto sync without a word (a new film, or the film was stopped). */
+    fun cancelAutoSync() {
+        syncJob?.cancel()
+        syncJob = null
+        syncBusy = false
+        syncStatus = null
+    }
+
+    private suspend fun runAutoSync(videoId: String, url: String) {
+        val http = (appContext.applicationContext as com.zapp.tv.ZappApp).sharedHttp
+        syncStatus = "Reading the subtitles…"
+        val cues = parsedSubs[url] ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val text = http.newCall(okhttp3.Request.Builder().url(url).build()).execute().use { it.body?.string().orEmpty() }
+                parseSubs(text)
+            }.getOrNull()
+        }?.also { parsedSubs[url] = it }
+        if (cues == null || cues.size < com.zapp.tv.data.SubtitleSync.MIN_CUES) {
+            syncStatus = "Couldn't read enough of those subtitles to match them."
+            return
+        }
+        val starts = LongArray(cues.size) { cues[it].start }
+        val ends = LongArray(cues.size) { cues[it].end }
+        // A clear match is taken once it comes up again, at least half a minute of listening later.
+        var anchor: com.zapp.tv.data.SubtitleSync.Result? = null
+        var anchorHeard = 0.0
+        var lastTry = -100.0
+        while (true) {
+            if (media?.videoId != videoId || selectedExternalUrl() != url) {
+                // A different film or subtitle now: whatever this was doing no longer applies.
+                syncStatus = null
+                return
+            }
+            if (speech.hearable == false) {
+                syncStatus = "The sound of this film goes straight to your TV or amplifier as it is, so there is nothing here to listen to. " +
+                    "It works with sound the box decodes itself, so another audio track (Audio menu) may do."
+                return
+            }
+            val heard = speech.secondsHeard()
+            if (heard >= SYNC_FIRST_TRY_S && heard - lastTry >= 5.0) {
+                lastTry = heard
+                // The sound's clock has to be the film's: a sound far from where the picture is can't be matched.
+                val at = speech.lastTimeUs
+                if (player.isPlaying && at >= 0 && abs(at / 1000 - player.currentPosition) > 30_000) {
+                    syncStatus = "Couldn't tell where in the film the sound is, so nothing was changed."
+                    return
+                }
+                val snap = speech.snapshot()
+                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val (a, valid) = com.zapp.tv.data.SubtitleSync.speechFrom(snap.db, snap.heard)
+                    com.zapp.tv.data.SubtitleSync.solve(a, valid, starts, ends)
+                }
+                if (result != null && result.confident) {
+                    val held = anchor
+                    if (held != null && held.agreesWith(result) && heard - anchorHeard >= SYNC_HOLD_S) {
+                        applySync(result)
+                        return
+                    }
+                    if (held == null || !held.agreesWith(result)) {
+                        anchor = result
+                        anchorHeard = heard
+                    }
+                }
+            }
+            if (heard >= SYNC_GIVE_UP_S) {
+                syncStatus = "Couldn't find a clear match after ${SYNC_GIVE_UP_S.toInt() / 60} minutes of listening, so nothing was changed. " +
+                    "These subtitles may be for a different cut of the film. Try another one from the Subtitles menu."
+                return
+            }
+            val m = heard.toInt() / 60
+            val sec = heard.toInt() % 60
+            syncStatus = "Listening: %d:%02d so far. Keep watching; it needs some talking, and takes a few minutes.".format(Locale.UK, m, sec)
+            delay(10_000)
+        }
+    }
+
+    private fun applySync(r: com.zapp.tv.data.SubtitleSync.Result) {
+        val off = r.offsetMs
+        val rate = r.rate
+        val inTime = abs(off) < 150 && rate == 1.0
+        setSubtitleTiming(if (inTime) 0L else off, rate)
+        val parts = ArrayList<String>()
+        if (abs(off) >= 150) parts.add("moved %.1f s %s".format(Locale.UK, abs(off) / 1000.0, if (off > 0) "later" else "earlier"))
+        if (rate != 1.0) parts.add("%s %.1f%%".format(Locale.UK, if (rate > 1.0) "stretched" else "tightened", abs(rate - 1.0) * 100))
+        val note = if (inTime) "The subtitles were already in time" else "Subtitles synced: " + parts.joinToString(", ")
+        syncStatus = "$note. Kept for this title; Left and Right on Sync below fine-tune it."
+        syncNote = note
     }
 
     var channel by mutableStateOf<Channel?>(null)
@@ -803,6 +956,8 @@ class Playback(
         buffering = true
         channel = c
         media = null
+        cancelAutoSync()
+        speech.enabled = false
         cues = emptyList()
         liveRate.reset()
         pacing.reset()
@@ -860,10 +1015,11 @@ class Playback(
         VideoFormatNotes.clear()
         cueHistory.clear()
         subtitleOffsetMs = settings.subtitleOffset(info.videoId)
-        externalLabels = info.subtitles.associate { s ->
-            val lang = com.zapp.tv.addons.normalizeLang(s.lang)
-            ((languageName(lang) ?: s.lang) + " · " + s.addonName) to s.url
-        }
+        subtitleRate = settings.subtitleRate(info.videoId)
+        cancelAutoSync()
+        speech.reset()
+        speech.enabled = true
+        externalLabels = labelMap(info.subtitles)
         applyPreferences(vod = true)
         dataSourceFactory.setDefaultRequestProperties(info.headers)
         player.setMediaItem(mediaItemFor(info), startMs.coerceAtLeast(0))
@@ -881,11 +1037,19 @@ class Playback(
     /** A late subtitle picked from the menu (its name, and which of that name), turned on once loaded. */
     private var pickWhenLoaded: Pair<String, Int>? = null
 
-    /** The menu's name for an add-on subtitle (also its track label once loaded). */
-    fun subtitleLabel(s: com.zapp.tv.addons.ExternalSubtitle): String {
-        val lang = com.zapp.tv.addons.normalizeLang(s.lang)
-        return (languageName(lang) ?: s.lang) + " · " + s.addonName
-    }
+    /**
+     * The menu's names for add-on subtitles (also their track labels once loaded). Files from one
+     * add-on in one language would share a name, so the later ones are numbered: "English · OpenSubtitles (2)".
+     * Each name is then one file: without this, a subtitle moved by the timing control was read from
+     * the wrong one of them.
+     */
+    private fun subtitleLabels(subs: List<com.zapp.tv.addons.ExternalSubtitle>): List<String> = uniqueSubtitleLabels(subs)
+
+    private fun labelMap(subs: List<com.zapp.tv.addons.ExternalSubtitle>): Map<String, String> =
+        subtitleLabels(subs).zip(subs.map { it.url }).toMap()
+
+    /** The menu's names for the subtitles that arrived after the start. */
+    fun lateSubtitleLabels(): List<String> = subtitleLabels(lateSubtitles)
 
     /**
      * Add-on subtitles that arrived after the film started. Loading them means reloading the film
@@ -905,9 +1069,9 @@ class Playback(
     /** A late subtitle picked from the menu: loaded (with the rest that came late), then turned on. */
     fun useLateSubtitle(sub: com.zapp.tv.addons.ExternalSubtitle) {
         val subs = lateSubtitles.ifEmpty { return }
+        val label = subtitleLabels(subs).getOrNull(subs.indexOfFirst { it === sub }) ?: return
         lateSubtitles = emptyList()
-        val label = subtitleLabel(sub)
-        pickWhenLoaded = label to subs.takeWhile { it !== sub }.count { subtitleLabel(it) == label }
+        pickWhenLoaded = label to 0
         loadLate(subs)
     }
 
@@ -915,10 +1079,7 @@ class Playback(
         val m = media ?: return
         val with = m.copy(subtitles = subs)
         media = with
-        externalLabels = subs.associate { s ->
-            val lang = com.zapp.tv.addons.normalizeLang(s.lang)
-            ((languageName(lang) ?: s.lang) + " · " + s.addonName) to s.url
-        }
+        externalLabels = labelMap(subs)
         val at = player.currentPosition
         val playing = player.playWhenReady
         player.setMediaItem(mediaItemFor(with), at.coerceAtLeast(0))
@@ -926,19 +1087,22 @@ class Playback(
         player.playWhenReady = playing
     }
 
-    private fun mediaItemFor(info: MediaInfo): MediaItem = MediaItem.Builder()
-        .setUri(info.url)
-        .setSubtitleConfigurations(
-            info.subtitles.map { s ->
-                val lang = com.zapp.tv.addons.normalizeLang(s.lang)
-                MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url))
-                    .setMimeType(if (s.url.substringBefore('?').endsWith(".vtt", true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
-                    .setLanguage(lang.ifBlank { null })
-                    .setLabel((languageName(lang) ?: s.lang) + " · " + s.addonName)
-                    .build()
-            },
-        )
-        .build()
+    private fun mediaItemFor(info: MediaInfo): MediaItem {
+        val labels = subtitleLabels(info.subtitles)
+        return MediaItem.Builder()
+            .setUri(info.url)
+            .setSubtitleConfigurations(
+                info.subtitles.mapIndexed { i, s ->
+                    val lang = com.zapp.tv.addons.normalizeLang(s.lang)
+                    MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url))
+                        .setMimeType(if (s.url.substringBefore('?').endsWith(".vtt", true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP)
+                        .setLanguage(lang.ifBlank { null })
+                        .setLabel(labels[i])
+                        .build()
+                },
+            )
+            .build()
+    }
 
     fun retry() {
         media?.let { m ->
@@ -1105,6 +1269,8 @@ class Playback(
 
     fun stop() {
         cancelSkipAim()
+        cancelAutoSync()
+        speech.enabled = false
         retryJob?.cancel()
         replayJob?.cancel()
         replay = null
@@ -1153,7 +1319,7 @@ class Playback(
         val old = player
         old.removeListener(listener)
         old.removeAnalyticsListener(decoders)
-        player = createPlayer(context, settings.largeBuffer, settings.syncCodec, dataSourceFactory, videoOptions()) { settings.convertProfile7 }
+        player = createPlayer(context, settings.largeBuffer, settings.syncCodec, dataSourceFactory, videoOptions(), speech) { settings.convertProfile7 }
         builtWithSyncCodec = settings.syncCodec
         player.addListener(listener)
         player.addAnalyticsListener(decoders)
@@ -1175,6 +1341,14 @@ class Playback(
     }
 
     companion object {
+        /** The furthest the subtitles can be moved by hand or by Auto sync. */
+        const val MAX_SYNC_MS = 300_000L
+        /** Auto sync's first try comes after this many seconds of film were heard, and it gives up after this many. */
+        const val SYNC_FIRST_TRY_S = 150.0
+        const val SYNC_GIVE_UP_S = 720.0
+        /** A match must come up again after this much more listening before it is used. */
+        const val SYNC_HOLD_S = 30.0
+
         /** How far either side of the aimed-for spot a skip may land (to start from a keyframe). */
         const val NEAR_US = 2_000_000L
 
@@ -1226,14 +1400,15 @@ class Playback(
         } + if ((f.selectionFlags and C.SELECTION_FLAG_FORCED) != 0) ", forced" else ""
 
         @OptIn(UnstableApi::class)
-        private fun createPlayer(context: Context, largeBuffer: Boolean, syncCodec: Boolean, dataSourceFactory: DefaultHttpDataSource.Factory, videoOptions: VideoFormatOptions, convertProfile7: () -> Boolean): ExoPlayer {
+        private fun createPlayer(context: Context, largeBuffer: Boolean, syncCodec: Boolean, dataSourceFactory: DefaultHttpDataSource.Factory, videoOptions: VideoFormatOptions, speech: com.zapp.tv.data.SpeechEnvelope, convertProfile7: () -> Boolean): ExoPlayer {
             // Films and episodes warmed up on their details page start from the box's own copy.
             val sources = com.zapp.tv.data.StreamWarmer.playerSource(context, dataSourceFactory)
             // Small start-up buffer so channels open quickly when zapping; a larger one for unsteady providers.
             val loadControl = if (largeBuffer) FilmStartBuffer(30_000, 90_000, 2_500, 6_000) else FilmStartBuffer(10_000, 30_000, 1_000, 2_500)
             // The FFmpeg audio decoder steps in only for sound the TV can't play or pass on itself
             // (DTS, TrueHD and the like); everything else still goes to the TV's own decoders.
-            val renderers = androidx.media3.exoplayer.DefaultRenderersFactory(context)
+            // (With a listener on the sound output: see ListeningAudioSink.)
+            val renderers = ListeningRenderersFactory(context, speech)
                 .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             // Settings, Playback, Advanced: the video decoder is fed one frame at a time instead of in the background.
             if (syncCodec) renderers.forceDisableMediaCodecAsynchronousQueueing()
@@ -1348,5 +1523,20 @@ internal fun dolbyVisionProfile(codecs: String?): String? {
         9 -> "Profile 9 (AVC)"
         10 -> "Profile 10 (AV1)"
         else -> "Profile $p"
+    }
+}
+
+/**
+ * Menu names for add-on subtitles: language and add-on, with the later files of the same language
+ * from the same add-on numbered ("English · OpenSubtitles (2)"), so each name is one file.
+ */
+internal fun uniqueSubtitleLabels(subs: List<com.zapp.tv.addons.ExternalSubtitle>): List<String> {
+    val seen = HashMap<String, Int>()
+    return subs.map { s ->
+        val lang = com.zapp.tv.addons.normalizeLang(s.lang)
+        val base = (Playback.languageName(lang) ?: s.lang) + " · " + s.addonName
+        val n = (seen[base] ?: 0) + 1
+        seen[base] = n
+        if (n == 1) base else "$base ($n)"
     }
 }
