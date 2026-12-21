@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.99
+
+- **Next episode: the Sources list no longer flashes before the loading screen.** After you pressed Next episode and the TV had matched its frame rate, the list of versions showed for a moment (longer since 0.99.98, which looks up subtitles for the exact file first) before the player opened. The starting screen now stays up from the moment a version is chosen until the player takes over. If a start fails, the list still comes back with its note.
+- **Pause: scrubbing can't stay on.** Holding Left or Right turns the sound off while you scrub. If the key release got lost, that could stay on; it now ends when any key comes up, when you press pause, or when no key has been pressed for a moment. This is a guess at why a pause sometimes stopped the sound but left the picture running (it is rare, so it could not be reproduced). A box that keeps the picture going by itself with tunneled playback on is another possible cause, and that one can't be fixed from the app.
+- **Stream info shows "Scrubbing mode" and "Tunneling".** If a pause ever does split sound and picture again, open Stream info and these two lines say what was on at the time.
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.98
 
 - **Subtitle timing: a subtitle made for your exact file comes first.** Axon used to ask your subtitle add-ons for the title only, so they had no way to pick the subtitle made for the release you were playing; one made for another cut or frame rate starts right and drifts. It now sends each add-on the playing file's name, size and hash (the OpenSubtitles hash, read from the start and end of the link with two small requests) as soon as the version is chosen, and uses what comes back. If that finds nothing it falls back to the title-only list, as before.

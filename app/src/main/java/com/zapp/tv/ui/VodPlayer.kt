@@ -511,7 +511,18 @@ fun VodPlayer(
 
     // Holding Left or Right (see the key handling below).
     var scrubbing by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { if (scrubbing) player.setScrubbingModeEnabled(false) } }
+    DisposableEffect(Unit) { onDispose { if (scrubbing || player.isScrubbingModeEnabled) player.setScrubbingModeEnabled(false) } }
+    // Scrubbing switches the sound off, so it must never be left on: a key release that went astray
+    // (or a pause that turned it off underneath) ends it here, whatever else happened.
+    LaunchedEffect(scrubbing) {
+        while (scrubbing) {
+            delay(500)
+            if (!player.isScrubbingModeEnabled || System.currentTimeMillis() - lastKey[0] > 1_500) {
+                scrubbing = false
+                player.setScrubbingModeEnabled(false)
+            }
+        }
+    }
 
     fun seekBy(ms: Long) {
         // (On a Dolby Vision film the jumps are gathered into one: see Playback.skipBy.)
@@ -570,6 +581,11 @@ fun VodPlayer(
                     scrubbing = false
                     player.setScrubbingModeEnabled(false)
                     return@onKeyEvent true
+                }
+                // Any other key coming up while it's on: the held key's release was lost, so end it.
+                if (e.type == KeyEventType.KeyUp && scrubbing) {
+                    scrubbing = false
+                    player.setScrubbingModeEnabled(false)
                 }
                 if (endScreen || panel != VodPanel.None || e.type != KeyEventType.KeyDown) return@onKeyEvent false
                 // On the Up next or end-of-season card: arrows move between their buttons first (and

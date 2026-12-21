@@ -62,6 +62,8 @@ fun SourcesOverlay(
     request: PlayRequest,
     onPick: (StreamItem) -> Unit,
     onClose: () -> Unit,
+    /** The chosen version is being got ready (TV switching, subtitles) and the player isn't open yet. */
+    starting: Boolean = false,
 ) {
     // A pick that fails (a debrid service that can't get it) drops back to the list.
     var picked by remember(request.videoId) { mutableStateOf(false) }
@@ -229,7 +231,10 @@ fun SourcesOverlay(
 
     // Autoplay, or a debrid service fetching the chosen source: the Zapp starting screen, which the
     // player keeps showing until the first picture, so it all reads as one quick start.
-    if (autoPlay || resolving != null) {
+    // Also while a picked version is starting (the TV switching, the subtitles): the list never shows
+    // between the starting screen and the player. A start that fails comes back here to the list.
+    val startingNow = picked && starting
+    if (autoPlay || resolving != null || startingNow) {
         Box(Modifier.fillMaxSize().trapFocus()) {
             StartingScreen(
                 background = request.meta.background ?: request.video?.thumbnail ?: request.meta.poster,
@@ -237,7 +242,7 @@ fun SourcesOverlay(
                 subtitle = request.episodeLabel,
                 status = resolving ?: attemptNote(request),
             )
-            if (resolving == null) {
+            if (resolving == null && !startingNow) {
                 val stop = remember { FocusRequester() }
                 LaunchedEffect(Unit) { stop.tryRequest() }
                 Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp)) {

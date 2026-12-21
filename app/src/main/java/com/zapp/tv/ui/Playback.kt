@@ -1226,6 +1226,12 @@ class Playback(
             }
             soundBy?.let { rows.add("Sound decoded by" to it) }
         }
+        // For a pause that stops the sound but not the picture: what was on at the time.
+        if (media != null) {
+            val tunneled = (player.trackSelector as? androidx.media3.exoplayer.trackselection.DefaultTrackSelector)?.parameters?.tunnelingEnabled == true
+            if (!tunneled) rows.add("Tunneling" to "Off")
+            rows.add("Scrubbing mode" to if (player.isScrubbingModeEnabled) "On (the sound is off while it is)" else "Off")
+        }
         // What the TV itself is showing (to check frame rate matching).
         runCatching {
             (appContext.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplay(android.view.Display.DEFAULT_DISPLAY)?.mode
@@ -1246,6 +1252,8 @@ class Playback(
     }
 
     fun togglePause() {
+        // Scrubbing mode (holding Left or Right) switches the sound off; it never stays on through a pause.
+        if (player.isScrubbingModeEnabled) player.setScrubbingModeEnabled(false)
         // A channel playing straight from the provider (it came from the corner preview) has no copy to
         // pause on, and the provider won't wait: pausing starts the copy now, and playing picks up from here.
         if (player.playWhenReady && startCopyToPause()) return

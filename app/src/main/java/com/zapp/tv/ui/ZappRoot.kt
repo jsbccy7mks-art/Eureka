@@ -1163,6 +1163,7 @@ fun ZappRoot(vm: AppViewModel) {
                     playRequest = null
                     requestContentFocus()
                 },
+                starting = starting,
             )
         }
 
