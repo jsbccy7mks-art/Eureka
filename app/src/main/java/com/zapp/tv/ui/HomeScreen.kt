@@ -238,7 +238,10 @@ fun HomeScreen(
     // one card along doesn't rebuild every row on Home.
     val focusedState = remember { mutableStateOf<HeroItem?>(null) }
     var focused by focusedState
-    val hasFocused by remember { androidx.compose.runtime.derivedStateOf { focusedState.value != null } }
+    val lastFocusState = remember { mutableStateOf<HomeFocus?>(null) }
+    var lastFocus by lastFocusState
+    // (A card that isn't a title, like a match, clears the header: then only [lastFocus] says something has focus.)
+    val hasFocused by remember { androidx.compose.runtime.derivedStateOf { focusedState.value != null || lastFocusState.value != null } }
     // The opening animation (and the profile switching screen) waits for this: the first few rows
     // are filled and something on Home has focus.
     val settled = rows.size >= minOf(3, layout.count { it.on })
@@ -248,8 +251,6 @@ fun HomeScreen(
             HomeReady.ready = true
         }
     }
-    val lastFocusState = remember { mutableStateOf<HomeFocus?>(null) }
-    var lastFocus by lastFocusState
     var pending by remember { mutableStateOf<HomeFocus?>(null) }
     val focusScope = rememberCoroutineScope()
 
@@ -390,7 +391,8 @@ fun HomeScreen(
                         contentPadding = PaddingValues(start = RowInset, end = RowInset),
                     ) {
                         items(sportsSoon, key = { it.id }) { e ->
-                            Box(Modifier.onFocusChanged { if (it.hasFocus) { lastFocus = HomeFocus(row.id, e.id); moves++ } }) {
+                            // A match isn't a title: the header lets go of the last title (and its trailer).
+                            Box(Modifier.onFocusChanged { if (it.hasFocus) { lastFocus = HomeFocus(row.id, e.id); focused = null; moves++ } }) {
                                 HomeMatchCard(e, now, tf, cardWidth(row.size, true), live = e.liveAt(now), hit = rememberGuideHit(vm, e)) {
                                     sportsScope.launch {
                                         val hits = vm.channelsFor(e)
@@ -417,7 +419,7 @@ fun HomeScreen(
                         contentPadding = PaddingValues(start = RowInset, end = RowInset),
                     ) {
                         items(fightsSoon, key = { it.id }) { e ->
-                            Box(Modifier.onFocusChanged { if (it.hasFocus) { lastFocus = HomeFocus(row.id, e.id); moves++ } }) {
+                            Box(Modifier.onFocusChanged { if (it.hasFocus) { lastFocus = HomeFocus(row.id, e.id); focused = null; moves++ } }) {
                                 HomeFightCard(e, now, tf, cardWidth(row.size, true), hit = rememberGuideHit(vm, e)) {
                                     sportsScope.launch {
                                         val h = vm.channelsFor(e).firstOrNull()
@@ -506,7 +508,7 @@ fun HomeScreen(
                         FocusSurface(
                             onClick = onRateAFew,
                             modifier = Modifier.width(cardWidth(1, true) * 1.6f).aspectRatio(WideAspect * 1.6f),
-                            onFocusChange = { if (it) { lastFocus = HomeFocus(row.id, ""); moves++ } },
+                            onFocusChange = { if (it) { lastFocus = HomeFocus(row.id, ""); focused = null; moves++ } },
                             shape = RoundedCornerShape(12.dp),
                             focusScale = 1f,
                             restColor = ZappColors.Glass,
@@ -752,7 +754,7 @@ fun HomeScreen(
                     moods = moodList,
                     pendingId = pending?.takeIf { it.rowKey == MOODS_ROW }?.itemKey,
                     onPendingDone = { pending = null },
-                    onFocusTile = { id -> lastFocus = HomeFocus(MOODS_ROW, id); moves++ },
+                    onFocusTile = { id -> lastFocus = HomeFocus(MOODS_ROW, id); focused = null; moves++ },
                     onPick = { id, label -> seeAll = "mood:$id" to label },
                 )
             }

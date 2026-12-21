@@ -127,11 +127,15 @@ fun SourcesOverlay(
 
     // Worked out only when the sources or what's ready change (not on every move down the list).
     val sorted = remember(batches.size, order) { batches.sortedBy { b -> order.indexOf(b.addonName).let { if (it < 0) Int.MAX_VALUE else it } } }
-    val all = remember(sorted, ready, hdrMode, cap, settings.cachedOnly, settings.bestFirst) {
-        sorted.flatMap { b ->
-            val kept = b.streams.filter(::keep)
-            if (settings.bestFirst) kept.sortedByDescending(::rank) else kept
-        }
+    val all = remember(sorted, ready, hdrMode, cap, settings.cachedOnly, settings.bestFirst, request.playingKey) {
+        pinPlayingFirst(
+            sorted.flatMap { b ->
+                val kept = b.streams.filter(::keep)
+                if (settings.bestFirst) kept.sortedByDescending(::rank) else kept
+            },
+            sorted.flatMap { it.streams },
+            request.playingKey,
+        )
     }
     val hiddenCount = sorted.sumOf { it.streams.size } - all.size
 
@@ -234,10 +238,11 @@ fun SourcesOverlay(
     var hasFocus by remember { mutableStateOf(false) }
     LaunchedEffect(all.isNotEmpty(), autoPlay) {
         if (autoPlay || all.isEmpty()) return@LaunchedEffect
-        repeat(12) {
-            if (hasFocus) return@LaunchedEffect
-            firstFocus.tryRequest()
-            delay(80)
+        // For as long as the list is up: whenever nothing here has focus (it never had it, or lost it
+        // to something else), take it. Cheap, and the remote can never be left on something unseen.
+        while (true) {
+            if (!hasFocus) firstFocus.tryRequest()
+            delay(if (hasFocus) 400 else 100)
         }
     }
 
@@ -515,6 +520,18 @@ internal fun sourceBadge(rowKey: String?, playingKey: String?, lastKey: String?)
     rowKey == playingKey -> "Now playing"
     playingKey == null && rowKey == lastKey -> "Last used"
     else -> null
+}
+
+/**
+ * The list with the version you were watching (when you came here from the player) first, even when the
+ * source settings would have hidden it. [kept] is the list as filtered and ranked, [everything] every
+ * source the add-ons gave; no match for [playingKey] leaves [kept] as it was.
+ */
+internal fun pinPlayingFirst(kept: List<StreamItem>, everything: List<StreamItem>, playingKey: String?): List<StreamItem> {
+    if (playingKey.isNullOrBlank()) return kept
+    fun key(s: StreamItem) = s.url ?: s.infoHash
+    val playing = kept.firstOrNull { key(it) == playingKey } ?: everything.firstOrNull { key(it) == playingKey } ?: return kept
+    return listOf(playing) + kept.filter { it !== playing }
 }
 
 private const val ALL_ADDONS = "\u0000all"

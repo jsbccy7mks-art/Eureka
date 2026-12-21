@@ -46,7 +46,7 @@ fun LibraryScreen(
 ) {
     val library by mvm.library.collectAsState()
     val lastWatched by mvm.lastWatched.collectAsState()
-    // Always opens on All, showing only what you haven't watched yet.
+    // Always opens on All, showing only what you haven't watched yet ("unwatched", "watched" or "both").
     var tab by remember { mutableStateOf("all") }
     var only by remember { mutableStateOf("unwatched") }
     var sort by remember { mutableStateOf(mvm.settings.librarySort) }
@@ -72,8 +72,12 @@ fun LibraryScreen(
         } else {
             library.filter { tab == "all" || it.type == tab }
         }
-        // Unwatched: never played in Axon.
-        val filtered = if (only == "unwatched") ofTab.filter { it.metaId !in lastWatched } else ofTab
+        // Unwatched: never played in Axon. Watched: played at least once.
+        val filtered = when (only) {
+            "unwatched" -> ofTab.filter { it.metaId !in lastWatched }
+            "watched" -> ofTab.filter { it.metaId in lastWatched }
+            else -> ofTab
+        }
         when (sort) {
             "title" -> filtered.sortedBy { it.name.lowercase().removePrefix("the ") }
             "year" -> filtered.sortedByDescending { mvm.libraryYears[it.metaId] ?: 0 }
@@ -119,15 +123,15 @@ fun LibraryScreen(
             ) {
                 tab = it
             }
-            // One on/off chip: lit shows only what you haven't played in Axon, unlit shows everything.
+            // What you've played in Axon: only what you haven't, only what you have, or both.
             Spacer(Modifier.width(12.dp))
-            Segmented(listOf("unwatched" to "Unwatched"), only) {
-                only = if (only == "unwatched") "everything" else "unwatched"
+            Segmented(listOf("unwatched" to "Unwatched", "watched" to "Watched", "both" to "Both"), only) {
+                only = it
             }
             Spacer(Modifier.weight(1f))
             Text("Sort", color = ZappColors.Faint, fontSize = TextSize.Small)
             Spacer(Modifier.width(8.dp))
-            Segmented(listOf("added" to "Added", "title" to "A–Z", "year" to "Year", "watched" to "Watched"), sort) {
+            Segmented(listOf("added" to "Added", "title" to "A–Z", "year" to "Year", "watched" to "Last seen"), sort) {
                 sort = it
                 mvm.settings.librarySort = it
             }
@@ -137,7 +141,8 @@ fun LibraryScreen(
             Text(
                 if (library.isEmpty() && tab != "loved") "Open a film or series and choose Add to library, or hold OK on any title."
                 else if (tab == "loved" && loved.isEmpty()) "Nothing loved yet. Hold OK on any title and choose the heart."
-                else if (only == "unwatched") "Nothing unwatched in ${when (tab) { "movie" -> "films"; "series" -> "series"; "loved" -> "your loved titles"; else -> "your library" }}. Switch off Unwatched to see them all."
+                else if (only == "unwatched") "Nothing unwatched in ${when (tab) { "movie" -> "films"; "series" -> "series"; "loved" -> "your loved titles"; else -> "your library" }}. Choose Both to see them all."
+                else if (only == "watched") "Nothing watched yet in ${when (tab) { "movie" -> "films"; "series" -> "series"; "loved" -> "your loved titles"; else -> "your library" }}. Choose Both to see them all."
                 else "No ${if (tab == "movie") "films" else "series"} saved yet.",
                 color = ZappColors.Dim,
                 fontSize = TextSize.Body,

@@ -209,9 +209,13 @@ fun ZappRoot(vm: AppViewModel) {
         vm.onAxonSignedIn = { mvm.axonSignedInFromPhone() }
         vm.onAxonSetupChanged = { mvm.syncAxon(quiet = true) }
     }
-    // Trailers stop whenever something covers them.
-    TrailerGate.playing = playRequest != null || vodOpen || playerOpen || music.playing || music.preparing != null
-    TrailerGate.filmOpen = playRequest != null || vodOpen || playerOpen
+    // The screensaver is on (it fades in over the pages) or has covered them.
+    var saverOn by remember { mutableStateOf(false) }
+    // Once it has faded in, the pages underneath stop being drawn.
+    var saverCover by remember { mutableStateOf(false) }
+    // Trailers stop whenever something covers them, the screensaver included.
+    TrailerGate.playing = playRequest != null || vodOpen || playerOpen || music.playing || music.preparing != null || saverOn || saverCover
+    TrailerGate.filmOpen = playRequest != null || vodOpen || playerOpen || saverOn || saverCover
     // A film or episode starting or on: the background jobs wait till it's over (Backstage).
     val filmOn = playRequest != null || vodOpen
     androidx.compose.runtime.SideEffect { Backstage.film = filmOn }
@@ -633,9 +637,7 @@ fun ZappRoot(vm: AppViewModel) {
 
     // The screensaver: after a while with nothing pressed, over the pages (never over a film, a
     // channel, Now Playing, a question on screen, or a menu that has the remote).
-    var saverOn by remember { mutableStateOf(false) }
-    // Once it has faded in, the pages underneath stop being drawn.
-    var saverCover by remember { mutableStateOf(false) }
+    // (saverOn and saverCover are declared further up, where the trailers' gate reads them.)
     val saverSwallow = remember { booleanArrayOf(false) }
     val appStart = remember { System.currentTimeMillis() }
     val saverMinutes = mvm.settings.screensaverMinutes
@@ -723,7 +725,10 @@ fun ZappRoot(vm: AppViewModel) {
         // (The sources screen covers the pages too, but its buttons keep their glow.)
         val pictureUp = covered && !(playRequest != null && !vodOpen)
         androidx.compose.runtime.SideEffect { Backstage.covered = pictureUp }
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (covered) 0f else 1f }) {
+        // The sources screen is on top: nothing behind it can take focus (the remote was left on a button
+        // you couldn't see).
+        val sourcesUp = playRequest != null && !vodOpen
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (covered) 0f else 1f }.focusProperties { canFocus = !sourcesUp }) {
         // Covered, the pages' moving effects rest too (not drawn, but they'd still be worked out every frame).
         androidx.compose.runtime.CompositionLocalProvider(LocalOutOfSight provides covered) {
         AmbientBackground()
@@ -1075,6 +1080,7 @@ fun ZappRoot(vm: AppViewModel) {
 
         // A franchise showcase, with its theme tune (silent while a title, sources or player is on top).
         collectionOpen?.let { cid ->
+          Box(Modifier.focusProperties { canFocus = !sourcesUp }) {
             CollectionScreen(
                 mvm = mvm,
                 collectionId = cid,
@@ -1087,6 +1093,7 @@ fun ZappRoot(vm: AppViewModel) {
                     requestContentFocus()
                 },
             )
+          }
         }
 
         // Details fade in over the page and fade away again (a plain fade, no zoom).
@@ -1094,6 +1101,7 @@ fun ZappRoot(vm: AppViewModel) {
         if (detail != null) shownDetail = detail
         AnimatedVisibility(
             visible = detail != null,
+            modifier = Modifier.focusProperties { canFocus = !sourcesUp },
             enter = fadeIn(tween(260)),
             exit = fadeOut(tween(180)),
         ) {

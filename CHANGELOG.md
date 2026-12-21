@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.101
+
+- **Sources from the player: the version you were watching is first, and the list can't lose focus.** It goes to the top of the list with its "Now playing" tag and has focus, even when your source settings (like "Ready to play only") would have hidden it, so OK carries on with it and Down moves to the others. The page behind the list (a film's page, a collection) can no longer take focus, which is what left the remote on something you couldn't see, and the list takes focus back whenever it doesn't have it, instead of asking once.
+- **Library: a Watched switch that says what it does.** The one "Unwatched" chip (lit meant "only what you haven't played", unlit meant everything) is now Unwatched, Watched or Both, so you can see which you're on and look at what you've watched. The sort called "Watched" is now "Last seen", so the two don't look alike. It still opens on Unwatched.
+- **Home: a match, fight, mood tile or the "rate a few films" card no longer plays the last title's trailer in the header.** Moving onto one now clears the header, as the trailer belongs to a title you're resting on.
+- **No trailer behind the screensaver.** A trailer playing in the header (or on a details page) kept going under the screensaver, sound and all. It now stops when the screensaver starts and starts again, after its usual wait, when you press a button.
+- **Home, Movies and Series: the rows sit a little lower and the picture (and trailer) a little higher,** so the rows cover less of the trailer.
+- Not tried on a real TV; it only builds and runs its tests here. How much lower and higher is a first guess, so tell me if it needs more or less.
+
 ## 0.99.100
 
 - **Sources from the player: the list takes focus.** Pressing Sources in the player could leave nothing highlighted, so the next button press went to a page behind the list. The list asked for focus once, at the instant it opened, before its first row existed (it opens with its sources ready when the details page already fetched them). It now asks again, a few times a second, until something in the list has focus, as the Live, Guide and Details screens already did.

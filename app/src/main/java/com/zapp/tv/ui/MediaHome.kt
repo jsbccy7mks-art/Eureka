@@ -68,6 +68,9 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.BoxScope
 import kotlinx.coroutines.delay
 
+/** How far the header's picture (and trailer) is lifted, as a fraction of the screen height. */
+private const val TRAILER_LIFT = 0.035f
+
 /** What the big header at the top of Home, Movies and Series is showing. */
 data class HeroItem(val meta: MetaPreview, val rowTitle: String, val progress: WatchProgress? = null)
 
@@ -129,10 +132,12 @@ fun ImmersiveLayout(
         val style = LookState.hero
         // A little shorter than before, so the first row sits higher (more room for the bigger
         // headers, less for Minimal).
+        // (A little taller again: the rows start lower so they cover less of the trailer, and the
+        // trailer itself sits higher, see TRAILER_LIFT.)
         val heroHeight = screenHeight * when (style) {
-            HeroStyle.Classic, HeroStyle.Letterbox -> 0.41f
-            HeroStyle.Billboard -> 0.46f
-            HeroStyle.PosterStage -> 0.45f
+            HeroStyle.Classic, HeroStyle.Letterbox -> 0.45f
+            HeroStyle.Billboard -> 0.50f
+            HeroStyle.PosterStage -> 0.49f
             HeroStyle.Minimal -> 0.2f
         }
         val backdropUrl = hero?.meta?.let { it.background ?: detail?.preview?.background ?: it.poster }
@@ -253,6 +258,8 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
                 .graphicsLayer {
                     // Page brightness (Settings, Appearance, Style) dims the picture.
                     alpha = LookState.artAlpha
+                    // Up a little: more of the trailer shows above the rows (its top edge is mostly bars).
+                    translationY = -fullH * TRAILER_LIFT
                     val w = fullH * 0.52f * 16f / 9f
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     val k = 1f + 0.3f * grow
