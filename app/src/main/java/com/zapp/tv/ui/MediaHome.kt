@@ -132,12 +132,11 @@ fun ImmersiveLayout(
         val style = LookState.hero
         // A little shorter than before, so the first row sits higher (more room for the bigger
         // headers, less for Minimal).
-        // (A little taller again: the rows start lower so they cover less of the trailer, and the
-        // trailer itself sits higher, see TRAILER_LIFT.)
+        // (The picture and trailer sit a little higher, see TRAILER_LIFT, so the rows cover less of them.)
         val heroHeight = screenHeight * when (style) {
-            HeroStyle.Classic, HeroStyle.Letterbox -> 0.45f
-            HeroStyle.Billboard -> 0.50f
-            HeroStyle.PosterStage -> 0.49f
+            HeroStyle.Classic, HeroStyle.Letterbox -> 0.41f
+            HeroStyle.Billboard -> 0.46f
+            HeroStyle.PosterStage -> 0.45f
             HeroStyle.Minimal -> 0.2f
         }
         val backdropUrl = hero?.meta?.let { it.background ?: detail?.preview?.background ?: it.poster }

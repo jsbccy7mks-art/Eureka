@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.102
+
+- **Home, Movies and Series: the rows are back where they were.** 0.99.101 moved them lower; they sit at their old height again. The picture and trailer stay a little higher than before, so the rows still cover less of the trailer.
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.101
 
 - **Sources from the player: the version you were watching is first, and the list can't lose focus.** It goes to the top of the list with its "Now playing" tag and has focus, even when your source settings (like "Ready to play only") would have hidden it, so OK carries on with it and Down moves to the others. The page behind the list (a film's page, a collection) can no longer take focus, which is what left the remote on something you couldn't see, and the list takes focus back whenever it doesn't have it, instead of asking once.
