@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.100
+
+- **Sources from the player: the list takes focus.** Pressing Sources in the player could leave nothing highlighted, so the next button press went to a page behind the list. The list asked for focus once, at the instant it opened, before its first row existed (it opens with its sources ready when the details page already fetched them). It now asks again, a few times a second, until something in the list has focus, as the Live, Guide and Details screens already did.
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.99
 
 - **Next episode: the Sources list no longer flashes before the loading screen.** After you pressed Next episode and the TV had matched its frame rate, the list of versions showed for a moment (longer since 0.99.98, which looks up subtitles for the exact file first) before the player opened. The starting screen now stays up from the moment a version is chosen until the player takes over. If a start fails, the list still comes back with its note.

@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -227,7 +228,18 @@ fun SourcesOverlay(
     }
     val resolving = mvm.resolving
     LaunchedEffect(resolving) { if (resolving == null && picked) autoPlay = false }
-    LaunchedEffect(all.isNotEmpty(), autoPlay) { if (!autoPlay && all.isNotEmpty()) firstFocus.tryRequest() }
+    // The list's first row is built when the list is first laid out, a moment after this runs (at once when
+    // the sources were fetched earlier, as from the player): so a single request found nothing to focus and
+    // the remote was left on a page behind. Ask again until something here has focus.
+    var hasFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(all.isNotEmpty(), autoPlay) {
+        if (autoPlay || all.isEmpty()) return@LaunchedEffect
+        repeat(12) {
+            if (hasFocus) return@LaunchedEffect
+            firstFocus.tryRequest()
+            delay(80)
+        }
+    }
 
     // Autoplay, or a debrid service fetching the chosen source: the Zapp starting screen, which the
     // player keeps showing until the first picture, so it all reads as one quick start.
@@ -257,6 +269,7 @@ fun SourcesOverlay(
         Modifier
             .fillMaxSize()
             .trapFocus()
+            .onFocusChanged { hasFocus = it.hasFocus }
             .background(ZappColors.Bg),
     ) {
         (request.meta.background ?: request.meta.poster)?.let {
