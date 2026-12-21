@@ -2,6 +2,7 @@
 
 ## 0.99.102
 
+- **The sidebar works again.** 0.99.101 told everything behind the Sources list that it could take focus, which also overrode the sidebar's own settings and broke it. That is now only said while the Sources list is up.
 - **Home, Movies and Series: the rows are back where they were.** 0.99.101 moved them lower; they sit at their old height again. The picture and trailer stay a little higher than before, so the rows still cover less of the trailer.
 - Not tried on a real TV; it only builds and runs its tests here.
 

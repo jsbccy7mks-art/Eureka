@@ -726,9 +726,11 @@ fun ZappRoot(vm: AppViewModel) {
         val pictureUp = covered && !(playRequest != null && !vodOpen)
         androidx.compose.runtime.SideEffect { Backstage.covered = pictureUp }
         // The sources screen is on top: nothing behind it can take focus (the remote was left on a button
-        // you couldn't see).
+        // you couldn't see). Added only while it is up: a "canFocus = true" here would override the
+        // sidebar's and every other group's own "no" and break them (0.99.101 did).
         val sourcesUp = playRequest != null && !vodOpen
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (covered) 0f else 1f }.focusProperties { canFocus = !sourcesUp }) {
+        val noFocusBehind = if (sourcesUp) Modifier.focusProperties { canFocus = false } else Modifier
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (covered) 0f else 1f }.then(noFocusBehind)) {
         // Covered, the pages' moving effects rest too (not drawn, but they'd still be worked out every frame).
         androidx.compose.runtime.CompositionLocalProvider(LocalOutOfSight provides covered) {
         AmbientBackground()
@@ -1080,7 +1082,6 @@ fun ZappRoot(vm: AppViewModel) {
 
         // A franchise showcase, with its theme tune (silent while a title, sources or player is on top).
         collectionOpen?.let { cid ->
-          Box(Modifier.focusProperties { canFocus = !sourcesUp }) {
             CollectionScreen(
                 mvm = mvm,
                 collectionId = cid,
@@ -1093,7 +1094,6 @@ fun ZappRoot(vm: AppViewModel) {
                     requestContentFocus()
                 },
             )
-          }
         }
 
         // Details fade in over the page and fade away again (a plain fade, no zoom).
@@ -1101,7 +1101,7 @@ fun ZappRoot(vm: AppViewModel) {
         if (detail != null) shownDetail = detail
         AnimatedVisibility(
             visible = detail != null,
-            modifier = Modifier.focusProperties { canFocus = !sourcesUp },
+            modifier = noFocusBehind,
             enter = fadeIn(tween(260)),
             exit = fadeOut(tween(180)),
         ) {
