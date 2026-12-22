@@ -87,7 +87,7 @@ import com.zapp.tv.addons.Video
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class VodPanel { None, Controls, Audio, Subtitles, SubStyle, Details, Scene }
+private enum class VodPanel { None, Controls, Audio, Subtitles, SubStyle, Details, Episodes, Scene }
 
 /**
  * Player for films and episodes.
@@ -103,6 +103,8 @@ fun VodPlayer(
     onChooseSource: () -> Unit,
     onFirstFrame: () -> Unit = {},
     onPlayNext: (Video) -> Unit,
+    /** Another episode picked from the list, with how far you'd got in it (null: not started). */
+    onPlayEpisode: (Video, com.zapp.tv.data.WatchProgress?) -> Unit = { v, _ -> onPlayNext(v) },
     /** From the end screen: play a suggestion, or open its details. */
     onPlaySuggestion: (com.zapp.tv.addons.MetaPreview) -> Unit = {},
     onSuggestionDetails: (com.zapp.tv.addons.MetaPreview) -> Unit = {},
@@ -165,6 +167,12 @@ fun VodPlayer(
         save()
         mvm.scrobble("stop", currentInfo, percentNow(), player.duration.coerceAtLeast(0))
         onPlayNext(v)
+    }
+
+    fun playEpisode(v: Video, p: com.zapp.tv.data.WatchProgress?) {
+        save()
+        mvm.scrobble("stop", currentInfo, percentNow(), player.duration.coerceAtLeast(0))
+        onPlayEpisode(v, p)
     }
 
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
@@ -266,7 +274,7 @@ fun VodPlayer(
         }
         panel = when (panel) {
             VodPanel.SubStyle -> VodPanel.Subtitles
-            VodPanel.Audio, VodPanel.Subtitles, VodPanel.Details -> VodPanel.Controls
+            VodPanel.Audio, VodPanel.Subtitles, VodPanel.Details, VodPanel.Episodes -> VodPanel.Controls
             VodPanel.Controls, VodPanel.Scene -> VodPanel.None
             VodPanel.None -> {
                 close()
@@ -395,6 +403,8 @@ fun VodPlayer(
     LaunchedEffect(suggestions) {
         snapshotFlow { position.value }.collect { positionNow ->
         if (!suggestHere || endDismissed || !started || suggestions.isNullOrEmpty()) return@collect
+        // Choosing an episode: the end screen waits till the list is closed.
+        if (panel == VodPanel.Episodes) return@collect
         val d = player.duration
         if (d <= 0) return@collect
         val creditsAt = segments?.outro?.startMs?.takeIf { it > d / 2 } ?: (d * 0.97).toLong()
@@ -490,7 +500,7 @@ fun VodPlayer(
         countLeft.longValue = 10_000L
         while (countLeft.longValue > 0) {
             delay(100)
-            if (countLeft.longValue > 0 && (ended || player.isPlaying)) countLeft.longValue = (countLeft.longValue - 100).coerceAtLeast(0)
+            if (countLeft.longValue > 0 && panel != VodPanel.Episodes && (ended || player.isPlaying)) countLeft.longValue = (countLeft.longValue - 100).coerceAtLeast(0)
         }
         // Stopped part-way ("Keep watching" sets it to -1): don't play on.
         if (countLeft.longValue != 0L) return@LaunchedEffect
@@ -498,8 +508,8 @@ fun VodPlayer(
         next?.let { playNext(it) }
     }
     // The last episode (or a film) has ended: close.
-    LaunchedEffect(ended) {
-        if (ended && next == null) close()
+    LaunchedEffect(ended, panel == VodPanel.Episodes) {
+        if (ended && next == null && panel != VodPanel.Episodes) close()
     }
     // The end-of-season card done with (rated, or Back): the remote on to Up next, or the player.
     val upNextFocus = remember { FocusRequester() }
@@ -863,6 +873,7 @@ fun VodPlayer(
                     },
                     markers = listOfNotNull(segments?.intro, segments?.recap, segments?.outro),
                     onNext = { next?.let { playNext(it) } },
+                    onEpisodes = if (request.video != null && request.videos.size > 1) ({ panel = VodPanel.Episodes }) else null,
                     chapterAt = chapterAt,
                     thumbs = thumbs,
                     // Up from the top of the controls puts them away, like Back.
@@ -917,7 +928,7 @@ fun VodPlayer(
         // The side panel keeps showing the one that was open while it slides out: with the open panel
         // gone (a subtitle or sound picked, so the controls are back), it used to fall through to the
         // last case and flash Stream info for the length of the exit.
-        val sidePanelOpen = panel == VodPanel.Audio || panel == VodPanel.Subtitles || panel == VodPanel.SubStyle || panel == VodPanel.Details
+        val sidePanelOpen = panel == VodPanel.Audio || panel == VodPanel.Subtitles || panel == VodPanel.SubStyle || panel == VodPanel.Details || panel == VodPanel.Episodes
         val lastSidePanel = remember { arrayOf(VodPanel.Details) }
         if (sidePanelOpen) lastSidePanel[0] = panel
         val sidePanel = lastSidePanel[0]
@@ -957,6 +968,12 @@ fun VodPlayer(
                     onStyle = { panel = VodPanel.SubStyle },
                 )
                 VodPanel.SubStyle -> SubtitleStylePanel(playback, mvm.settings)
+                VodPanel.Episodes -> EpisodesPanel(
+                    mvm = mvm,
+                    request = request,
+                    onCurrent = { panel = VodPanel.Controls },
+                    onPick = { v, p -> playEpisode(v, p) },
+                )
                 else -> DetailsPanel(playback)
             }
         }
@@ -1331,7 +1348,7 @@ internal fun QualityBadge(text: String, primary: Boolean, video: Boolean = false
     }
 }
 
-internal enum class PlayerIcon { Play, Pause, Back10, Forward10, Audio, Subtitles, Sources, Picture, Boost, Info, Next, Channels, Favourite, FavouriteOn, Restart, LastChannel }
+internal enum class PlayerIcon { Play, Pause, Back10, Forward10, Audio, Subtitles, Sources, Picture, Boost, Info, Next, Episodes, Channels, Favourite, FavouriteOn, Restart, LastChannel }
 
 @Composable
 internal fun PlayerGlyph(icon: PlayerIcon, color: Color, size: Dp, modifier: Modifier = Modifier) {
@@ -1429,6 +1446,22 @@ internal fun PlayerGlyph(icon: PlayerIcon, color: Color, size: Dp, modifier: Mod
                         color,
                     )
                     drawRoundRect(color, Offset(w * 0.7f, w * 0.2f), androidx.compose.ui.geometry.Size(w * 0.11f, w * 0.6f), androidx.compose.ui.geometry.CornerRadius(w * 0.04f))
+                }
+                PlayerIcon.Episodes -> {
+                    // A card with two more stacked behind it, and a play mark.
+                    val sw = w * 0.07f
+                    drawLine(color, Offset(w * 0.32f, w * 0.12f), Offset(w * 0.68f, w * 0.12f), sw, StrokeCap.Round)
+                    drawLine(color, Offset(w * 0.22f, w * 0.25f), Offset(w * 0.78f, w * 0.25f), sw, StrokeCap.Round)
+                    drawRoundRect(color, Offset(w * 0.1f, w * 0.38f), androidx.compose.ui.geometry.Size(w * 0.8f, w * 0.5f), androidx.compose.ui.geometry.CornerRadius(w * 0.09f), style = Stroke(sw))
+                    drawPath(
+                        Path().apply {
+                            moveTo(w * 0.43f, w * 0.51f)
+                            lineTo(w * 0.62f, w * 0.63f)
+                            lineTo(w * 0.43f, w * 0.75f)
+                            close()
+                        },
+                        color,
+                    )
                 }
                 PlayerIcon.Channels -> {
                     val sw = w * 0.07f
@@ -1676,6 +1709,8 @@ internal fun VodControls(
     thumbs: SeekThumbs? = null,
     onUpFromTop: (() -> Unit)? = null,
     entry: FocusRequester? = null,
+    /** Opens the episode list (null: a film, or nothing to choose from). */
+    onEpisodes: (() -> Unit)? = null,
 ) {
     val first = entry ?: remember { FocusRequester() }
     val seekFocus = remember { FocusRequester() }
@@ -1796,6 +1831,7 @@ internal fun VodControls(
                     opt(PlayerIcon.Picture, "Picture", listOf("Fit", "Fill", "Stretch")[playback.pictureMode]) { playback.pictureMode = (playback.pictureMode + 1) % 3 }
                     opt(PlayerIcon.Boost, "Night mode", if (playback.boost) "On: loud parts quieter, speech clearer" else "Off") { playback.toggleBoost(!playback.boost) }
                     opt(PlayerIcon.Info, "Stream info", null, onClick = onDetails)
+                    onEpisodes?.let { opt(PlayerIcon.Episodes, "Episodes", info.episodeLabel, onClick = it) }
                     if (next != null) opt(PlayerIcon.Next, "Next episode", next.episode?.let { e -> "S${next.season ?: 1} E$e" }, accent = true, onClick = onNext)
                 }
             }

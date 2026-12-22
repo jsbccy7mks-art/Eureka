@@ -1889,10 +1889,10 @@ internal fun nextUp(videos: List<Video>, progress: List<WatchProgress>, wanted: 
 internal fun inEpisodeOrder(videos: List<Video>): List<Video> =
     videos.sortedWith(compareBy({ (it.season ?: 0) == 0 }, { it.season ?: 0 }, { it.episode ?: 0 }))
 
-private fun seasonsOf(videos: List<Video>): List<Int> =
+internal fun seasonsOf(videos: List<Video>): List<Int> =
     videos.mapNotNull { it.season }.distinct().sortedWith(compareBy({ it == 0 }, { it }))
 
-private fun seasonName(s: Int) = if (s == 0) "Specials" else "Season $s"
+internal fun seasonName(s: Int) = if (s == 0) "Specials" else "Season $s"
 
 /** Episode cards on the details page: the size of Home's large wide cards. */
 private val EpisodeCardWidth = 248.dp

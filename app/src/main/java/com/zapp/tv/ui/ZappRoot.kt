@@ -1256,6 +1256,16 @@ fun ZappRoot(vm: AppViewModel) {
                         attempt = 0, notice = null, lighter = null, autoPlay = true, playingKey = null,
                     )
                 },
+                onPlayEpisode = { v, p ->
+                    vodOpen = false
+                    playback.stop()
+                    // As for the next episode, but one you'd already started carries on from where you left it.
+                    val begun = p?.takeIf { !it.watched }
+                    playRequest = pr.copy(
+                        video = v, resumeMs = begun?.position ?: 0L, resumePercent = begun?.percent?.takeIf { it > 0 }, failed = emptySet(),
+                        attempt = 0, notice = null, lighter = null, autoPlay = true, playingKey = null,
+                    )
+                },
                 onClose = {
                     cancelStart()
                     vodOpen = false

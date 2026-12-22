@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.108
+
+- **Episodes button in the player.** While a series plays, "Episodes" sits beside Next episode. It opens a list at the side, with your episode still playing behind it: each one's picture, number and title, a tick if you've watched it, or how much is left if you're part-way. It opens on the episode you're watching.
+- Left and Right change season. OK plays the one you're on, carrying on from where you left it if you'd started it. Back returns to the controls.
+- Episodes that aren't out yet show their date and can't be played. The spoiler shield, if you use it, blurs pictures here too.
+- The next-episode countdown and the end screen wait while the list is open.
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.107
 
 - **Smoother trailers without Performance mode.** While a trailer plays, the things that keep redrawing the page hold still: the slow zoom on the artwork, the pulse of the selected card's glow (it stays lit) and the snow. The artwork hidden behind the trailer isn't drawn at all. They carry on when the trailer ends.

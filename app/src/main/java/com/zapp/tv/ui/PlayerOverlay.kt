@@ -793,10 +793,10 @@ internal fun formatClock(ms: Long): String {
 }
 
 @Composable
-internal fun SidePanel(title: String, content: @Composable () -> Unit) {
+internal fun SidePanel(title: String, width: androidx.compose.ui.unit.Dp = 360.dp, content: @Composable () -> Unit) {
     Column(
         Modifier
-            .width(360.dp)
+            .width(width)
             .fillMaxHeight()
             .background(Brush.horizontalGradient(listOf(ZappColors.Bg.copy(alpha = 0.00f), ZappColors.Bg.copy(alpha = 0.90f), ZappColors.Bg.copy(alpha = 0.95f))))
             .padding(start = 36.dp, end = 32.dp, top = 32.dp, bottom = 24.dp)
