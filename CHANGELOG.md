@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.104
+
+- **A panel that shows what the trailer player is really doing.** Settings, Appearance, Motion and sound, Trailer diagnostics (off by default). In the top-left corner it shows where the trailer came from (which way of asking YouTube, or IMDb, or the web player), the picture size and bitrate the player actually got, the codec and the decoder (and whether that decoder is software), the display's refresh rate, dropped frames, how much is buffered, download speed, how many times it ran dry, and how long the first picture took. If a trailer lags, the numbers say why.
+- **Trailers buffer deeper, like Nuvio's.** The picture waits for five seconds before it starts and keeps up to two minutes ahead, so a slow patch in the download doesn't show as a stutter. The memory it may use is 100 MB, or 48 MB on a box with 2 GB or less. Theme tunes and music are unchanged.
+- **If one trailer won't play, the title's next one is tried.** Axon now keeps up to five of TMDB's trailers for a title, best first, and tries the next two before falling back to IMDb's trailer or the web player.
+- **Trailers that come as one stream (HLS) are held to your Trailer quality setting**, and take the best picture inside it.
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.103
 
 - **Trailers pick the easiest picture for your box.** At the same size, Axon now takes H.264 first, then VP9, then AV1, and the lower frame rate before a 60 fps copy (before, 60 fps came first, so a 1080p60 VP9 could beat a plain 1080p H.264). The size itself still goes by your Trailer quality setting.

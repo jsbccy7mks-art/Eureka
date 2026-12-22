@@ -18,7 +18,26 @@ import java.util.concurrent.TimeUnit
  * can decode, up to [maxHeight], and its audio separately; or one HLS link. Links expire, so they're
  * kept only until shortly before then.
  */
-data class YtSource(val video: String?, val audio: String?, val hls: Boolean, val height: Int, val expires: Long)
+data class YtSource(val video: String?, val audio: String?, val hls: Boolean, val height: Int, val expires: Long, val via: String = "")
+
+/**
+ * TMDB's trailers for each title, best first: when YouTube won't give the first one's stream, the next
+ * is tried before IMDb's trailer or the web player.
+ */
+object TrailerCandidates {
+    /** How many other trailers are tried (each is a lookup of its own). */
+    const val TRIES = 2
+    private val lists = ConcurrentHashMap<String, List<String>>()
+
+    fun register(keys: List<String>) {
+        if (keys.size < 2) return
+        if (lists.size > 800) lists.clear()
+        keys.forEach { lists[it] = keys }
+    }
+
+    /** The [n]th other trailer of the title that [id] belongs to (0 = the next best), or null. */
+    fun alternate(id: String, n: Int): String? = lists[id]?.filter { it != id }?.getOrNull(n)
+}
 
 /**
  * Finds the streams behind a YouTube video by asking YouTube's player service the way its own apps
@@ -283,9 +302,9 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
                     val hls = urls.firstOrNull { it.optString("videoMimeType").contains("M3U8", true) || it.optString("url").contains(".m3u8") }
                     val expires = System.currentTimeMillis() + 20 * 60_000L
                     when {
-                        mp4 != null && height(mp4) >= 720 -> YtSource(mp4.optString("url"), null, false, height(mp4), expires)
-                        hls != null -> YtSource(hls.optString("url"), null, true, 1080, expires)
-                        mp4 != null -> YtSource(mp4.optString("url"), null, false, height(mp4), expires)
+                        mp4 != null && height(mp4) >= 720 -> YtSource(mp4.optString("url"), null, false, height(mp4), expires, "IMDb")
+                        hls != null -> YtSource(hls.optString("url"), null, true, 1080, expires, "IMDb")
+                        mp4 != null -> YtSource(mp4.optString("url"), null, false, height(mp4), expires, "IMDb")
                         else -> null
                     }
                 }
@@ -339,7 +358,7 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
     private fun pick(sd: JSONObject, maxHeight: Int, audioOnly: Boolean, expires: Long, hlsOnly: Boolean = false, notes: MutableList<String>? = null, who: String = ""): YtSource? {
         if (hlsOnly) {
             val h = sd.optString("hlsManifestUrl").takeIf { it.startsWith("http") } ?: return null
-            return YtSource(h, null, true, if (audioOnly) 0 else maxHeight, expires)
+            return YtSource(h, null, true, if (audioOnly) 0 else maxHeight, expires, who)
         }
         val adaptive = sd.optJSONArray("adaptiveFormats").objects().filter { it.optString("url").startsWith("http") }
         val audio = adaptive
@@ -351,7 +370,7 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
                     .thenByDescending { it.optInt("bitrate") },
             )
             .firstOrNull()?.optString("url")
-        if (audioOnly) return audio?.let { YtSource(null, it, false, 0, expires) }
+        if (audioOnly) return audio?.let { YtSource(null, it, false, 0, expires, who) }
 
         val offered = adaptive.filter { it.optString("mimeType").startsWith("video/") && !isHdr(it) }.maxOfOrNull { it.optInt("height") } ?: 0
 
@@ -390,15 +409,15 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
             // instead of the player finding out (slowly) and the backup starting late.
             val v = fastest(video.optString("url"))
             val a = fastest(audio)
-            if (v != null && a != null) return YtSource(v, a, false, video.optInt("height"), expires)
+            if (v != null && a != null) return YtSource(v, a, false, video.optInt("height"), expires, who)
             notes?.add("$who: YouTube refused the download")
             return null
         }
         return when {
-            hls != null -> YtSource(hls, null, true, maxHeight, expires)
+            hls != null -> YtSource(hls, null, true, maxHeight, expires, who)
             else -> sd.optJSONArray("formats").objects().filter { it.optString("url").startsWith("http") }
                 .maxByOrNull { it.optInt("height") }
-                ?.let { YtSource(it.optString("url"), null, false, it.optInt("height"), expires) }
+                ?.let { YtSource(it.optString("url"), null, false, it.optInt("height"), expires, who) }
         }
     }
 

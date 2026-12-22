@@ -493,6 +493,14 @@ class Settings(context: Context) {
         get() = seekrOnState.value
         set(value) { seekrOnState.value = value; prefs.edit().putBoolean("seekrOn", value).apply() }
 
+    /** Shows what the trailer player is doing in the corner (picture size, decoder, dropped frames, buffering). */
+    var trailerDiagnostics: Boolean
+        get() = com.zapp.tv.ui.TrailerDiagnostics.enabled
+        set(value) {
+            com.zapp.tv.ui.TrailerDiagnostics.enabled = value
+            prefs.edit().putBoolean("trailerDiagnostics", value).apply()
+        }
+
     private val trailerQualityState = mutableIntStateOf(prefs.getInt("trailerQuality", if (prefs.getBoolean("trailerBest", true)) 2 else 0))
     /** Trailer picture: 0 up to 1080p, 1 up to 1440p, 2 up to 4K (each only where this TV can play it). */
     var trailerQuality: Int
@@ -988,6 +996,7 @@ class Settings(context: Context) {
         com.zapp.tv.ui.FocusStyle.trailerDelay = prefs.getInt("trailerDelay", 4)
         com.zapp.tv.ui.FocusStyle.detailTrailerDelay = prefs.getInt("detailTrailerDelay", prefs.getInt("trailerDelay", 4))
         com.zapp.tv.ui.FocusStyle.trailerSound = prefs.getBoolean("trailerSound", false)
+        com.zapp.tv.ui.TrailerDiagnostics.enabled = prefs.getBoolean("trailerDiagnostics", false)
         com.zapp.tv.ui.FocusStyle.trailerBest = prefs.getBoolean("trailerBest", true)
         com.zapp.tv.ui.FocusStyle.trailerQuality = trailerQuality
         com.zapp.tv.ui.FocusStyle.trueBlack = prefs.getBoolean("trueBlack", false)

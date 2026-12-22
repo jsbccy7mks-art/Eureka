@@ -2182,6 +2182,12 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
                 onSelect = { s.trailerQuality = it },
             )
             SettingRow(
+                title = "Trailer diagnostics",
+                body = "Shows what the trailer player is doing in the corner: picture size, decoder, dropped frames, buffering. For finding why a trailer lags.",
+                value = SettingValue.Toggle(s.trailerDiagnostics),
+                onClick = { s.trailerDiagnostics = !s.trailerDiagnostics },
+            )
+            SettingRow(
                 title = "Collection theme music",
                 body = "Opening a collection (Harry Potter, Bond…) plays its theme tune softly, when ThemerrDB has one.",
                 value = SettingValue.Toggle(s.themeMusic),

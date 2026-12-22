@@ -1349,6 +1349,8 @@ fun ZappRoot(vm: AppViewModel) {
         }
         // The speed meter (Settings, Appearance), over everything.
         if (mvm.settings.speedMeter) SpeedMeter(Modifier.align(Alignment.TopEnd))
+        // The trailer diagnostics panel (Settings, Appearance), over everything; never takes focus.
+        TrailerDiagnosticsOverlay(Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 24.dp))
     }
 }
 

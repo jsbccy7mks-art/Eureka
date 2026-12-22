@@ -55,6 +55,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import com.zapp.tv.ZappApp
+import com.zapp.tv.data.TrailerCandidates
 import com.zapp.tv.data.YtChunksFactory
 import com.zapp.tv.data.YtSource
 import kotlinx.coroutines.delay
@@ -88,11 +89,22 @@ internal fun buildTrailerPlayer(context: android.content.Context, source: YtSour
         source.height > 1080 -> 3_500
         else -> 1_500
     }
-    val quick = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-        .setBufferDurationsMs(maxOf(4_000, startBufferMs + 2_000), 30_000, startBufferMs, startBufferMs + 2_000)
-        .setTargetBufferBytes(64 * 1024 * 1024)
-        .setPrioritizeTimeOverSizeThresholds(false)
-        .build()
+    val tune = audioOnly || source.video == null
+    val quick = if (tune) {
+        androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(maxOf(4_000, startBufferMs + 2_000), 30_000, startBufferMs, startBufferMs + 2_000)
+            .setTargetBufferBytes(64 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
+    } else {
+        // Pictures: a deep buffer, so a slow patch in the download never shows as a stutter. Waits for
+        // five seconds before starting (ten after running dry); the memory cap is smaller on a small box.
+        androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(30_000, 120_000, 5_000, 10_000)
+            .setTargetBufferBytes(if (TrailerDevice.small) 48 * 1024 * 1024 else 100 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
+    }
     // HLS: start on the best variant straight away, rather than working up from a blurry one.
     val meter = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(context)
         .setInitialBitrateEstimate(30_000_000L)
@@ -108,6 +120,13 @@ internal fun buildTrailerPlayer(context: android.content.Context, source: YtSour
             // Silent pictures (music videos behind a page): no sound is downloaded or decoded at all.
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true)
+                .build()
+        }
+        if (source.hls && !tune && source.height > 0) {
+            // An HLS trailer offers several sizes: never one above the setting, and the best of the rest.
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setMaxVideoSize(source.height * 16 / 9 + 8, source.height)
+                .setForceHighestSupportedBitrate(true)
                 .build()
         }
         val main = source.video ?: source.audio!!
@@ -159,6 +178,7 @@ fun NativeVideo(
         PlayerHolder(buildTrailerPlayer(context, source, audioOnly, loop, startMs, play = underPlayer || !TrailerGate.filmOpen, videoOnly = videoOnly))
     }
     val player = holder.player
+    val stats = remember(player) { TrailerStats(source) }
     var shown by remember(player) { mutableStateOf(false) }
     var videoAspect by remember(player) { mutableFloatStateOf(16f / 9f) }
     var texture by remember { mutableStateOf<TextureView?>(null) }
@@ -190,15 +210,31 @@ fun NativeVideo(
             }
         }
         player.addListener(l)
+        val analytics = stats.analytics()
+        player.addAnalyticsListener(analytics)
+        val watch = object : Player.Listener {
+            override fun onRenderedFirstFrame() { stats.renderedFirstFrame() }
+            override fun onPlaybackStateChanged(state: Int) { stats.state(state) }
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) stats.jumped()
+            }
+        }
+        player.addListener(watch)
         onDispose {
             onPlayer(null)
             player.removeListener(l)
+            player.removeListener(watch)
+            player.removeAnalyticsListener(analytics)
             TrailerPlayers.players.remove(player)
             holder.handedOn = true
             player.release()
         }
     }
     LaunchedEffect(paused, player) { player.playWhenReady = !paused && (underPlayer || !TrailerGate.filmOpen) }
+    // The diagnostics panel (Settings), for pictures only: tunes and the end-of-film page stay out of it.
+    if (!audioOnly && source.video != null && !underPlayer) {
+        LaunchedEffect(player) { diagnoseTrailer(context, player, stats) }
+    }
 
     // Fade in on the first frame; sound rises with it.
     val alpha = remember(player) { Animatable(0f) }
@@ -255,8 +291,17 @@ fun TrailerBackground(youtubeId: String, modifier: Modifier = Modifier, sound: B
     var source by remember(youtubeId, cap) { mutableStateOf(yt.cached(youtubeId, cap)) }
     var web by remember(youtubeId) { mutableStateOf(false) }
     var fromImdb by remember(youtubeId) { mutableStateOf(false) }
+    var otherTried by remember(youtubeId) { mutableIntStateOf(0) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     suspend fun backup() {
+        // The title's next trailer on TMDB's list first, then IMDb's, then YouTube's web player.
+        while (!fromImdb && otherTried < TrailerCandidates.TRIES) {
+            val other = TrailerCandidates.alternate(youtubeId, otherTried++) ?: break
+            yt.resolve(other, cap)?.let {
+                source = it
+                return
+            }
+        }
         if (!fromImdb && imdbId != null) {
             fromImdb = true
             yt.imdbTrailer(imdbId)?.let {
@@ -272,7 +317,10 @@ fun TrailerBackground(youtubeId: String, modifier: Modifier = Modifier, sound: B
     }
     val s = source
     when {
-        web -> WebTrailer(youtubeId, modifier, sound, underPlayer = underPlayer, onPlaying = onPlaying)
+        web -> {
+            if (!underPlayer) WebTrailerDiagnostics()
+            WebTrailer(youtubeId, modifier, sound, underPlayer = underPlayer, onPlaying = onPlaying)
+        }
         // IMDb's trailers start from the beginning (no YouTube intro card to skip).
         s != null -> NativeVideo(s, modifier, sound = sound, startMs = if (fromImdb) 0L else startMs, onFailed = { scope.launch { backup() } }, onPlaying = onPlaying, underPlayer = underPlayer)
     }
@@ -309,10 +357,20 @@ fun FullTrailer(
     var web by remember(key) { mutableStateOf(false) }
     var fromImdb by remember(key) { mutableStateOf(false) }
     var fromFallback by remember(key) { mutableStateOf(directUrl != null) }
+    var otherTried by remember(key) { mutableIntStateOf(0) }
     var failed by remember(key) { mutableStateOf<String?>(null) }
     var gotFrame by remember(key) { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     suspend fun backup() {
+        // The title's next trailer on TMDB's list, before anything else (never for a plain file or a music video).
+        while (!fromFallback && !fromImdb && otherTried < TrailerCandidates.TRIES) {
+            val other = TrailerCandidates.alternate(youtubeId, otherTried++) ?: break
+            yt.resolve(other, cap)?.let {
+                gotFrame = false
+                source = it
+                return
+            }
+        }
         if (!fromFallback) {
             fromFallback = true
             val url = fallbackUrl ?: fallbackLookup?.let { runCatching { it() }.getOrNull() }
@@ -389,7 +447,10 @@ fun FullTrailer(
     ) {
         val s = source
         when {
-            web -> WebTrailer(youtubeId, Modifier.fillMaxSize(), sound = true)
+            web -> {
+                WebTrailerDiagnostics()
+                WebTrailer(youtubeId, Modifier.fillMaxSize(), sound = true)
+            }
             s != null -> androidx.compose.runtime.key(s) {
                 NativeVideo(
                     s, Modifier.fillMaxSize(), sound = true, volume = 1f, loop = false, startMs = 0L, paused = paused,

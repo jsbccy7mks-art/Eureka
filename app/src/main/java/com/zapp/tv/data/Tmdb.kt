@@ -83,6 +83,8 @@ data class TmdbDetails(
     val recommendations: List<TmdbItem>,
     /** The best official YouTube trailer (highest resolution, official, newest). */
     val trailerKey: String? = null,
+    /** The title's trailers, best first (the first is [trailerKey]); the next is tried when one won't play. */
+    val trailerKeys: List<String> = emptyList(),
     /** English title logo. */
     val logo: String? = null,
     /** A backdrop without text, in high resolution. */
@@ -241,14 +243,16 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
         }.filter { it.text.isNotBlank() }
         val recs = o.optJSONObject("recommendations")?.optJSONArray("results").objects().take(20).map { item(it, kind) }
         // Trailers: official YouTube trailers first, then the sharpest (TMDB records 2160 for 4K), then newest.
-        val trailer = o.optJSONObject("videos")?.optJSONArray("results").objects()
+        val trailers = o.optJSONObject("videos")?.optJSONArray("results").objects()
             .filter { it.optString("site") == "YouTube" && it.optString("key").isNotBlank() && it.optString("type") in setOf("Trailer", "Teaser") }
             .sortedWith(
                 compareByDescending<JSONObject> { it.optString("type") == "Trailer" }
                     .thenByDescending { it.optBoolean("official") }
                     .thenByDescending { it.optInt("size") }
                     .thenByDescending { it.optString("published_at") },
-            ).firstOrNull()?.optString("key")
+            ).map { it.optString("key") }.distinct().take(5)
+        val trailer = trailers.firstOrNull()
+        TrailerCandidates.register(trailers)
         val images = o.optJSONObject("images")
         val logo = images?.optJSONArray("logos").objects()
             .filter { it.optString("iso_639_1") == "en" }
@@ -271,6 +275,7 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
             reviews = reviews,
             recommendations = recs,
             trailerKey = trailer,
+            trailerKeys = trailers,
             genres = o.optJSONArray("genres").objects().map { it.optInt("id") to it.optString("name") },
             directors = crewJob("Director"),
             collection = o.optJSONObject("belongs_to_collection")?.let { c ->
