@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
@@ -1215,15 +1216,16 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         searchQuery.value = text.trim()
     }
 
-    @OptIn(FlowPreview::class)
+    @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val searchResults: StateFlow<List<Pair<CatalogRef, List<MetaPreview>>>?> = searchQuery
-        .debounce(450)
+        .debounce(250)
         .distinctUntilChanged()
-        .map { q ->
+        // Typing on drops the search before it straight away.
+        .flatMapLatest { q ->
             if (q.length < 2) {
-                null
+                kotlinx.coroutines.flow.flowOf(null)
             } else {
-                repo.search(q).let { res ->
+                repo.search(q, settings.searchCinemetaOnly).map { res ->
                     if (!isKids) res else res.map { (ref, list) -> ref to list.filter { com.zapp.tv.data.ProfileStore.kidsSafe(it.genres) } }.filter { it.second.isNotEmpty() }
                 }
             }

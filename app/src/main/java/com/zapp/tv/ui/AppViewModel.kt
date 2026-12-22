@@ -969,7 +969,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 else -> st(true, "Connected")
             })
             .put("music", zapp.music.installed().let { l -> if (l.isNotEmpty()) st(true, "Installed: " + l.joinToString(", ") { it.name }) else st(false, "None installed") })
-            .put("youtube", if (zapp.ytMusic.signedIn) st(true, "Signed in") else if (zapp.ytMusic.hasClient) st(true, "Client saved: sign in on the TV (Settings, Add-ons)") else st(false, "Not set up"))
+            .put("youtube", if (zapp.ytMusic.signedIn) st(true, "Signed in") else if (zapp.ytMusic.hasClient) st(true, "Client saved: sign in on the TV (Settings, Music)") else st(false, "Not set up"))
             .put("trakt", if (zapp.publicLists.hasTrakt) st(true, "Connected") else st(false, "Not connected"))
             .put("football", if (zapp.football.hasKey) st(true, "Connected") else st(false, "Not connected"))
             .put("sportsdb", if (settings.secret("sportsDbKey").isNotBlank()) st(true, "Using your own key") else st(false, "Using the free shared key"))
@@ -1121,8 +1121,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                     settings.setSecret(com.zapp.tv.data.YouTubeMusic.CLIENT_ID, id)
                     settings.setSecret(com.zapp.tv.data.YouTubeMusic.CLIENT_SECRET, secret)
                     musicTick++
-                    showToast("YouTube app saved from your phone. Sign in on the TV: Settings, Add-ons.")
-                    return@withContext "Saved. On the TV, go to Settings, Add-ons, Sign in to YouTube."
+                    showToast("YouTube app saved from your phone. Sign in on the TV: Settings, Music.")
+                    return@withContext "Saved. On the TV, go to Settings, Music, Sign in to YouTube."
                 }
                 "trakt" -> {
                     val key = body.optString("traktClientId").trim()

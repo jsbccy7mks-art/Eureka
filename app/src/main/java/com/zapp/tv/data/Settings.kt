@@ -493,6 +493,12 @@ class Settings(context: Context) {
         get() = seekrOnState.value
         set(value) { seekrOnState.value = value; prefs.edit().putBoolean("seekrOn", value).apply() }
 
+    private val searchCinemetaState = mutableStateOf(prefs.getBoolean("searchCinemetaOnly", true))
+    /** Search asks only Cinemeta for films and series (quickest), not every add-on. */
+    var searchCinemetaOnly: Boolean
+        get() = searchCinemetaState.value
+        set(value) { searchCinemetaState.value = value; prefs.edit().putBoolean("searchCinemetaOnly", value).apply() }
+
     private val hideSidebarState = mutableStateOf(prefs.getBoolean("hideSidebar", false))
     /** The sidebar rests off screen until Left is pressed (so the pages have its room too). */
     var hideSidebar: Boolean

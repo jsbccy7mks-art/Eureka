@@ -40,6 +40,9 @@ data class CatalogRef(val addon: InstalledAddon, val def: CatalogDef, val genre:
 /** Streams from one add-on, delivered as soon as that add-on answers. */
 data class StreamBatch(val addonName: String, val streams: List<StreamItem>, val error: String?)
 
+/** Cinemeta's add-on id. */
+private const val CINEMETA_ID = "com.linvo.cinemeta"
+
 class MediaRepository(private val db: AppDatabase, http: OkHttpClient, private val settings: com.zapp.tv.data.Settings, cacheDir: java.io.File? = null) {
 
     val client = AddonClient(http)
@@ -217,25 +220,46 @@ class MediaRepository(private val db: AppDatabase, http: OkHttpClient, private v
         return items
     }
 
-    /** Searches every searchable film and series catalogue at once. */
-    suspend fun search(query: String): List<Pair<CatalogRef, List<MetaPreview>>> = coroutineScope {
-        val refs = enabledAddons().flatMap { a ->
+    /**
+     * Searches the film and series catalogues at once: Cinemeta's alone with [cinemetaOnly] (every
+     * add-on's when it isn't installed). Results so far are sent as each catalogue answers, in the
+     * order they arrive, so a slow add-on holds nobody up and rows on screen never change places.
+     */
+    fun search(query: String, cinemetaOnly: Boolean): Flow<List<Pair<CatalogRef, List<MetaPreview>>>> = channelFlow {
+        val all = enabledAddons()
+        val asked = if (cinemetaOnly) all.filter { it.manifest.id == CINEMETA_ID }.ifEmpty { all } else all
+        val refs = asked.flatMap { a ->
             a.manifest.catalogs
                 .filter { it.searchable && (it.type == "movie" || it.type == "series") && it.extras.none { e -> e.isRequired && e.name != "search" } }
                 .map { CatalogRef(a, it) }
         }
-        refs.map { ref ->
-            async {
-                val items = withTimeoutOrNull(15_000) {
-                    try {
-                        client.catalog(ref.addon.base, ref.def, mapOf("search" to query))
-                    } catch (e: Exception) {
-                        null
+        // The requests run on their own, so typing on (which ends this search) never waits for them.
+        val waiting = refs.map { ref ->
+            ref to background.async { runCatching { client.catalog(ref.addon.base, ref.def, mapOf("search" to query)) }.getOrNull() }
+        }
+        val lock = kotlinx.coroutines.sync.Mutex()
+        val found = ArrayList<Pair<CatalogRef, List<MetaPreview>>>()
+        try {
+            coroutineScope {
+                waiting.forEach { (ref, answer) ->
+                    launch {
+                        val items = withTimeoutOrNull(12_000) { answer.await() }
+                        if (!items.isNullOrEmpty()) {
+                            lock.lock()
+                            try {
+                                found.add(ref to items)
+                                send(found.toList())
+                            } finally {
+                                lock.unlock()
+                            }
+                        }
                     }
                 }
-                if (items.isNullOrEmpty()) null else ref to items
             }
-        }.awaitAll().filterNotNull()
+            if (found.isEmpty()) send(emptyList())
+        } finally {
+            waiting.forEach { it.second.cancel() }
+        }
     }
 
     /** Full details from the first add-on (in your order) that knows this title. */

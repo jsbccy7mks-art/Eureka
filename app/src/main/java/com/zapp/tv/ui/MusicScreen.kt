@@ -283,7 +283,7 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
             // With no music source on, the way to add one; otherwise nothing here (it used to list the sources).
             if (!vm.ytMusic.enabled && addons.isEmpty()) {
                 Text(
-                    "Switch on YouTube Music (Settings, Add-ons), or add a music add-on from your phone (Phone setup, Add-on, Music add-on).",
+                    "Switch on YouTube Music (Settings, Music), or add a music add-on from your phone (Phone setup, Add-on, Music add-on).",
                     color = ZappColors.Dim,
                     fontSize = TextSize.Small,
                 )

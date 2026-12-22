@@ -72,8 +72,10 @@ private enum class SettingsSection(val label: String, val listed: Boolean = true
     Accounts("Accounts"),
     HomeLayout("Home"),
     Appearance("Appearance"),
+    Trailers("Trailers and sound"),
     Playback("Playback"),
     Live("Live TV"),
+    Music("Music"),
     Profiles("Profiles"),
     Backup("Backup"),
     About("System"),
@@ -267,6 +269,8 @@ fun SettingsScreen(
                     SettingsSection.Phone -> PhoneSetupPane(vm, phoneTab)
                     SettingsSection.Addons -> AddonsPane(vm, mvm) { openPhone("addon") }
                     SettingsSection.Appearance -> AppearancePane(vm) { openPhone(it) }
+                    SettingsSection.Trailers -> TrailersPane(vm)
+                    SettingsSection.Music -> MusicPane(vm) { openPhone("addon") }
                     SettingsSection.Profiles -> ProfilesPane(mvm)
                     SettingsSection.Backup -> BackupPane(vm) { openPhone("backup") }
                     SettingsSection.HomeLayout -> HomeLayoutPane(mvm)
@@ -308,20 +312,6 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                 body = "Keeps the last 5 minutes of the channel you're watching, so you can pause, rewind and catch up. Cleared when you change channel. Uses about 100–400 MB while watching.",
                 value = SettingValue.Toggle(vm.settings.liveRewind),
                 onClick = { vm.settings.liveRewind = !vm.settings.liveRewind },
-            )
-            SettingRow(
-                title = "Catch-up: start early",
-                body = "Replays of past programmes (on channels with catch-up) start this much before the guide's time, as guides are often a little out.",
-                value = SettingValue.Choice(if (vm.settings.catchupEarly == 0) "On time" else "${vm.settings.catchupEarly} min early"),
-                options = listOf(0, 1, 2, 5, 10).map { if (it == 0) "On time" else "$it min early" },
-                onSelect = { vm.settings.catchupEarly = listOf(0, 1, 2, 5, 10)[it] },
-            )
-            SettingRow(
-                title = "Catch-up: run late",
-                body = "Replays carry on this long after the guide says the programme ends, in case it overran.",
-                value = SettingValue.Choice(if (vm.settings.catchupLate == 0) "No" else "${vm.settings.catchupLate} min"),
-                options = listOf(0, 2, 5, 10, 15).map { if (it == 0) "No" else "$it min" },
-                onSelect = { vm.settings.catchupLate = listOf(0, 2, 5, 10, 15)[it] },
             )
             SettingRow(
                 title = "Channel previews",
@@ -477,6 +467,22 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                 onClick = { vm.refreshAll() },
             )
         }
+        SettingsGroup("Advanced", "When replays start and end", id = "Live advanced") {
+            SettingRow(
+                title = "Catch-up: start early",
+                body = "Replays of past programmes (on channels with catch-up) start this much before the guide's time, as guides are often a little out.",
+                value = SettingValue.Choice(if (vm.settings.catchupEarly == 0) "On time" else "${vm.settings.catchupEarly} min early"),
+                options = listOf(0, 1, 2, 5, 10).map { if (it == 0) "On time" else "$it min early" },
+                onSelect = { vm.settings.catchupEarly = listOf(0, 1, 2, 5, 10)[it] },
+            )
+            SettingRow(
+                title = "Catch-up: run late",
+                body = "Replays carry on this long after the guide says the programme ends, in case it overran.",
+                value = SettingValue.Choice(if (vm.settings.catchupLate == 0) "No" else "${vm.settings.catchupLate} min"),
+                options = listOf(0, 2, 5, 10, 15).map { if (it == 0) "No" else "$it min" },
+                onSelect = { vm.settings.catchupLate = listOf(0, 2, 5, 10, 15)[it] },
+            )
+        }
         Spacer(Modifier.height(20.dp))
     }
 }
@@ -515,14 +521,6 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 value = SettingValue.Toggle(s.prepareLinks),
                 onClick = { s.prepareLinks = !s.prepareLinks },
             )
-            if (s.prepareLinks) {
-                SettingRow(
-                    title = "Warm up the video",
-                    body = "With a link ready, also loads the first few seconds of the video (about 24 MB), so Play shows the picture straight away. Uses that bit of data even if you don't play.",
-                    value = SettingValue.Toggle(s.warmStream),
-                    onClick = { s.warmStream = !s.warmStream },
-                )
-            }
         }
         SettingsGroup("Choosing sources", listOfNotNull(when (s.maxQuality) { 1 -> "Up to 1080p"; 2 -> "Up to 720p"; else -> "Any quality" }, if (s.cachedOnly) "instant only" else null, if (s.bestFirst) "best first" else null, if (s.trustedGroups) "trusted groups first" else null).joinToString(", ")) {
             SettingRow(
@@ -636,47 +634,15 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
                 options = listOf("Off", "On", "On, switch back after"),
                 onSelect = { s.frameRateMode = it },
             )
-            if (s.frameRateMode != 0) {
-                SettingRow(
-                    title = "Double rates",
-                    body = "Films at 25 or 30 frames a second go on 50 or 60 Hz, showing each frame twice: just as smooth, and many TVs handle it better. Films at 24 use 48 Hz if your TV has it. Turn off for the exact rate.",
-                    value = SettingValue.Toggle(s.doubleRates),
-                    onClick = { s.doubleRates = !s.doubleRates },
-                )
-            }
-            SettingRow(
-                title = "Match resolution",
-                body = "Also switches to the video's resolution. Off lets your TV upscale, which is often better and quicker.",
-                value = SettingValue.Toggle(s.matchResolution),
-                onClick = { s.matchResolution = !s.matchResolution },
-            )
-            SettingRow(
-                title = "Convert Dolby Vision profile 7",
-                body = "Blu-ray remuxes with Dolby Vision profile 7 are turned into profile 8.1 as they play, so this box can show them in Dolby Vision. Turn off to play them as they are. Applies to the next film.",
-                value = SettingValue.Toggle(s.convertProfile7),
-                onClick = { s.convertProfile7 = !s.convertProfile7 },
-            )
-            SettingRow(
-                title = "True black bars",
-                body = "Films and episodes: the bars around the picture are left unpainted, so Dolby Vision and HDR keep them truly black. Turn off if a thin bright line shows at the picture's edge.",
-                value = SettingValue.Toggle(s.trueBlackBars),
-                onClick = { s.trueBlackBars = !s.trueBlackBars },
-            )
         }
         FormatCheckSettings(vm)
-        SettingsGroup("Sound", languageLabel(s.audioLanguage) + if (s.largeBuffer) ", bigger buffer" else "") {
+        SettingsGroup("Sound", languageLabel(s.audioLanguage)) {
             SettingRow(
                 title = "Audio language",
                 body = "Used when there's more than one language. You can still switch in the player.",
                 value = SettingValue.Choice(languageLabel(s.audioLanguage)),
                 options = Languages.map(::languageLabel),
                 onSelect = { s.audioLanguage = Languages[it] },
-            )
-            SettingRow(
-                title = "Bigger buffer",
-                body = "Holds more video in reserve for unsteady connections; channels change a little slower. Applies next time Axon starts.",
-                value = SettingValue.Toggle(s.largeBuffer),
-                onClick = { s.largeBuffer = !s.largeBuffer },
             )
         }
         SubtitleSettings(vm)
@@ -698,7 +664,48 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
 private fun AdvancedPlaybackSettings(vm: AppViewModel) {
     val s = vm.settings
     val on = listOf(s.frameRateHint, s.syncCodec, s.tunneledPlayback, s.handsOffRefresh, s.dvAsHdr10, s.dvKeepRefresh).count { it }
-    SettingsGroup("Advanced", if (on == 0) "Experimental, all off" else "$on on") {
+    SettingsGroup("Advanced", "Buffering, resolution and Dolby Vision" + if (on == 0) "" else ", $on experimental on", id = "Playback advanced") {
+        if (s.prepareLinks) {
+            SettingRow(
+                title = "Warm up the video",
+                body = "With a link ready, also loads the first few seconds of the video (about 24 MB), so Play shows the picture straight away. Uses that bit of data even if you don't play.",
+                value = SettingValue.Toggle(s.warmStream),
+                onClick = { s.warmStream = !s.warmStream },
+            )
+        }
+        SettingRow(
+            title = "Bigger buffer",
+            body = "Holds more video in reserve for unsteady connections; channels change a little slower. Applies next time Axon starts.",
+            value = SettingValue.Toggle(s.largeBuffer),
+            onClick = { s.largeBuffer = !s.largeBuffer },
+        )
+        if (s.frameRateMode != 0) {
+            SettingRow(
+                title = "Double rates",
+                body = "Films at 25 or 30 frames a second go on 50 or 60 Hz, showing each frame twice: just as smooth, and many TVs handle it better. Films at 24 use 48 Hz if your TV has it. Turn off for the exact rate.",
+                value = SettingValue.Toggle(s.doubleRates),
+                onClick = { s.doubleRates = !s.doubleRates },
+            )
+        }
+        SettingRow(
+            title = "Match resolution",
+            body = "Also switches to the video's resolution. Off lets your TV upscale, which is often better and quicker.",
+            value = SettingValue.Toggle(s.matchResolution),
+            onClick = { s.matchResolution = !s.matchResolution },
+        )
+        SettingRow(
+            title = "Convert Dolby Vision profile 7",
+            body = "Blu-ray remuxes with Dolby Vision profile 7 are turned into profile 8.1 as they play, so this box can show them in Dolby Vision. Turn off to play them as they are. Applies to the next film.",
+            value = SettingValue.Toggle(s.convertProfile7),
+            onClick = { s.convertProfile7 = !s.convertProfile7 },
+        )
+        SettingRow(
+            title = "True black bars",
+            body = "Films and episodes: the bars around the picture are left unpainted, so Dolby Vision and HDR keep them truly black. Turn off if a thin bright line shows at the picture's edge.",
+            value = SettingValue.Toggle(s.trueBlackBars),
+            onClick = { s.trueBlackBars = !s.trueBlackBars },
+        )
+        SettingsCaption("Experimental")
         SettingRow(
             title = "Tell the decoder the frame rate",
             body = "Many MKV files don't state their frame rate, so the video decoder guesses it. This finds it before the film starts and tells the decoder. On unless you switch it off, as long as Match frame rate is on. Applies to the next film.",
@@ -884,12 +891,31 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
                 onClick = { WhatsNewState.notes = Changelog.read(context).take(3).ifEmpty { null } },
             )
         }
-        SettingsGroup("Tools", "Phone setup, checks and counters") {
+        SettingRow(
+            title = "Phone setup",
+            body = "Add playlists, add-ons, keys and accounts by typing on your phone instead of the remote.",
+            value = SettingValue.Action,
+            onClick = onPhoneSetup,
+        )
+        SettingsGroup("Diagnostics", "Speed meter, frame rate and tests") {
+            val s = vm.settings
             SettingRow(
-                title = "Phone setup",
-                body = "Add playlists, add-ons, keys and accounts by typing on your phone instead of the remote.",
-                value = SettingValue.Action,
-                onClick = onPhoneSetup,
+                title = "Speed meter",
+                body = "A small readout in the corner while you move around: frames drawn in the last second, how many were slow (a stutter you might see), and the slowest one. Handy for comparing settings.",
+                value = SettingValue.Toggle(s.speedMeter),
+                onClick = { s.speedMeter = !s.speedMeter },
+            )
+            SettingRow(
+                title = "Trailer diagnostics",
+                body = "Shows what the trailer player is doing in the corner: picture size, decoder, dropped frames, buffering. For finding why a trailer lags.",
+                value = SettingValue.Toggle(s.trailerDiagnostics),
+                onClick = { s.trailerDiagnostics = !s.trailerDiagnostics },
+            )
+            SettingRow(
+                title = "Show frame rate",
+                body = "A small counter at the top of the screen: frames per second and how many were slow.",
+                value = SettingValue.Toggle(vm.settings.showFps),
+                onClick = { vm.settings.showFps = !vm.settings.showFps },
             )
             var trailerTest by remember { mutableStateOf<String?>(null) }
             var testShown by remember { mutableStateOf(false) }
@@ -937,12 +963,6 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
                 },
             )
             if (videoTestShown && videoTest != null) TextResultDialog("Music video test", videoTest.orEmpty()) { videoTestShown = false }
-            SettingRow(
-                title = "Show frame rate",
-                body = "A small counter at the top of the screen: frames per second and how many were slow.",
-                value = SettingValue.Toggle(vm.settings.showFps),
-                onClick = { vm.settings.showFps = !vm.settings.showFps },
-            )
         }
         val crash = vm.lastCrash
         if (crash != null) {
@@ -1006,41 +1026,15 @@ private fun AddonsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: () -> Uni
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
     ) {
-        // Music: YouTube Music (built in), then music add-ons (Eclipse Music format) from the phone page.
-        val musicAddons = vm.musicTick.let { vm.musicAddons.installed() }
-        item(key = "ytHead") { SettingsCaption("Music") }
-        item(key = "ytMusic") { YouTubeMusicRows(vm) { onPhone() } }
-        if (musicAddons.isNotEmpty()) {
-            item(key = "musicHead") { SettingsCaption("Music add-ons") }
-            items(musicAddons, key = { "musictest:" + it.id }) { m ->
-                var result by remember { mutableStateOf<String?>(null) }
-                val testScope = androidx.compose.runtime.rememberCoroutineScope()
-                SettingRow(
-                    title = "Test ${m.name}",
-                    body = result ?: "Tries it with a well-known song and shows what came back (answer codes and field names only).",
-                    value = SettingValue.Choice(if (result == "Testing…") "…" else "Test"),
-                    onClick = {
-                        result = "Testing…"
-                        testScope.launch { result = runCatching { vm.musicAddons.test(m) }.getOrElse { it.message ?: "Test failed." } }
-                    },
-                )
-            }
-            items(musicAddons, key = { "music:" + it.id }) { m ->
-                var confirm by remember { mutableStateOf(false) }
-                SettingRow(
-                    title = m.name,
-                    body = if (confirm) "Press OK again to remove it from Axon." else "Plays in Music. Add more from your phone: Phone setup, Add-on, Music add-on.",
-                    value = SettingValue.Choice(if (confirm) "Remove?" else "Remove"),
-                    onClick = {
-                        if (confirm) {
-                            vm.musicAddons.remove(m.id)
-                            vm.musicTick++
-                        } else {
-                            confirm = true
-                        }
-                    },
-                )
-            }
+        item(key = "searchWith") {
+            val st = mvm.settings
+            SettingRow(
+                title = "Search with",
+                body = "Where Search looks for films and series. Cinemeta only is the quickest. All add-ons finds more, but some answer slowly; each one's results show as they arrive. Channels, the TV guide and people are always searched.",
+                value = SettingValue.Choice(if (st.searchCinemetaOnly) "Cinemeta only" else "All add-ons"),
+                options = listOf("Cinemeta only", "All add-ons"),
+                onSelect = { st.searchCinemetaOnly = it == 0 },
+            )
         }
         item(key = "add") {
             Column {
@@ -1141,6 +1135,53 @@ private fun AddonsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: () -> Uni
                     "Order matters: details come from the first add-on that has them, and sources are listed in this order.",
                     color = ZappColors.Faint,
                     fontSize = TextSize.Small,
+                )
+            }
+        }
+    }
+}
+
+/** YouTube Music and music add-ons. */
+@Composable
+private fun MusicPane(vm: AppViewModel, onPhone: () -> Unit) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+    ) {
+        // Music: YouTube Music (built in), then music add-ons (Eclipse Music format) from the phone page.
+        val musicAddons = vm.musicTick.let { vm.musicAddons.installed() }
+        item(key = "ytHead") { SettingsCaption("YouTube Music", Modifier.padding(top = 0.dp)) }
+        item(key = "ytMusic") { YouTubeMusicRows(vm) { onPhone() } }
+        if (musicAddons.isNotEmpty()) {
+            item(key = "musicHead") { SettingsCaption("Music add-ons") }
+            items(musicAddons, key = { "musictest:" + it.id }) { m ->
+                var result by remember { mutableStateOf<String?>(null) }
+                val testScope = androidx.compose.runtime.rememberCoroutineScope()
+                SettingRow(
+                    title = "Test ${m.name}",
+                    body = result ?: "Tries it with a well-known song and shows what came back (answer codes and field names only).",
+                    value = SettingValue.Choice(if (result == "Testing…") "…" else "Test"),
+                    onClick = {
+                        result = "Testing…"
+                        testScope.launch { result = runCatching { vm.musicAddons.test(m) }.getOrElse { it.message ?: "Test failed." } }
+                    },
+                )
+            }
+            items(musicAddons, key = { "music:" + it.id }) { m ->
+                var confirm by remember { mutableStateOf(false) }
+                SettingRow(
+                    title = m.name,
+                    body = if (confirm) "Press OK again to remove it from Axon." else "Plays in Music. Add more from your phone: Phone setup, Add-on, Music add-on.",
+                    value = SettingValue.Choice(if (confirm) "Remove?" else "Remove"),
+                    onClick = {
+                        if (confirm) {
+                            vm.musicAddons.remove(m.id)
+                            vm.musicTick++
+                        } else {
+                            confirm = true
+                        }
+                    },
                 )
             }
         }
@@ -1267,18 +1308,7 @@ private fun AccountsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: (String
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        SettingsCaption("Privacy", Modifier.padding(top = 0.dp))
-        SettingRow(
-            title = "Incognito",
-            body = if (mvm.settings.incognito) {
-                "On for this profile: nothing is kept from what you watch, search or play, and nothing is sent to Simkl, Stremio, Nuvio or your Axon account. Add-ons and your debrid service still see the streams you open."
-            } else {
-                "Off. Turn on to watch without it being remembered: no Continue watching or resume points, watched marks, Your year, recent searches, channels or songs."
-            },
-            value = SettingValue.Toggle(mvm.settings.incognito),
-            onClick = { mvm.settings.incognito = !mvm.settings.incognito },
-        )
-        SettingsCaption("Sync")
+        SettingsCaption("Sync", Modifier.padding(top = 0.dp))
         SettingsGroup(
             "Simkl",
             when (state) {
@@ -1848,30 +1878,16 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
     val s = vm.settings
     Column(Modifier.verticalScroll(rememberScrollState())) {
         val look = Look.byId(s.look)
-        val heroNow = HeroStyle.byId(s.heroStyle)
         val detailNow = DetailStyle.byId(s.detailStyle)
         val gradientNow = GradientStyle.byId(s.lookGradient) ?: GradientStyle.Aurora
         val brightnessSteps = listOf(100, 90, 80, 70, 60, 50, 40)
-        SettingsGroup("Style", look.label + ", header: " + (heroNow?.label ?: "the look's own"), startOpen = true) {
+        SettingsGroup("Style", look.label + if (look == Look.Axon) ", colours: " + (Palettes.all.firstOrNull { it.id == s.theme }?.name ?: "Custom") else "", startOpen = true) {
         SettingRow(
             title = "Look",
-            body = look.blurb + " Axon keeps the settings below; the other looks bring their own colours, lettering and highlights.",
+            body = look.blurb + " Axon keeps the colours below; the other looks bring their own colours, lettering and highlights.",
             value = SettingValue.Choice(look.label),
             options = Look.values().map { it.label },
             onSelect = { s.look = Look.values()[it].id },
-        )
-        SettingRow(
-            title = "Home header",
-            body = "How the top of Home looks: the big picture, title and details. Each look has its own; pick one here to mix.",
-            value = SettingValue.Choice(heroNow?.label ?: ("Look's own (" + look.defaultHero.label + ")")),
-            options = listOf("Look's own (" + look.defaultHero.label + ")") + HeroStyle.values().map { it.label },
-            onSelect = { s.heroStyle = if (it == 0) "auto" else HeroStyle.values()[it - 1].id },
-        )
-        SettingRow(
-            title = "Hide sidebar until Left",
-            body = "The sidebar stays out of sight and the pages use its room. Press Left at the edge of a page to slide it out. Not used by the Showcase look.",
-            value = SettingValue.Toggle(s.hideSidebar),
-            onClick = { s.hideSidebar = !s.hideSidebar },
         )
         SettingRow(
             title = "Details layout",
@@ -1913,10 +1929,9 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
             onSelect = { s.pageBrightness = brightnessSteps[it] },
         )
         }
-        }
-        // Axon's colour themes only count in Axon: the other looks bring their own colours.
+        // Colour themes, black, lettering and page glow are Axon's own: the other looks bring theirs.
         if (look == Look.Axon) {
-        SettingsGroup("Theme", (Palettes.all.firstOrNull { it.id == s.theme }?.name ?: "Custom") + ": colours for the glow, highlights and progress bars", startOpen = true) {
+        SettingsCaption("Colours: " + (Palettes.all.firstOrNull { it.id == s.theme }?.name ?: "Custom"))
         Row(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             (Palettes.all + Palettes.custom(s.customColors.first, s.customColors.second)).forEach { p ->
                 val chosen = s.theme == p.id
@@ -1980,11 +1995,6 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
                 Spacer(Modifier.height(10.dp))
             }
         }
-        }
-        }
-        SettingsGroup("Look", if (look == Look.Axon) "Black, lettering and glow" else "Seasonal touches (" + look.label + " brings its own black, lettering and glow)") {
-        // The other looks bring their own black, lettering and page glow, so these only show in Axon.
-        if (look == Look.Axon) {
         SettingRow(
             title = "True black",
             body = "Pure black pages, best on OLED TVs. The colour glow stays.",
@@ -2005,6 +2015,12 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
             options = listOf("Subtle", "Normal", "Vivid"),
                 onSelect = { s.glowLevel = it },
         )
+        SettingRow(
+            title = "Colour from artwork",
+            body = "The background glow takes its colour from the title you're on.",
+            value = SettingValue.Toggle(s.artGlow),
+            onClick = { s.artGlow = !s.artGlow },
+        )
         }
         SettingRow(
             title = "Seasonal touches",
@@ -2015,7 +2031,7 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
         }
         // Card style and Focus belong to each look: what you choose here is kept for this look only.
         val ownLook = if (look == Look.Axon) "" else look.label + "'s own: "
-        SettingsGroup("Card style", ownLook + "corners, gloss, grain and posters") {
+        SettingsGroup("Card style", ownLook + "corners, gloss, names and posters") {
         SettingRow(
             title = "Corners",
             body = "The corners of posters and cards, and an optional thin border.",
@@ -2029,30 +2045,6 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
             value = SettingValue.Toggle(s.gloss),
             onClick = { s.gloss = !s.gloss },
         )
-        if (s.gloss) {
-            val styles = listOf("Soft", "Glass edge", "Sheen")
-            SettingRow(
-                title = "Gloss style",
-                body = "Soft: a gentle light from the top. Glass edge: a bright rim along the top. Sheen: a streak of light sweeps across the card you land on.",
-                value = SettingValue.Choice(styles[s.glossStyle.coerceIn(0, 2)]),
-                options = styles,
-                onSelect = { s.glossStyle = it },
-            )
-            val strengths = listOf("Subtle", "Normal", "Strong")
-            SettingRow(
-                title = "Gloss strength",
-                body = "How bright the gloss is.",
-                value = SettingValue.Choice(strengths[s.glossStrength.coerceIn(0, 2)]),
-                options = strengths,
-                onSelect = { s.glossStrength = it },
-            )
-        }
-        SettingRow(
-            title = "Film grain",
-            body = "A faint, still grain over posters and cards, like a film print. Off in Performance mode.",
-            value = SettingValue.Toggle(s.filmGrain),
-            onClick = { s.filmGrain = !s.filmGrain },
-        )
         SettingRow(
             title = "Names under posters",
             body = "Show each title's name beneath its poster in rows.",
@@ -2065,22 +2057,6 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
             value = SettingValue.Toggle(s.cleanPosters),
             onClick = { s.cleanPosters = !s.cleanPosters },
         )
-        SettingRow(
-            title = "Poster URL",
-            body = "Every film and series with an IMDb number gets its poster from a link, Better Posters (btttr.cc) unless you change it. Anything without an IMDb number, or a poster that won't load, uses the normal one. (Every look.)",
-            value = SettingValue.Toggle(s.posterPatternOn),
-            onClick = { s.posterPatternOn = !s.posterPatternOn },
-        )
-        if (s.posterPatternOn) {
-            SettingRow(
-                title = "Poster URL link",
-                body = "Now from " + com.zapp.tv.data.PosterPattern.site(s.posterPattern) +
-                    (if (s.posterPattern == com.zapp.tv.data.PosterPattern.DEFAULT) " (the default)" else "") +
-                    ". Change it on your phone: paste a link with {imdb_id} where the number goes, or leave it empty to go back to the default.",
-                value = SettingValue.Action,
-                onClick = { onPhone("posters") },
-            )
-        }
         }
         SettingsGroup("Focus", ownLook + "outline, glow, zoom and spotlight on the card you're on") {
         SettingRow(
@@ -2117,18 +2093,12 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
             onClick = { s.spotlight = !s.spotlight },
         )
         }
-        SettingsGroup("Motion and sound", listOfNotNull(if (s.performanceMode) "Performance mode" else null, if (s.trailers) "trailers on" else "trailers off", if (s.drift) "moving artwork" else null, if (s.screensaverMinutes > 0) "screensaver" else null).joinToString(", ").replaceFirstChar { it.uppercase() }) {
+        SettingsGroup("Motion", listOfNotNull(if (s.performanceMode) "Performance mode" else null, if (s.drift) "moving artwork" else null, if (s.screensaverMinutes > 0) "screensaver" else null).ifEmpty { listOf("All off") }.joinToString(", ").replaceFirstChar { it.uppercase() }) {
         SettingRow(
             title = "Performance mode",
             body = "For slower TV boxes: turns off everything that keeps moving or glowing (glows, blurs, moving artwork, snow, colour washes and picture fades), so scrolling stays smooth.",
             value = SettingValue.Toggle(s.performanceMode),
             onClick = { s.performanceMode = !s.performanceMode },
-        )
-        SettingRow(
-            title = "Speed meter",
-            body = "A small readout in the corner while you move around: frames drawn in the last second, how many were slow (a stutter you might see), and the slowest one. Handy for comparing settings.",
-            value = SettingValue.Toggle(s.speedMeter),
-            onClick = { s.speedMeter = !s.speedMeter },
         )
         SettingRow(
             title = "Moving artwork",
@@ -2143,15 +2113,59 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
             options = listOf(0, 2, 5, 10, 15, 30).map { if (it == 0) "Off" else "After $it minutes" },
             onSelect = { s.screensaverMinutes = listOf(0, 2, 5, 10, 15, 30)[it] },
         )
-        // The other looks bring their own page light (Adaptive art always takes the title's colour).
-        if (look == Look.Axon) {
+        }
+        SettingsGroup("Advanced", "Gloss, film grain and where posters come from", id = "Appearance advanced") {
+        if (s.gloss) {
+            val styles = listOf("Soft", "Glass edge", "Sheen")
             SettingRow(
-                title = "Colour from artwork",
-                body = "The background glow takes its colour from the title you're on.",
-                value = SettingValue.Toggle(s.artGlow),
-                onClick = { s.artGlow = !s.artGlow },
+                title = "Gloss style",
+                body = "Soft: a gentle light from the top. Glass edge: a bright rim along the top. Sheen: a streak of light sweeps across the card you land on.",
+                value = SettingValue.Choice(styles[s.glossStyle.coerceIn(0, 2)]),
+                options = styles,
+                onSelect = { s.glossStyle = it },
+            )
+            val strengths = listOf("Subtle", "Normal", "Strong")
+            SettingRow(
+                title = "Gloss strength",
+                body = "How bright the gloss is.",
+                value = SettingValue.Choice(strengths[s.glossStrength.coerceIn(0, 2)]),
+                options = strengths,
+                onSelect = { s.glossStrength = it },
             )
         }
+        SettingRow(
+            title = "Film grain",
+            body = "A faint, still grain over posters and cards, like a film print. Off in Performance mode.",
+            value = SettingValue.Toggle(s.filmGrain),
+            onClick = { s.filmGrain = !s.filmGrain },
+        )
+        SettingRow(
+            title = "Poster URL",
+            body = "Every film and series with an IMDb number gets its poster from a link, Better Posters (btttr.cc) unless you change it. Anything without an IMDb number, or a poster that won't load, uses the normal one. (Every look.)",
+            value = SettingValue.Toggle(s.posterPatternOn),
+            onClick = { s.posterPatternOn = !s.posterPatternOn },
+        )
+        if (s.posterPatternOn) {
+            SettingRow(
+                title = "Poster URL link",
+                body = "Now from " + com.zapp.tv.data.PosterPattern.site(s.posterPattern) +
+                    (if (s.posterPattern == com.zapp.tv.data.PosterPattern.DEFAULT) " (the default)" else "") +
+                    ". Change it on your phone: paste a link with {imdb_id} where the number goes, or leave it empty to go back to the default.",
+                value = SettingValue.Action,
+                onClick = { onPhone("posters") },
+            )
+        }
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+/** Trailers behind the pages, and the sounds Axon makes. */
+@Composable
+private fun TrailersPane(vm: AppViewModel) {
+    val s = vm.settings
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        SettingsCaption("Trailers", Modifier.padding(top = 0.dp))
         SettingRow(
             title = "Trailers",
             body = "After a moment on a title, its trailer plays silently behind the header on Home and the details page.",
@@ -2187,36 +2201,52 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
                 options = listOf("1080p", "1440p", "4K"),
                 onSelect = { s.trailerQuality = it },
             )
+        }
+        SettingsCaption("Sound")
+        SettingRow(
+            title = "Collection theme music",
+            body = "Opening a collection (Harry Potter, Bond…) plays its theme tune softly, when ThemerrDB has one.",
+            value = SettingValue.Toggle(s.themeMusic),
+            onClick = { s.themeMusic = !s.themeMusic },
+        )
+        if (s.themeMusic) {
             SettingRow(
-                title = "Trailer diagnostics",
-                body = "Shows what the trailer player is doing in the corner: picture size, decoder, dropped frames, buffering. For finding why a trailer lags.",
-                value = SettingValue.Toggle(s.trailerDiagnostics),
-                onClick = { s.trailerDiagnostics = !s.trailerDiagnostics },
-            )
-            SettingRow(
-                title = "Collection theme music",
-                body = "Opening a collection (Harry Potter, Bond…) plays its theme tune softly, when ThemerrDB has one.",
-                value = SettingValue.Toggle(s.themeMusic),
-                onClick = { s.themeMusic = !s.themeMusic },
-            )
-            if (s.themeMusic) {
-                SettingRow(
-                    title = "Theme music volume",
-                    body = "How loud the theme plays behind a collection.",
-                    value = SettingValue.Choice("${s.themeVolume}%"),
-                    options = listOf(15, 30, 45, 60).map { "$it%" },
-                    onSelect = { s.themeVolume = listOf(15, 30, 45, 60)[it] },
-                )
-            }
-            SettingRow(
-                title = "Startup sound",
-                body = "A short chime as Axon opens.",
-                value = SettingValue.Toggle(s.startupSound),
-                onClick = { s.startupSound = !s.startupSound },
+                title = "Theme music volume",
+                body = "How loud the theme plays behind a collection.",
+                value = SettingValue.Choice("${s.themeVolume}%"),
+                options = listOf(15, 30, 45, 60).map { "$it%" },
+                onSelect = { s.themeVolume = listOf(15, 30, 45, 60)[it] },
             )
         }
-        }
+        SettingRow(
+            title = "Startup sound",
+            body = "A short chime as Axon opens.",
+            value = SettingValue.Toggle(s.startupSound),
+            onClick = { s.startupSound = !s.startupSound },
+        )
         Spacer(Modifier.height(20.dp))
+    }
+}
+
+/** The top of Home and the sidebar. */
+@Composable
+private fun HeaderAndSidebarRows(s: com.zapp.tv.data.Settings) {
+    val look = Look.byId(s.look)
+    val heroNow = HeroStyle.byId(s.heroStyle)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        SettingRow(
+            title = "Home header",
+            body = "How the top of Home looks: the big picture, title and details. Each look has its own; pick one here to mix.",
+            value = SettingValue.Choice(heroNow?.label ?: ("Look's own (" + look.defaultHero.label + ")")),
+            options = listOf("Look's own (" + look.defaultHero.label + ")") + HeroStyle.values().map { it.label },
+            onSelect = { s.heroStyle = if (it == 0) "auto" else HeroStyle.values()[it - 1].id },
+        )
+        SettingRow(
+            title = "Hide sidebar until Left",
+            body = "The sidebar stays out of sight and the pages use its room. Press Left at the edge of a page to slide it out. Not used by the Showcase look.",
+            value = SettingValue.Toggle(s.hideSidebar),
+            onClick = { s.hideSidebar = !s.hideSidebar },
+        )
     }
 }
 
@@ -2253,6 +2283,8 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
                 lineHeight = 19.sp,
                 modifier = Modifier.padding(start = 6.dp),
             )
+            SettingsCaption("Header and sidebar")
+            HeaderAndSidebarRows(mvm.settings)
         }
         return
     }
@@ -2283,15 +2315,8 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
         verticalArrangement = Arrangement.spacedBy(2.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
     ) {
-        item(key = "intro") { SettingsCaption("Personal", Modifier.padding(top = 0.dp)) }
-        item(key = "rate") {
-            SettingRow(
-                title = "Rate films and series",
-                body = "Like, love or dislike films and series, from a mix of your library, what you've watched and what's popular. For you, Because you loved and the % match on details pages all come from these.",
-                value = SettingValue.Choice("${mvm.ratings.all().size} rated"),
-                onClick = { NavShortcuts.rate() },
-            )
-        }
+        item(key = "headHead") { SettingsCaption("Header and sidebar", Modifier.padding(top = 0.dp)) }
+        item(key = "headRows") { HeaderAndSidebarRows(mvm.settings) }
         item(key = "collections") {
             SettingRow(
                 title = "Collections in the sidebar",
@@ -2299,6 +2324,15 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
                 else "Needs your TMDB key (Settings, Accounts, TMDB). Then franchises, studios, decades and themes get a page of their own.",
                 value = SettingValue.Toggle(mvm.settings.libraryCollections && mvm.tmdb.enabled),
                 onClick = { if (mvm.tmdb.enabled) mvm.settings.libraryCollections = !mvm.settings.libraryCollections },
+            )
+        }
+        item(key = "intro") { SettingsCaption("Personal") }
+        item(key = "rate") {
+            SettingRow(
+                title = "Rate films and series",
+                body = "Like, love or dislike films and series, from a mix of your library, what you've watched and what's popular. For you, Because you loved and the % match on details pages all come from these.",
+                value = SettingValue.Choice("${mvm.ratings.all().size} rated"),
+                onClick = { NavShortcuts.rate() },
             )
         }
         item(key = "upNextSoon") {
@@ -2869,10 +2903,10 @@ private fun Switch(checked: Boolean, focused: Boolean) {
  * them (for long blocks such as accounts); otherwise it's a small capitals caption, always open.
  */
 @Composable
-fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, collapsible: Boolean = true, help: String = summary, content: @Composable () -> Unit) {
+fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, collapsible: Boolean = true, help: String = summary, /** Told apart from another section's group of the same name. */ id: String = title, content: @Composable () -> Unit) {
     // Every group folds away, and starts folded. Which ones you opened is kept while Axon runs, so
     // Settings looks the same when you come back to it.
-    val open = SettingsFolds.isOpen(title)
+    val open = SettingsFolds.isOpen(id)
     val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 90f else 0f, androidx.compose.animation.core.tween(130, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "chevron")
     val atFoot = LocalHelpAtFoot.current
     // Opened: once it has slid open, scroll so as much of it as fits is in view.
@@ -2891,7 +2925,7 @@ fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, co
     ) {
         FocusSurface(
             onClick = {
-                SettingsFolds.toggle(title)
+                SettingsFolds.toggle(id)
                 if (!open) opened++
             },
             modifier = Modifier
@@ -2900,7 +2934,7 @@ fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, co
                     val y = size.height + 1.dp.toPx()
                     drawLine(Color(0x12FFFFFF), androidx.compose.ui.geometry.Offset(14.dp.toPx(), y), androidx.compose.ui.geometry.Offset(size.width - 14.dp.toPx(), y), 1f)
                 },
-            onFocusChange = { if (!it) NewSettings.markSeen("group:$title") },
+            onFocusChange = { if (!it) NewSettings.markSeen("group:$id") },
             shape = Shapes.Row,
             focusScale = 1.01f,
         ) { focused ->
@@ -2914,7 +2948,7 @@ fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, co
                     letterSpacing = if (cinema) 1.2.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                     color = if (focused) ZappColors.OnFocus else ZappColors.Text,
                 )
-                val dot by androidx.compose.animation.core.animateFloatAsState(if (NewSettings.groupHasNew(title)) 1f else 0f, androidx.compose.animation.core.tween(300), label = "newDot")
+                val dot by androidx.compose.animation.core.animateFloatAsState(if (NewSettings.groupHasNew(id)) 1f else 0f, androidx.compose.animation.core.tween(300), label = "newDot")
                 if (dot > 0f) {
                     Spacer(Modifier.width(8.dp))
                     NewDot(Modifier.graphicsLayer { alpha = dot; scaleX = dot; scaleY = dot })
@@ -3040,6 +3074,8 @@ private fun SectionIcon(section: SettingsSection, color: Color) {
             SettingsSection.Accounts -> { circle(12f, 8f, 4f); path(4f to 21f, 7f to 16.5f, 12f to 15f, 17f to 16.5f, 20f to 21f) }
             SettingsSection.HomeLayout -> { rect(3f, 4f, 18f, 6f, 2f); rect(3f, 14f, 18f, 6f, 2f) }
             SettingsSection.Appearance -> { circle(12f, 12f, 9f); drawArc(color, 90f, 180f, true, o(3f, 3f), androidx.compose.ui.geometry.Size(18f * u, 18f * u)) }
+            SettingsSection.Trailers -> { rect(3f, 5f, 18f, 14f, 2f); path(10f to 9f, 15f to 12f, 10f to 15f, close = true) }
+            SettingsSection.Music -> { circle(7f, 18f, 3f); circle(17f, 16f, 3f); path(10f to 18f, 10f to 6f, 20f to 4f, 20f to 16f) }
             SettingsSection.Playback -> path(7f to 5f, 19f to 12f, 7f to 19f, close = true)
             SettingsSection.Live -> { rect(3f, 7f, 18f, 13f, 2f); path(8f to 3f, 12f to 7f, 16f to 3f) }
             SettingsSection.Profiles -> { circle(9f, 9f, 3.5f); circle(17f, 10f, 2.5f); path(3f to 20f, 5.5f to 16f, 9f to 15f, 12.5f to 16f, 15f to 20f); path(15.5f to 15.2f, 17f to 15f, 19.5f to 16f, 21f to 19f) }

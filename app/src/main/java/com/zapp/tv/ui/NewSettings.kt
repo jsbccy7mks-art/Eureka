@@ -18,6 +18,8 @@ object NewSettings {
     private data class Entry(val key: String, val section: String, val group: String? = null)
 
     private val entries = listOf<Entry>(
+        // 0.99.113
+        Entry("Search with", "Addons"),
         // 0.61.0: Live TV lists.
         Entry("Start on the last channel", "Live", "Watching"),
         Entry("Sort channels", "Live", "Channel lists"),
@@ -36,10 +38,10 @@ object NewSettings {
         Entry("Size of every row", "HomeLayout"),
         Entry("Next episode without known credits", "Playback", "Episodes and endings"),
         // 0.99.40
-        Entry("Poster URL", "Appearance", "Card style"),
-        Entry("Poster URL link", "Appearance", "Card style"),
+        Entry("Poster URL", "Appearance", "Appearance advanced"),
+        Entry("Poster URL link", "Appearance", "Appearance advanced"),
         // 0.99.36: card options, each look's own.
-        Entry("Film grain", "Appearance", "Card style"),
+        Entry("Film grain", "Appearance", "Appearance advanced"),
         Entry("Clean posters", "Appearance", "Card style"),
         Entry("Focus zoom", "Appearance", "Focus"),
         Entry("Lift and shadow", "Appearance", "Focus"),

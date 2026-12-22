@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.99.113
+
+- **Search is quicker.** A new setting, Search with (Settings, Add-ons), asks Cinemeta only (the default) or all your add-ons. Results show as each add-on answers instead of waiting for the slowest, the search starts sooner after you type, and typing more drops the old search at once. Channels, the TV guide and people are still searched.
+- **Settings are tidied up.** Nothing is gone and your choices are as they were:
+  - Home has the Home header and the sidebar settings.
+  - Appearance's Style, Theme and Look are one group.
+  - Trailers and sound, and Music, are sections of their own.
+  - Appearance, Playback and Live TV each keep their finer points in Advanced, at the bottom.
+  - Incognito is in Profiles.
+  - System has a Diagnostics group: speed meter, trailer diagnostics, frame rate and the tests.
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.112
 
 - **Back from a title's page lands on that title again.** Since 0.99.111's quicker animations the page could be gone before focus was handed back, so it landed on another card.
