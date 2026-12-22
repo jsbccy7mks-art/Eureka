@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.99.110
+
+A speed update. Axon looks the same, apart from how a details page's trailer goes full screen.
+
+- **Moving around answers sooner.** The glow's pulse made the whole app rebuild itself on the first press after a rest, and again when you stopped. Now only the glow is redrawn.
+- **Details page trailers are played as simply as the Trailer button's.** They fade across to full screen in one step instead of growing there frame by frame, with no blending layer, and nothing hidden behind them is drawn.
+- **Pictures load faster after an update.** The part of the app that loads artwork is compiled ahead of time again (the list still named its old version).
+- **The film player's controls are kept ready**, so a press shows them at once, and they appear faster. Live TV's appear faster too.
+- **Background jobs keep out of the way.** Account syncs, guide updates and the update check run one at a time, and only when you've stopped pressing buttons and no trailer or film is playing.
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.109
 
 - **The player's side panels end above the controls.** Episodes, Audio, Subtitles and Stream info used to run the full height of the screen, behind the title, seek bar and buttons. They now stop just above them with a soft fade, in films, series and live TV, and the one you're on always stays fully in view.

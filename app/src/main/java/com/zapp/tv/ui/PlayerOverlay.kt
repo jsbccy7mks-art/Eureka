@@ -347,8 +347,8 @@ fun PlayerOverlay(
         AnimatedVisibility(
             visible = panel == PlayerPanel.Controls || panel == PlayerPanel.Audio || panel == PlayerPanel.Subtitles || panel == PlayerPanel.Details,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn() + slideInVertically { it / 3 },
-            exit = fadeOut(),
+            enter = fadeIn(androidx.compose.animation.core.tween(110)),
+            exit = fadeOut(androidx.compose.animation.core.tween(160)),
         ) {
             BottomScrim(bottom = 16.dp, onTop = { controlsTop = it }) {
                 Box {
@@ -602,6 +602,9 @@ private fun ControlsPanel(
 /** What the seek bar shows: where you are, how long it is, whether it can be moved through, and how far it's buffered. */
 private data class SeekState(val position: Long, val duration: Long, val seekable: Boolean, val buffered: Long)
 
+/** The film player's controls are built but not showing: what they follow (time, play state) is only glanced at. */
+internal val LocalControlsAway = androidx.compose.runtime.compositionLocalOf { false }
+
 /** Progress and seeking, shown only when the stream can actually be moved through. */
 @Composable
 internal fun SeekBar(
@@ -620,7 +623,8 @@ internal fun SeekBar(
     var barFocused by remember { mutableStateOf(false) }
     // While you seek: quicker updates, and a moment's memory that you're seeking.
     var seekingUntil by remember { mutableLongStateOf(0L) }
-    val state by produceState(SeekState(0L, 0L, false, 0L), active) {
+    val away = LocalControlsAway.current
+    val state by produceState(SeekState(0L, 0L, false, 0L), active, away) {
         var last = playback.positionMs()
         while (true) {
             // On a Dolby Vision film a skip waits a moment to be joined by the next: the bar shows where it will land.
@@ -629,7 +633,7 @@ internal fun SeekBar(
             last = p
             // A catch-up replay always has a bar: its whole programme, moved through by re-asking the provider.
             value = SeekState(p, playback.lengthMs(), playback.replay != null || player.isCurrentMediaItemSeekable, playback.bufferedMs())
-            delay(if (barFocused || System.currentTimeMillis() < seekingUntil) 150 else 500)
+            delay(if (away) 10_000 else if (barFocused || System.currentTimeMillis() < seekingUntil) 150 else 500)
         }
     }
     val (position, duration, seekable, buffered) = state

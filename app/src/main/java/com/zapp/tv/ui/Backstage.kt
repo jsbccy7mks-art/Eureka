@@ -31,6 +31,30 @@ object Backstage {
             if (settleMs > 0) delay(settleMs)
         }
     }
+
+    private val oneAtATime = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Runs a background job when the box has nothing better to do: one job at a time, never during a
+     * film, and only once you've stopped pressing buttons and no trailer is playing. (A trailer can
+     * loop for as long as you leave Home on, so after five minutes only the buttons count.)
+     */
+    suspend fun quietly(job: suspend () -> Unit) {
+        oneAtATime.lock()
+        try {
+            val asked = android.os.SystemClock.elapsedRealtime()
+            while (true) {
+                awaitNoFilm()
+                val rested = System.currentTimeMillis() - MiniPlayerState.lastKey > 4_000
+                val waited = android.os.SystemClock.elapsedRealtime() - asked > 5 * 60_000L
+                if (rested && (!TrailerMotion.on || waited)) break
+                delay(1_000)
+            }
+            job()
+        } finally {
+            oneAtATime.unlock()
+        }
+    }
 }
 
 /** True for whatever is under a film, channel or the screensaver: moving effects there rest until seen again. */

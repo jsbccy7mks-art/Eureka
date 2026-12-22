@@ -516,9 +516,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         viewModelScope.launch {
             delay(20_000)
             while (true) {
-                // Never in the middle of a film: it waits till that's over.
-                Backstage.awaitNoFilm()
-                checkForUpdates(manual = false)
+                // Never in the middle of a film, or while you're moving around.
+                Backstage.quietly { checkForUpdates(manual = false) }
                 delay(4 * 3_600_000L)
             }
         }
@@ -537,14 +536,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         }
         // Automatic guide updates, checked at start and every 30 minutes while the app is open.
         viewModelScope.launch {
-            delay(5_000)
+            delay(20_000)
             while (true) {
-                // The heaviest job (downloading and reading guide files): never during a film.
-                Backstage.awaitNoFilm()
+                // The heaviest job (downloading and reading guide files): never during a film, nor
+                // beside another job, and only once you've stopped moving around.
                 val hours = settings.guideHours
-                if (hours > 0) {
+                if (hours > 0) Backstage.quietly {
                     val stale = repo.playlistsOnce().filter { System.currentTimeMillis() - it.epgUpdated > hours * 3_600_000L }
-                    refreshGuide(stale.map { it.id }, manual = false)
+                    refreshGuide(stale.map { it.id }, manual = false)?.join()
                 }
                 delay(30 * 60_000L)
             }
@@ -828,9 +827,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         refreshGuide(if (playlistId == ALL_PLAYLISTS) playlists.value.map { it.playlist.id } else listOf(playlistId), manual = true)
 
     /** Guide downloads run in the background; the top bar shows a small status while they do. */
-    private fun refreshGuide(ids: List<Long>, manual: Boolean) {
-        if (ids.isEmpty()) return
-        viewModelScope.launch {
+    private fun refreshGuide(ids: List<Long>, manual: Boolean): kotlinx.coroutines.Job? {
+        if (ids.isEmpty()) return null
+        return viewModelScope.launch {
             for (id in ids) {
                 guideStatus = "Updating guide"
                 try {

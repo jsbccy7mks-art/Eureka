@@ -220,6 +220,10 @@ fun Modifier.trackedFocusRequester(requester: FocusRequester): Modifier =
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun Modifier.restoreFocus(memory: FocusMemory): Modifier = focusProperties { enter = { memory.target() } }
 
+/** While [on], the arrows can't move into this group (it's there, but not showing). */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+fun Modifier.noEntry(on: Boolean): Modifier = focusProperties { if (on) enter = { FocusRequester.Cancel } }
+
 fun Modifier.focusRequesterSafe(requester: FocusRequester): Modifier = this.trackedFocusRequester(requester)
 
 

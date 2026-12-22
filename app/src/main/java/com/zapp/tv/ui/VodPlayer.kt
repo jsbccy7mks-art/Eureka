@@ -823,12 +823,25 @@ fun VodPlayer(
         // Where the controls begin: the side panels end just above them. (Away for the subtitle look
         // panel, which needs the whole height and shows its changes on the subtitles themselves.)
         var controlsTop by remember { mutableIntStateOf(0) }
-        AnimatedVisibility(
-            visible = panel != VodPanel.None && panel != VodPanel.Scene && panel != VodPanel.SubStyle,
-            modifier = Modifier.align(Alignment.BottomCenter).zIndex(2f),
-            enter = fadeIn() + slideInVertically { it / 3 },
-            exit = fadeOut(),
-        ) {
+        // Built once, soon after the picture starts, and kept ready out of sight, so a press shows them
+        // at once instead of building them first.
+        val controlsUp = panel != VodPanel.None && panel != VodPanel.Scene && panel != VodPanel.SubStyle
+        val controlsAlpha by androidx.compose.animation.core.animateFloatAsState(if (controlsUp) 1f else 0f, androidx.compose.animation.core.tween(if (controlsUp) 110 else 160), label = "controls")
+        var controlsBuilt by remember(info.videoId) { mutableStateOf(false) }
+        LaunchedEffect(started) {
+            if (started) {
+                delay(1_500)
+                controlsBuilt = true
+            }
+        }
+        if (controlsUp || controlsBuilt) Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(2f)
+                .graphicsLayer { alpha = controlsAlpha }
+                .noEntry(!controlsUp)
+                .focusGroup(),
+        ) { androidx.compose.runtime.CompositionLocalProvider(LocalControlsAway provides !controlsUp) {
             BottomScrim(bottom = 10.dp, onTop = { controlsTop = it }) {
                 Column {
                 // Skip intro / recap, still offered with the controls up (it may have been missed).
@@ -882,10 +895,11 @@ fun VodPlayer(
                     // Up from the top of the controls puts them away, like Back.
                     onUpFromTop = { if (skipAsked && countdown <= 0) { skipInControls.tryRequest() } else { panel = VodPanel.None } },
                     entry = controlsEntry,
+                    closed = panel == VodPanel.None || panel == VodPanel.Scene,
                 )
                 }
             }
-        }
+        } }
 
         // Paused for a while with nothing open: the picture dims and the title, its story and
         // what's playing appear above the seek bar. Any button brings the controls back.
@@ -1714,6 +1728,8 @@ internal fun VodControls(
     entry: FocusRequester? = null,
     /** Opens the episode list (null: a film, or nothing to choose from). */
     onEpisodes: (() -> Unit)? = null,
+    /** Put away: opening them again starts at play/pause, not the last button used. */
+    closed: Boolean = false,
 ) {
     val first = entry ?: remember { FocusRequester() }
     val seekFocus = remember { FocusRequester() }
@@ -1722,6 +1738,7 @@ internal fun VodControls(
     val optionFocus = remember { HashMap<String, FocusRequester>() }
     var lastOption by remember { mutableStateOf<String?>(null) }
     var inside by remember { mutableStateOf(false) }
+    LaunchedEffect(closed) { if (closed) lastOption = null }
     LaunchedEffect(focusable) {
         if (!focusable) return@LaunchedEffect
         repeat(6) { attempt ->
@@ -1731,10 +1748,11 @@ internal fun VodControls(
             if (inside) return@LaunchedEffect
         }
     }
-    val playing by produceState(playback.player.playWhenReady) {
+    val away = LocalControlsAway.current
+    val playing by produceState(playback.player.playWhenReady, away) {
         while (true) {
             value = playback.player.playWhenReady
-            delay(300)
+            delay(if (away) 5_000 else 300)
         }
     }
     val audio = playback.choices(C.TRACK_TYPE_AUDIO)

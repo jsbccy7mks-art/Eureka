@@ -298,11 +298,23 @@ fun DetailScreen(
             breathe = true
         }
     }
-    val textAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 0f else 1f, androidx.compose.animation.core.tween(if (breathe) 700 else 250), label = "detailText")
+    val textAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 0f else 1f, androidx.compose.animation.core.tween(250), label = "detailText")
     val logoAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 1f else 0f, androidx.compose.animation.core.tween(if (breathe) 700 else 200), label = "detailLogo")
     // Once the trailer is really playing it fills the whole screen, edge to edge, with a shade in
-    // the theme's colour behind the logo; any press brings the page back.
-    val full by androidx.compose.animation.core.animateFloatAsState(if (breathe) 1f else 0f, androidx.compose.animation.core.tween(if (breathe) 700 else 300), label = "trailerFull")
+    // the theme's colour behind the logo; any press brings the page back. It fades across to full
+    // screen in one step: growing there re-laid out the page and resized the video on every frame.
+    var big by remember(request.id) { mutableStateOf(false) }
+    val veil = remember(request.id) { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(breathe) {
+        if (breathe != big) {
+            if (breathe) veil.animateTo(0f, androidx.compose.animation.core.tween(180)) else veil.snapTo(0f)
+            big = breathe
+        }
+        veil.animateTo(1f, androidx.compose.animation.core.tween(if (big) 380 else 250))
+    }
+    val full = if (big) 1f else 0f
+    // The trailer hides the artwork behind it completely (see LocalTrailerCover).
+    val covered = remember(request.id) { mutableStateOf(false) }
     val grow = 0f
     // Back while the trailer plays stops it and shows the page again, instead of leaving. The press
     // that stops it is noted as it goes down, because by the time Back is let go the trailer is
@@ -394,7 +406,12 @@ fun DetailScreen(
             .background(ZappColors.Bg),
     ) {
         // ---- a blurred wash of the title's colours across the whole page
-        BlurredBackdrop(meta?.background ?: meta?.poster, dim = 0.5f)
+        // (Not drawn once the full-screen trailer hides it.)
+        BlurredBackdrop(
+            meta?.background ?: meta?.poster,
+            Modifier.drawWithContent { if (!(big && covered.value && veil.value >= 1f)) drawContent() },
+            dim = 0.5f,
+        )
         // How the page is laid out: Classic (today's), a centred cinema screen, a billboard or a poster stage.
         val style = LookState.detail
         // ---- the picture behind everything: the title, or the episode you're on
@@ -414,7 +431,7 @@ fun DetailScreen(
                 // only, never re-laid out, so it stays smooth).
                 .graphicsLayer {
                     // Page brightness dims the picture, but not the full-screen trailer.
-                    alpha = 1f - (1f - LookState.artAlpha) * (1f - full)
+                    alpha = (1f - (1f - LookState.artAlpha) * (1f - full)) * veil.value
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     val k = 1f + 0.08f * grow
                     scaleX = k
@@ -422,7 +439,8 @@ fun DetailScreen(
                     translationX = -(size.width / 0.78f - size.width) / 2f * grow
                 }
                 .clipToBounds()
-                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                // Full screen there are no soft edges to blend, so no extra layer either: just the video.
+                .graphicsLayer { compositingStrategy = if (big) androidx.compose.ui.graphics.CompositingStrategy.Auto else androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
                     // Full screen: no soft edges at all.
@@ -443,7 +461,6 @@ fun DetailScreen(
                 },
         ) {
             // Not drawn while the trailer completely covers it.
-            val covered = remember { mutableStateOf(false) }
             androidx.compose.animation.Crossfade(targetState = backdrop, animationSpec = androidx.compose.animation.core.tween(600), label = "detailArt", modifier = Modifier.fillMaxSize().drawWithContent { if (!covered.value) drawContent() }) { u ->
                 if (u != null) {
                     AsyncImage(model = u, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize().drift())
@@ -479,18 +496,17 @@ fun DetailScreen(
             else -> Unit
         }
         // The shade over the full-screen trailer, in the theme's colour: deepest top left, where the
-        // logo is, and along the bottom.
+        // logo is.
         if (full > 0f) {
             val shade = androidx.compose.ui.graphics.lerp(ZappColors.Bg, ZappColors.Brand1, 0.35f)
             Box(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = full }
-                    .background(Brush.linearGradient(0f to shade.copy(alpha = 0.8f), 0.4f to shade.copy(alpha = 0.25f), 0.65f to Color.Transparent, start = androidx.compose.ui.geometry.Offset.Zero, end = androidx.compose.ui.geometry.Offset.Infinite))
-                    .background(Brush.verticalGradient(0.7f to Color.Transparent, 1f to shade.copy(alpha = 0.6f))),
+                    .graphicsLayer { alpha = veil.value }
+                    .background(Brush.linearGradient(0f to shade.copy(alpha = 0.8f), 0.4f to shade.copy(alpha = 0.25f), 0.65f to Color.Transparent, start = androidx.compose.ui.geometry.Offset.Zero, end = androidx.compose.ui.geometry.Offset.Infinite)),
             )
         }
-        AmbientGlow(0.6f * (1f - full), tint = rememberArtColor(meta?.poster ?: meta?.background))
+        if (!big) AmbientGlow(0.6f, tint = rememberArtColor(meta?.poster ?: meta?.background))
 
         if (!done && meta == null) {
             // The page's shape while it loads: logo, facts, story and buttons, shimmering.

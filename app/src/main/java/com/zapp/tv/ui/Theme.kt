@@ -114,23 +114,38 @@ fun ZappTheme(content: @Composable () -> Unit) {
             onSurface = ZappColors.Text,
         ),
     ) {
-        // Only animate while the glow is switched on.
-        // Holds steady while you're moving around (smoother scrolling), pulses when you rest.
-        // Holds steady too while a film or channel fills the screen (no frame-by-frame work behind it).
-        val pulse = if (!FocusStyle.glow || FocusStyle.lite || Motion.moving || TrailerMotion.on || Backstage.covered) androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0.5f) } else androidx.compose.animation.core.rememberInfiniteTransition(label = "focusPulse").animateFloat(
-            0f,
-            1f,
-            androidx.compose.animation.core.infiniteRepeatable(
-                androidx.compose.animation.core.tween(1300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                androidx.compose.animation.core.RepeatMode.Reverse,
-            ),
-            label = "pulse",
-        )
+        // One object for good: handing out a different one each time the pulse stopped and started made
+        // the whole app rebuild itself on the first press after a rest, and again when you stopped.
+        val pulse = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0.5f) }
+        FocusPulse(pulse)
         CompositionLocalProvider(
             // Fixed-width digits ("tnum"), so clocks, timers and counts don't shuffle sideways as they change.
             LocalTextStyle provides TextStyle(fontFamily = Inter, color = ZappColors.Text, fontFeatureSettings = "tnum"),
             LocalFocusPulse provides pulse,
             content = content,
         )
+    }
+}
+
+/**
+ * Runs the glow's pulse. A small piece of its own, so only this is redone when the pulse stops or
+ * starts. It holds steady while you're moving around, while a trailer plays, and under a film or channel.
+ */
+@Composable
+private fun FocusPulse(pulse: androidx.compose.runtime.MutableFloatState) {
+    val still = !FocusStyle.glow || FocusStyle.lite || Motion.moving || TrailerMotion.on || Backstage.covered
+    androidx.compose.runtime.LaunchedEffect(still) {
+        if (still) return@LaunchedEffect
+        // Carries on from where it stopped, then back and forth.
+        val ease = androidx.compose.animation.core.FastOutSlowInEasing
+        androidx.compose.animation.core.animate(pulse.floatValue, 0f, animationSpec = androidx.compose.animation.core.tween(700, easing = ease)) { v, _ -> pulse.floatValue = v }
+        androidx.compose.animation.core.animate(
+            0f,
+            1f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(1300, easing = ease),
+                androidx.compose.animation.core.RepeatMode.Reverse,
+            ),
+        ) { v, _ -> pulse.floatValue = v }
     }
 }

@@ -4,8 +4,8 @@
 HSPLcom/zapp/tv/**->**(**)**
 Lcom/zapp/tv/**;
 # Hot paths outside the libraries' own profiles: images, networking, coroutines and the player.
-HSPLcoil/**->**(**)**
-Lcoil/**;
+HSPLcoil3/**->**(**)**
+Lcoil3/**;
 HSPLokhttp3/**->**(**)**
 Lokhttp3/**;
 HSPLokio/**->**(**)**

@@ -399,14 +399,14 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // Sync with Simkl shortly after start and every 30 minutes while Zapp is open.
         viewModelScope.launch {
-            delay(6_000)
+            delay(8_000)
             while (true) {
-                // Not during a film (what you're watching is still told to Simkl as it happens).
-                Backstage.awaitNoFilm()
-                if (simkl.client.signedIn) syncSimkl()
-                if (stremio.signedIn) syncStremio(quiet = true)
-                syncNuvio(quiet = true)
-                syncAxon(quiet = true)
+                // Not during a film (what you're watching is still told to Simkl as it happens), and
+                // each in turn, while you're not moving around.
+                Backstage.quietly { if (simkl.client.signedIn) syncSimkl(); while (simklSyncing) delay(300) }
+                Backstage.quietly { if (stremio.signedIn) syncStremio(quiet = true); while (stremioWorking) delay(300) }
+                Backstage.quietly { syncNuvio(quiet = true); while (nuvioSyncing) delay(300) }
+                Backstage.quietly { syncAxon(quiet = true); while (axonSyncing) delay(300) }
                 delay(30 * 60_000L)
             }
         }
