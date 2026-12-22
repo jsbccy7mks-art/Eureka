@@ -241,10 +241,13 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
         // Where the picture sits: top right (Classic, Poster stage), in the middle like a cinema
         // screen (Letterbox) or right across the top (Billboard). Always a whole 16:9 picture, so a
         // trailer is never cropped or enlarged.
+        // Classic's picture is a little bigger (more of the header is trailer, as in Nuvio) and its
+        // lower edge starts fading a little sooner, so the rows still cover only the faded part.
+        val picHeight = if (style == HeroStyle.Classic) 0.58f else 0.52f
         val placement: Modifier = when (style) {
             HeroStyle.Letterbox -> Modifier.align(Alignment.TopCenter).fillMaxHeight(0.5f).aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
             HeroStyle.Billboard -> Modifier.align(Alignment.TopEnd).fillMaxHeight(0.66f).aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
-            else -> Modifier.align(Alignment.TopEnd).fillMaxHeight(0.52f).aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
+            else -> Modifier.align(Alignment.TopEnd).fillMaxHeight(picHeight).aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
         }
         // The picture itself fades out (rather than being covered with page colour), so whatever is
         // behind it, the glow included, shows through evenly right up to the sidebar.
@@ -259,7 +262,7 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
                     alpha = LookState.artAlpha
                     // Up a little: more of the trailer shows above the rows (its top edge is mostly bars).
                     translationY = -fullH * TRAILER_LIFT
-                    val w = fullH * 0.52f * 16f / 9f
+                    val w = fullH * picHeight * 16f / 9f
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     val k = 1f + 0.3f * grow
                     scaleX = k
@@ -295,7 +298,7 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
                         drawRect(Brush.horizontalGradient(*easedMask(start = 1f, end = 1f - 0.22f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                         drawRect(Brush.verticalGradient(*easedMask(start = 0f, end = 0.1f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                     }
-                    drawRect(Brush.verticalGradient(*easedMask(start = 1f, end = 0.76f - 0.08f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    drawRect(Brush.verticalGradient(*easedMask(start = 1f, end = (if (style == HeroStyle.Classic) 0.72f else 0.76f) - 0.08f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                 },
         ) {
             Crossfade(

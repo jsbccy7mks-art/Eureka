@@ -768,7 +768,8 @@ fun ZappRoot(vm: AppViewModel) {
                     Modifier
                         .fillMaxSize()
                         // Showcase: the bar is across the top, so the pages sit under it, not beside a rail.
-                        .padding(start = if (LookState.look == Look.Showcase) 0.dp else RailWidth, top = if (LookState.look == Look.Showcase) TopBarHeight else 0.dp),
+                        // (Hide sidebar until Left: the pages take the rail's room too.)
+                        .padding(start = if (LookState.look == Look.Showcase || mvm.settings.hideSidebar) 0.dp else RailWidth, top = if (LookState.look == Look.Showcase) TopBarHeight else 0.dp),
                 ) {
                     Column(Modifier.fillMaxSize()) {
                     // What's playing in Music: a small bar, with play/pause, next and stop. In the other looks it
@@ -918,6 +919,7 @@ fun ZappRoot(vm: AppViewModel) {
                     updateReady = vm.update is UpdateState.Available,
                     railFocus = railFocus,
                     open = railFocused,
+                    hidden = mvm.settings.hideSidebar,
                     onOpenChange = { railFocused = it },
                     intended = { System.currentTimeMillis() - railIntentAt < 700 },
                     onStray = { requestContentFocus(0) },
@@ -1394,6 +1396,8 @@ private fun Sidebar(
     updateReady: Boolean,
     railFocus: FocusRequester,
     open: Boolean,
+    /** "Hide sidebar until Left" (Settings, Appearance): shut, the rail rests just off the left edge. */
+    hidden: Boolean = false,
     onOpenChange: (Boolean) -> Unit,
     intended: () -> Boolean,
     onStray: () -> Unit,
@@ -1412,6 +1416,9 @@ private fun Sidebar(
     // Cinema's small capitals need less room, so its open sidebar is narrower.
     val openWidth = if (LookState.look == Look.Cinema) 184.dp else RailOpenWidth
     val width by animateDpAsState(if (open) openWidth else RailWidth, if (snapShut) androidx.compose.animation.core.snap() else tween(140), label = "rail")
+    // Hidden: shut, the whole rail sits just off the left edge. It is still there (not drawn, not
+    // removed), so the remote's Left finds it as it always did, and it slides in as it opens.
+    val shift by animateDpAsState(if (hidden && !open) RailWidth else 0.dp, if (snapShut) androidx.compose.animation.core.snap() else tween(140), label = "railShift")
     // The selection bar follows the title's colour too, so the sidebar matches the page.
     val sideTint by androidx.compose.animation.animateColorAsState(
         (if (FocusStyle.artGlow && !FocusStyle.lite) ArtTint.color else null) ?: ZappColors.Brand1,
@@ -1476,7 +1483,8 @@ private fun Sidebar(
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier
             .width(openWidth + 120.dp)
-            .fillMaxHeight(),
+            .fillMaxHeight()
+            .graphicsLayer { translationX = -shift.toPx() },
     ) {
         // Everything keeps its size unless the column wouldn't fit (the Now Playing cover is one more
         // item): then the gaps and rows shrink evenly, to four fifths at the least, so Settings at the

@@ -493,6 +493,12 @@ class Settings(context: Context) {
         get() = seekrOnState.value
         set(value) { seekrOnState.value = value; prefs.edit().putBoolean("seekrOn", value).apply() }
 
+    private val hideSidebarState = mutableStateOf(prefs.getBoolean("hideSidebar", false))
+    /** The sidebar rests off screen until Left is pressed (so the pages have its room too). */
+    var hideSidebar: Boolean
+        get() = hideSidebarState.value
+        set(value) { hideSidebarState.value = value; prefs.edit().putBoolean("hideSidebar", value).apply() }
+
     /** Shows what the trailer player is doing in the corner (picture size, decoder, dropped frames, buffering). */
     var trailerDiagnostics: Boolean
         get() = com.zapp.tv.ui.TrailerDiagnostics.enabled

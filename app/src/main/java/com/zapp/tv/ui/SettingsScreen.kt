@@ -1868,6 +1868,12 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
             onSelect = { s.heroStyle = if (it == 0) "auto" else HeroStyle.values()[it - 1].id },
         )
         SettingRow(
+            title = "Hide sidebar until Left",
+            body = "The sidebar stays out of sight and the pages use its room. Press Left at the edge of a page to slide it out. Not used by the Showcase look.",
+            value = SettingValue.Toggle(s.hideSidebar),
+            onClick = { s.hideSidebar = !s.hideSidebar },
+        )
+        SettingRow(
             title = "Details layout",
             body = "How a film or series page is laid out: its picture, title and buttons. Each look has its own; pick one here to mix.",
             value = SettingValue.Choice(detailNow?.label ?: ("Look's own (" + look.defaultDetail.label + ")")),

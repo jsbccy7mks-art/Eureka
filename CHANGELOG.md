@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.105
+
+- **Home's trailer is bigger and brighter.** In the Classic header the picture (and its trailer) is a little larger, reaching further left and further down, and its soft edges are gentler, so more of it shows, like Nuvio's. The title and details stay where they were, and the rows are at the height they were.
+- **Hide sidebar until Left.** New switch in Settings, Appearance, Style (off by default). On, the sidebar stays out of sight and every page uses its room; pressing Left at the edge of a page slides it out over the page, and it slides away again when you pick a page or press Right or Back. Not used by the Showcase look, which has its top bar instead.
+- Not tried on a real TV; it only builds and runs its tests here. If Left doesn't bring the sidebar out on some page, tell me which.
+
 ## 0.99.104
 
 - **A panel that shows what the trailer player is really doing.** Settings, Appearance, Motion and sound, Trailer diagnostics (off by default). In the top-left corner it shows where the trailer came from (which way of asking YouTube, or IMDb, or the web player), the picture size and bitrate the player actually got, the codec and the decoder (and whether that decoder is software), the display's refresh rate, dropped frames, how much is buffered, download speed, how many times it ran dry, and how long the first picture took. If a trailer lags, the numbers say why.
