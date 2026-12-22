@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.107
+
+- **Smoother trailers without Performance mode.** While a trailer plays, the things that keep redrawing the page hold still: the slow zoom on the artwork, the pulse of the selected card's glow (it stays lit) and the snow. The artwork hidden behind the trailer isn't drawn at all. They carry on when the trailer ends.
+- **Much less fade above the top row.** On Home, Movies and Series the picture and trailer now carry on down behind the first row, so the soft lower edge falls behind the cards instead of over the picture. The picture is a little bigger in the Classic and Poster stage headers. Rows and text haven't moved.
+- **Trailer diagnostics has a "Screen frames" line**: how many frames the screen drew in the last second, how many were late, and the slowest.
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.106
 
 - **The Billboard header's picture is brighter.** Its soft edges are gentler, so the picture (and trailer) is fully bright from about three quarters of the way across, instead of only at the far right, and it fades out a little lower, just before the rows. The title and text are where they were. Billboard is the header Cinema, Bold streaming and Showcase use.

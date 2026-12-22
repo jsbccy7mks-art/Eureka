@@ -442,12 +442,14 @@ fun DetailScreen(
                     drawRect(Brush.verticalGradient(*easedMask(start = 1f, end = 0.5f + 0.5f * full)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                 },
         ) {
-            androidx.compose.animation.Crossfade(targetState = backdrop, animationSpec = androidx.compose.animation.core.tween(600), label = "detailArt", modifier = Modifier.fillMaxSize()) { u ->
+            // Not drawn while the trailer completely covers it.
+            val covered = remember { mutableStateOf(false) }
+            androidx.compose.animation.Crossfade(targetState = backdrop, animationSpec = androidx.compose.animation.core.tween(600), label = "detailArt", modifier = Modifier.fillMaxSize().drawWithContent { if (!covered.value) drawContent() }) { u ->
                 if (u != null) {
                     AsyncImage(model = u, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize().drift())
                 }
             }
-            if (section == 0) {
+            if (section == 0) androidx.compose.runtime.CompositionLocalProvider(LocalTrailerCover provides covered) {
                 DelayedTrailer(
                     detail?.trailerYoutube,
                     "${request.id}|$keyTick",

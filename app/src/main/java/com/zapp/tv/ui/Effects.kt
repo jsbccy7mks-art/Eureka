@@ -122,8 +122,10 @@ fun Modifier.drift(): Modifier = composed {
     val hidden = LocalOutOfSight.current
     var p by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val dir = remember { floatArrayOf(1f) }
-    LaunchedEffect(hidden) {
-        if (hidden) return@LaunchedEffect
+    // Still while a trailer plays too (see TrailerMotion).
+    val still = hidden || TrailerMotion.on
+    LaunchedEffect(still) {
+        if (still) return@LaunchedEffect
         var last = 0L
         while (true) {
             androidx.compose.runtime.withFrameNanos { t ->
@@ -477,6 +479,7 @@ fun DelayedTrailer(
     var playing by remember(key) { mutableStateOf(false) }
     LaunchedEffect(show) { if (!show) playing = false }
     LaunchedEffect(show, playing) { onShowing(show && playing) }
+    if (show && playing) TrailerMotion.Hold()
     if (show && youtubeId != null) TrailerBackground(youtubeId, modifier, sound = sound, imdbId = imdbId, onPlaying = { playing = true })
 }
 

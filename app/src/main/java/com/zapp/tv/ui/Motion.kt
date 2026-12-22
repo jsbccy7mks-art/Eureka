@@ -98,3 +98,28 @@ fun FrameCounter(modifier: Modifier = Modifier) {
         modifier = modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 10.dp, vertical = 4.dp),
     )
 }
+
+/**
+ * A trailer is on screen. The decorations that redraw the page many times a second (artwork's slow
+ * zoom, the pulsing highlight, snow) hold still meanwhile: together with a video they were more than a
+ * TV box could draw in time, and the trailer stuttered though not one frame was late from the decoder.
+ */
+object TrailerMotion {
+    private var count by mutableIntStateOf(0)
+    val on: Boolean get() = count > 0
+
+    /** Call while a trailer is showing; it lets go by itself when this leaves the page. */
+    @Composable
+    fun Hold() {
+        DisposableEffect(Unit) {
+            count++
+            onDispose { count-- }
+        }
+    }
+}
+
+/**
+ * Set by the page to learn when a trailer completely covers the artwork behind it (faded right in),
+ * so the artwork needn't be drawn. Cleared the moment that player goes away.
+ */
+val LocalTrailerCover = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<Boolean>?> { null }

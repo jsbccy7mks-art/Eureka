@@ -202,11 +202,52 @@ internal fun WebTrailerDiagnostics() {
     }
 }
 
+/** Android's own count of the frames the screen drew in the last second, and how many were late. */
+@Composable
+private fun screenFrames(): String {
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity ?: return "unknown"
+    var line by remember { mutableStateOf("measuring") }
+    DisposableEffect(activity) {
+        val thread = android.os.HandlerThread("trailer-frames").apply { start() }
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        @Suppress("DEPRECATION")
+        val hz = activity.windowManager.defaultDisplay.refreshRate.takeIf { it > 1f } ?: 60f
+        val budget = (1_000_000_000L / hz).toLong()
+        var frames = 0
+        var late = 0
+        var worst = 0L
+        var since = 0L
+        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, m, _ ->
+            val took = m.getMetric(android.view.FrameMetrics.TOTAL_DURATION)
+            val now = System.nanoTime()
+            if (since == 0L) since = now
+            frames++
+            if (took > budget * 3 / 2) late++
+            if (took > worst) worst = took
+            if (now - since >= 1_000_000_000L) {
+                val text = "$frames a second, $late late (slowest ${worst / 1_000_000} ms)"
+                main.post { line = text }
+                frames = 0
+                late = 0
+                worst = 0L
+                since = 0L
+            }
+        }
+        activity.window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(thread.looper))
+        onDispose {
+            runCatching { activity.window.removeOnFrameMetricsAvailableListener(listener) }
+            thread.quitSafely()
+        }
+    }
+    return line
+}
+
 /** The panel itself: small, over everything, never takes focus. */
 @Composable
 fun TrailerDiagnosticsOverlay(modifier: Modifier = Modifier) {
     val rows = TrailerDiagnostics.rows
     if (!TrailerDiagnostics.enabled || rows.isEmpty()) return
+    val frames = screenFrames()
     Column(
         modifier
             .clip(RoundedCornerShape(10.dp))
@@ -214,7 +255,7 @@ fun TrailerDiagnosticsOverlay(modifier: Modifier = Modifier) {
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Text("Trailer", color = Color(0xFF8FB4FF), fontSize = 12.sp)
-        rows.forEach { (label, value) ->
+        (rows + ("Screen frames" to frames)).forEach { (label, value) ->
             Row {
                 Text(label, color = Color(0xFF9AA4B2), fontSize = 12.sp, modifier = Modifier.width(112.dp))
                 Text(value, color = Color.White, fontSize = 12.sp)

@@ -241,9 +241,10 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
         // Where the picture sits: top right (Classic, Poster stage), in the middle like a cinema
         // screen (Letterbox) or right across the top (Billboard). Always a whole 16:9 picture, so a
         // trailer is never cropped or enlarged.
-        // Classic's picture is a little bigger (more of the header is trailer, as in Nuvio) and its
-        // lower edge starts fading a little sooner, so the rows still cover only the faded part.
-        val picHeight = if (style == HeroStyle.Classic) 0.58f else 0.52f
+        // The picture runs on well below the header line, so its long soft lower fade happens behind the
+        // cards: down to the first row's heading it's at (or close to) full strength.
+        val picHeight = if (style == HeroStyle.Classic) 0.64f else 0.6f
+        val covered = remember { mutableStateOf(false) }
         val placement: Modifier = when (style) {
             HeroStyle.Letterbox -> Modifier.align(Alignment.TopCenter).fillMaxHeight(0.5f).aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
             HeroStyle.Billboard -> Modifier.align(Alignment.TopEnd).fillMaxHeight(0.66f).aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
@@ -285,10 +286,10 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
                         }
                         HeroStyle.Billboard -> {
                             // Clear under the title on the left (the fade is gentle, so most of the picture
-                            // shows), and fading out just before the rows.
+                            // shows), and fading out behind the rows.
                             val dst = androidx.compose.ui.graphics.BlendMode.DstIn
                             drawRect(Brush.horizontalGradient(*easedMask(start = 0f, end = 0.62f)), blendMode = dst)
-                            drawRect(Brush.verticalGradient(*easedMask(start = 0.78f, end = 0.52f)), blendMode = dst)
+                            drawRect(Brush.verticalGradient(*easedMask(start = 1f, end = 0.7f)), blendMode = dst)
                             return@drawWithContent
                         }
                         else -> Unit
@@ -299,14 +300,15 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
                         drawRect(Brush.horizontalGradient(*easedMask(start = 1f, end = 1f - 0.22f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                         drawRect(Brush.verticalGradient(*easedMask(start = 0f, end = 0.1f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                     }
-                    drawRect(Brush.verticalGradient(*easedMask(start = 1f, end = (if (style == HeroStyle.Classic) 0.72f else 0.76f) - 0.08f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                    drawRect(Brush.verticalGradient(*easedMask(start = 1f, end = 0.7f - 0.08f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                 },
         ) {
             Crossfade(
                 targetState = url,
                 animationSpec = tween(650),
                 label = "backdrop",
-                modifier = Modifier.fillMaxSize(),
+                // Not drawn while the trailer completely covers it.
+                modifier = Modifier.fillMaxSize().drawWithContent { if (!covered.value) drawContent() },
             ) { u ->
                 Box(Modifier.fillMaxSize()) {
                     if (u != null) {
@@ -320,7 +322,9 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
                     }
                 }
             }
-            DelayedTrailer(trailer, trailerKey, Modifier.fillMaxSize(), imdbId = trailerKey?.toString(), onShowing = onTrailer)
+            androidx.compose.runtime.CompositionLocalProvider(LocalTrailerCover provides covered) {
+                DelayedTrailer(trailer, trailerKey, Modifier.fillMaxSize(), imdbId = trailerKey?.toString(), onShowing = onTrailer)
+            }
         }
     }
 }

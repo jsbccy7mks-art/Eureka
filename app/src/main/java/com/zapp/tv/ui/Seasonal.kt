@@ -78,10 +78,13 @@ fun SeasonalRow(key: String, on: Boolean, content: @Composable () -> Unit) {
 /** A few soft flakes drifting down over the row's heading. */
 @Composable
 private fun Snow(color: Color, modifier: Modifier) {
-    val t = rememberInfiniteTransition(label = "snow")
-    val clock by t.animateFloat(0f, 1f, infiniteRepeatable(tween(14_000, easing = LinearEasing)), label = "fall")
     var held by remember { mutableFloatStateOf(0f) }
-    val shown = if (Motion.moving) held else clock.also { held = it }
+    // While a trailer plays the snow hangs still, with no clock running at all.
+    val shown = if (TrailerMotion.on) held else {
+        val t = rememberInfiniteTransition(label = "snow")
+        val clock by t.animateFloat(0f, 1f, infiniteRepeatable(tween(14_000, easing = LinearEasing)), label = "fall")
+        if (Motion.moving) held else clock.also { held = it }
+    }
     val flakes = remember {
         val r = java.util.Random(7)
         List(28) { Triple(r.nextFloat(), r.nextFloat(), 0.6f + r.nextFloat() * 1.4f) }

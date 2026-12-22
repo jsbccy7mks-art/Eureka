@@ -238,11 +238,14 @@ fun NativeVideo(
 
     // Fade in on the first frame; sound rises with it.
     val alpha = remember(player) { Animatable(0f) }
+    val cover = LocalTrailerCover.current
+    DisposableEffect(player) { onDispose { cover?.value = false } }
     val playingNow by rememberUpdatedState(onPlaying)
     LaunchedEffect(shown) {
         if (shown) {
             playingNow()
             alpha.animateTo(1f, tween(450))
+            if (!audioOnly && source.video != null) cover?.value = true
         }
     }
     LaunchedEffect(shown, sound, volume) {
@@ -348,6 +351,7 @@ fun FullTrailer(
     stallMs: Long = 0L,
     onClose: () -> Unit,
 ) {
+    TrailerMotion.Hold()
     val yt = (LocalContext.current.applicationContext as ZappApp).youtube
     val cap = maxHeight ?: trailerHeightCap()
     val key = youtubeId + "|" + directUrl
