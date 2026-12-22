@@ -71,10 +71,14 @@ fun SearchScreen(
     var handledTick by remember { mutableIntStateOf(focusTick) }
     val context = androidx.compose.ui.platform.LocalContext.current
 
+    // Back from a title: to its card in the results (the row it was opened from), else the keyboard.
+    val openedFrom = remember { arrayOfNulls<FocusMemory>(1) }
     LaunchedEffect(focusTick) {
         if (focusTick == handledTick) return@LaunchedEffect
         handledTick = focusTick
-        keyFocus.tryRequest()
+        val card = openedFrom[0]?.target()?.takeIf { it !== FocusRequester.Default }
+        openedFrom[0] = null
+        (card ?: keyFocus).tryRequest()
     }
 
     val query = vm.searchText
@@ -278,6 +282,7 @@ fun SearchScreen(
                                             onFocus = {},
                                             onClick = {
                                                 saveRecent(query.trim())
+                                                openedFrom[0] = memory
                                                 onOpenTitle(meta)
                                             },
                                             onLongClick = { menuFor = meta },
@@ -320,16 +325,18 @@ fun SearchScreen(
                     }
                     person?.let { p ->
                         item(key = "work:" + p.id) {
+                            val memory = rememberFocusMemory()
                             Column {
                                 SectionTitle("With ${p.name}")
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
+                                LazyRow(modifier = Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
                                     items(personWork, key = { it.type + it.id }) { w ->
                                         val preview = com.zapp.tv.addons.MetaPreview("tmdb:${w.id}", w.type, w.name, w.poster, "poster", w.backdrop, null, null, w.year, null, emptyList())
                                         PosterCard(
                                             meta = preview,
+                                            modifier = Modifier.rememberFocus(memory, w.type + w.id),
                                             onFocus = {},
                                             onClick = {
-                                                scope.launch { mvm.tmdbToPreview(w)?.let { onOpenTitle(it) } }
+                                                scope.launch { mvm.tmdbToPreview(w)?.let { openedFrom[0] = memory; onOpenTitle(it) } }
                                             },
                                             width = cardWidth(1, false),
                                             showTitle = true,
@@ -358,6 +365,7 @@ fun SearchScreen(
                                             onFocus = {},
                                             onClick = {
                                                 saveRecent(query.trim())
+                                                openedFrom[0] = memory
                                                 onOpenTitle(meta)
                                             },
                                             onLongClick = { menuFor = meta },

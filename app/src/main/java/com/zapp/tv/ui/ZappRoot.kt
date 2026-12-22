@@ -1105,7 +1105,10 @@ fun ZappRoot(vm: AppViewModel) {
             visible = detail != null,
             modifier = noFocusBehind,
             enter = fadeIn(tween(140)),
-            exit = fadeOut(tween(100)),
+            // Gone from sight in a tenth of a second, but only taken away once the page underneath has
+            // focus back on the title you opened. (Taken away first, focus fell on whichever card the
+            // system picked, and the page then took that for the one you were on.)
+            exit = fadeOut(androidx.compose.animation.core.keyframes { durationMillis = 320; 0f at 100 }),
         ) {
             shownDetail?.let { d -> androidx.compose.runtime.key(d.type, d.id) {
                 fun back() {
@@ -1114,7 +1117,7 @@ fun ZappRoot(vm: AppViewModel) {
                     } else {
                         lockRail()
                         detail = null
-                        requestContentFocus()
+                        requestContentFocus(40)
                     }
                 }
                 val openFromPage: (com.zapp.tv.addons.MetaPreview) -> Unit = { m ->

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.112
+
+- **Back from a title's page lands on that title again.** Since 0.99.111's quicker animations the page could be gone before focus was handed back, so it landed on another card.
+- In Search, Back from a title goes to its card in the results, not to the keyboard.
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.111
 
 - **Quicker animations across the app**, so everything answers sooner: the focus ring, opening and closing a title's page, changing pages from the sidebar, the film player's side panels and pop-ups, Settings' panes and lists, and Home's title, text and picture. Home also shows the title you've stopped on a little sooner.
