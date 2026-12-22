@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.103
+
+- **Trailers pick the easiest picture for your box.** At the same size, Axon now takes H.264 first, then VP9, then AV1, and the lower frame rate before a 60 fps copy (before, 60 fps came first, so a 1080p60 VP9 could beat a plain 1080p H.264). The size itself still goes by your Trailer quality setting.
+- **Two more ways of asking YouTube for a trailer.** When YouTube refuses the first way, Axon now also asks as the Android app and the Vision Pro app, the two ways NuvioTV uses. Not tried against YouTube from here, so they may be refused too, then the web player or IMDb stands in as before.
+- **Settings, Test trailers is fuller and fairer.** It checks two film trailers and one demo at 4K, with the reason each way of asking was refused. A refusal on one no longer makes the next one skip and repeat its message (the theme tune line used to show the 4K video's result).
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.102
 
 - **The sidebar works again.** 0.99.101 told everything behind the Sources list that it could take focus, which also overrode the sidebar's own settings and broke it. That is now only said while the Sources list is up.

@@ -81,6 +81,19 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
             embedUrl = "https://www.youtube.com/",
             clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
         ),
+        // The two other ways NuvioTV asks (it doesn't use the Quest app at all): the Android phone app
+        // and the Apple Vision Pro app. Asked with the rest, only after the first is refused. They sit
+        // before the iPhone one, whose answer is only the stream, so their separate files win when they work.
+        Caller(
+            "ANDROID", 3, "20.10.35",
+            "com.google.android.youtube/20.10.35 (Linux; U; Android 14; GB) gzip",
+            mapOf("androidSdkVersion" to 34, "osName" to "Android", "osVersion" to "14"),
+        ),
+        Caller(
+            "VISIONOS", 101, "1.02",
+            "com.google.ios.youtube/1.02 (RealityDevice14,1; U; CPU OS 2_0 like Mac OS X)",
+            mapOf("deviceMake" to "Apple", "deviceModel" to "RealityDevice14,1", "osName" to "visionOS", "osVersion" to "2.0"),
+        ),
         Caller(
             "IOS", 5, "20.10.4",
             "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
@@ -112,8 +125,16 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
         if (id.length != 11) return null
         val key = "$id|$maxHeight|$audioOnly"
         cache[key]?.takeIf { it.expires > System.currentTimeMillis() + 60_000 }?.let { return it }
-        misses[key]?.let { if (System.currentTimeMillis() - it < 30 * 60_000L) return null }
-        if (System.currentTimeMillis() < quietUntil) return null
+        misses[key]?.let {
+            if (System.currentTimeMillis() - it < 30 * 60_000L) {
+                lastReport = "Not asked again: it was refused a short while ago."
+                return null
+            }
+        }
+        if (System.currentTimeMillis() < quietUntil) {
+            lastReport = "Not asked: YouTube refused a moment ago, so it is left alone for a few minutes."
+            return null
+        }
         // Asked for twice at once (Home, then the details page): share the one answer.
         val mine = CompletableDeferred<YtSource?>()
         val other = running.putIfAbsent(key, mine)
@@ -196,23 +217,36 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
         return lastReport + (s?.let { " " + reach(it) } ?: "")
     }
 
-    /** A quick check from Settings: a well-known video at 1080p and at 4K, IMDb, then a theme tune. */
+    /**
+     * A quick check from Settings: a well-known video at 1080p, three 4K videos (two film trailers and
+     * one demo), IMDb, then a theme tune. Each starts fresh, so one refusal doesn't make the next skip.
+     */
     suspend fun test(): String {
         cache.clear()
         misses.clear()
         imdbCache.clear()
         quietUntil = 0
-        val v = resolve("dQw4w9WgXcQ", 1080)
-        val vr = lastReport + (v?.let { " " + reach(it) } ?: "")
-        // A well-known 4K video, asked for at 4K: which way answered, the biggest size offered, what
+        suspend fun check(id: String, height: Int, audioOnly: Boolean = false): String {
+            misses.clear()
+            quietUntil = 0
+            val s = resolve(id, height, audioOnly)
+            val said = if (s == null) lastReport.replace("Couldn't get the streams (the web player is used instead). ", "Refused. ") else lastReport
+            // Short: the reason word of each way of asking, without YouTube's sentence after it.
+            val short = said.replace(Regex("(: [A-Z_]{4,}) [^;]*"), "$1")
+            val r = short + (s?.let { " " + reach(it) } ?: "")
+            kotlinx.coroutines.delay(1_200) // not all at once: that is what makes YouTube suspicious
+            return r
+        }
+        val vr = check("dQw4w9WgXcQ", 1080)
+        // Well-known 4K videos, asked for at 4K: which way answered, the biggest size offered, what
         // this box can play, and whether the download is allowed.
-        val k = resolve("LXb3EKWsInQ", 2160)
-        val kr = lastReport + (k?.let { " " + reach(it) } ?: "")
+        val k1 = check("JfVOs4VSpmA", 2160)
+        val k2 = check("n9xhJrPXop4", 2160)
+        val k3 = check("LXb3EKWsInQ", 2160)
         val i = imdbTrailer("tt0816692")
         val ir = i?.let { "${if (it.hls) "HLS stream" else "${it.height}p video"} from IMDb. " + reach(it) } ?: "No answer from IMDb."
-        val a = resolve("yB-c85V8Zsg", 0, audioOnly = true)
-        val ar = lastReport + (a?.let { " " + reach(it) } ?: "")
-        return "Trailer: $vr\n4K trailer: $kr\nIMDb backup: $ir\nTheme tune: $ar"
+        val ar = check("yB-c85V8Zsg", 0, audioOnly = true)
+        return "Trailer: $vr\n4K trailer 1 (Spider-Man): $k1\n4K trailer 2 (Dune): $k2\n4K demo (Costa Rica): $k3\nIMDb backup: $ir\nTheme tune: $ar"
     }
 
     private val imdbCache = ConcurrentHashMap<String, YtSource>()
@@ -331,9 +365,18 @@ class YouTube(private val http: OkHttpClient, private val context: android.conte
             .filter { decodes(it.optString("mimeType"), it.optInt("width"), it.optInt("height"), it.optInt("fps")) }
             .sortedWith(
                 compareByDescending<JSONObject> { it.optInt("height") }
-                    .thenByDescending { it.optInt("fps") }
-                    // At the same size, H.264 is the easiest on older boxes.
-                    .thenByDescending { it.optString("mimeType").contains("avc1") }
+                    // At the same size, H.264 is the easiest on boxes, then VP9, then AV1 (fewer boxes
+                    // decode it in hardware).
+                    .thenByDescending {
+                        val m = it.optString("mimeType")
+                        when {
+                            m.contains("avc1") -> 3
+                            m.contains("vp9") || m.contains("vp09") -> 2
+                            else -> 1
+                        }
+                    }
+                    // Then the lower frame rate (a 30 fps copy before a 60 fps one of the same picture).
+                    .thenBy { it.optInt("fps") }
                     .thenByDescending { it.optInt("bitrate") },
             )
             .firstOrNull()
