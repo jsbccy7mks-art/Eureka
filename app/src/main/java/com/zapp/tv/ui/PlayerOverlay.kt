@@ -53,6 +53,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -338,13 +343,14 @@ fun PlayerOverlay(
             BottomScrim(bottom = 16.dp) { InfoBar(channel, favorite, programmes, now, timeFormat, hints = true, playback = playback) }
         }
 
+        var controlsTop by remember { mutableIntStateOf(0) }
         AnimatedVisibility(
             visible = panel == PlayerPanel.Controls || panel == PlayerPanel.Audio || panel == PlayerPanel.Subtitles || panel == PlayerPanel.Details,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn() + slideInVertically { it / 3 },
             exit = fadeOut(),
         ) {
-            BottomScrim(bottom = 16.dp) {
+            BottomScrim(bottom = 16.dp, onTop = { controlsTop = it }) {
                 Box {
                 ControlsPanel(
                     playback = playback,
@@ -430,7 +436,7 @@ fun PlayerOverlay(
             enter = fadeIn() + slideInHorizontally { it / 3 },
             exit = fadeOut() + slideOutHorizontally { it / 3 },
         ) {
-            when (sidePanel) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalControlsTop provides controlsTop) { when (sidePanel) {
                 PlayerPanel.Audio -> TrackPanel(
                     title = "Audio",
                     choices = playback.choices(C.TRACK_TYPE_AUDIO),
@@ -454,13 +460,13 @@ fun PlayerOverlay(
                     },
                 )
                 else -> DetailsPanel(playback)
-            }
+            } }
         }
     }
 }
 
 @Composable
-internal fun BottomScrim(bottom: androidx.compose.ui.unit.Dp = 26.dp, content: @Composable () -> Unit) {
+internal fun BottomScrim(bottom: androidx.compose.ui.unit.Dp = 26.dp, onTop: ((Int) -> Unit)? = null, content: @Composable () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -468,7 +474,7 @@ internal fun BottomScrim(bottom: androidx.compose.ui.unit.Dp = 26.dp, content: @
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.82f))))
             .padding(start = 56.dp, end = 56.dp, top = 90.dp, bottom = bottom),
     ) {
-        content()
+        Box(if (onTop == null) Modifier else Modifier.onGloballyPositioned { onTop(it.positionInRoot().y.toInt()) }) { content() }
     }
 }
 
@@ -792,20 +798,63 @@ internal fun formatClock(ms: Long): String {
     else String.format(java.util.Locale.UK, "%d:%02d", m, sec)
 }
 
+/**
+ * Where the player's controls begin (pixels from the top of the screen; 0: not known yet). The panels
+ * at the side end just above it, so a long list never runs behind the title, seek bar and buttons.
+ */
+internal val LocalControlsTop = androidx.compose.runtime.compositionLocalOf { 0 }
+
+/** The soft fade at the foot of a side panel's list; lists leave this much room after their last item. */
+internal val PanelFade = 18.dp
+
 @Composable
-internal fun SidePanel(title: String, width: androidx.compose.ui.unit.Dp = 360.dp, content: @Composable () -> Unit) {
-    Column(
-        Modifier
-            .width(width)
-            .fillMaxHeight()
-            .background(Brush.horizontalGradient(listOf(ZappColors.Bg.copy(alpha = 0.00f), ZappColors.Bg.copy(alpha = 0.90f), ZappColors.Bg.copy(alpha = 0.95f))))
-            .padding(start = 36.dp, end = 32.dp, top = 32.dp, bottom = 24.dp)
-            // Focus stays in the panel: pressing past the end of its list does nothing (Back closes it).
-            .trapFocus(),
-    ) {
-        Text(title, fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(12.dp))
-        content()
+internal fun SidePanel(
+    title: String,
+    width: androidx.compose.ui.unit.Dp = 360.dp,
+    /** The whole height of the screen (the controls are away). */
+    full: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val top = LocalControlsTop.current
+    val height = if (full || top <= 0) null else with(androidx.compose.ui.platform.LocalDensity.current) { top.toDp() } - 6.dp
+    val dst = androidx.compose.ui.graphics.BlendMode.DstIn
+    Box(Modifier.width(width).fillMaxHeight()) {
+        // The dark behind it: solid under the text, melting away on the left and just above the controls.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .then(if (height == null) Modifier.fillMaxHeight() else Modifier.height(height + 6.dp))
+                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                .drawBehind {
+                    drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.09f to ZappColors.Bg.copy(alpha = 0.9f), 0.3f to ZappColors.Bg.copy(alpha = 0.97f), 1f to ZappColors.Bg.copy(alpha = 0.97f)))
+                    if (height != null) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - 30.dp.toPx(), endY = size.height), blendMode = dst)
+                },
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(if (height == null) Modifier.fillMaxHeight() else Modifier.height(height))
+                .padding(start = 36.dp, end = 32.dp, top = 32.dp, bottom = if (height == null) 24.dp else 0.dp)
+                // Focus stays in the panel: pressing past the end of its list does nothing (Back closes it).
+                .trapFocus(),
+        ) {
+            Text(title, fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(12.dp))
+            if (full) {
+                content()
+            } else {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - PanelFade.toPx(), endY = size.height), blendMode = dst)
+                        },
+                ) { MarginScrolling(PanelFade) { content() } }
+            }
+        }
     }
 }
 
@@ -835,7 +884,7 @@ internal fun TrackPanel(
                 fontSize = TextSize.Body,
             )
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = PanelFade)) {
             if (offOption != null) {
                 item(key = "off") {
                     TrackRow("Off", "", offOption, if (offOption || choices.none { it.selected }) firstFocus else null, onOff)
@@ -916,7 +965,7 @@ internal fun DetailsPanel(playback: Playback) {
                 }
                 .focusable(),
         ) {
-            Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(Modifier.verticalScroll(scroll).padding(bottom = PanelFade), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 rows.forEach { (label, value) ->
                     if (value.length > 20) {
                         // A long value gets the whole width under its label instead of a thin column that wraps to many lines.
@@ -1365,7 +1414,7 @@ internal fun VodSubtitleLayer(playback: Playback, settings: com.zapp.tv.data.Set
 internal fun SubtitleStylePanel(playback: Playback, settings: com.zapp.tv.data.Settings) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.tryRequest() }
-    SidePanel("Subtitles: timing and look") {
+    SidePanel("Subtitles: timing and look", full = true) {
         @Composable
         fun row(label: String, value: String, requester: FocusRequester? = null, change: (Int) -> Unit) {
             FocusSurface(

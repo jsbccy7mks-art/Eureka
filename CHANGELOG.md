@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.109
+
+- **The player's side panels end above the controls.** Episodes, Audio, Subtitles and Stream info used to run the full height of the screen, behind the title, seek bar and buttons. They now stop just above them with a soft fade, in films, series and live TV, and the one you're on always stays fully in view.
+- The background behind the lists is darker, so the picture doesn't show through the text.
+- Subtitles, Timing and look puts the controls away while it's open, as it needs the whole height.
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.108
 
 - **Episodes button in the player.** While a series plays, "Episodes" sits beside Next episode. It opens a list at the side, with your episode still playing behind it: each one's picture, number and title, a tick if you've watched it, or how much is left if you're part-way. It opens on the episode you're watching.

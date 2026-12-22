@@ -270,3 +270,20 @@ fun Modifier.backToStart(row: RowStart, state: androidx.compose.foundation.lazy.
         true
     }
 }
+
+/** As [MinimalScrolling], stopping [margin] short of the bottom, so a soft fade there never covers the item you're on. */
+@Composable
+fun MarginScrolling(margin: Dp, content: @Composable () -> Unit) {
+    val px = with(LocalDensity.current) { margin.toPx() }
+    val spec = remember(px) {
+        object : BringIntoViewSpec {
+            override val scrollAnimationSpec: AnimationSpec<Float> = tween(durationMillis = 160, easing = TvEasing)
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
+                offset < 0 -> offset
+                offset + size > containerSize - px -> offset + size - (containerSize - px)
+                else -> 0f
+            }
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}

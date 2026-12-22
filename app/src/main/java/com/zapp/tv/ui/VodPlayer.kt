@@ -820,13 +820,16 @@ fun VodPlayer(
             VodTopBar(playback)
         }
 
+        // Where the controls begin: the side panels end just above them. (Away for the subtitle look
+        // panel, which needs the whole height and shows its changes on the subtitles themselves.)
+        var controlsTop by remember { mutableIntStateOf(0) }
         AnimatedVisibility(
-            visible = panel != VodPanel.None && panel != VodPanel.Scene,
+            visible = panel != VodPanel.None && panel != VodPanel.Scene && panel != VodPanel.SubStyle,
             modifier = Modifier.align(Alignment.BottomCenter).zIndex(2f),
             enter = fadeIn() + slideInVertically { it / 3 },
             exit = fadeOut(),
         ) {
-            BottomScrim(bottom = 10.dp) {
+            BottomScrim(bottom = 10.dp, onTop = { controlsTop = it }) {
                 Column {
                 // Skip intro / recap, still offered with the controls up (it may have been missed).
                 AnimatedVisibility(visible = skipAsked && countdown <= 0 && !endScreen) {
@@ -938,7 +941,7 @@ fun VodPlayer(
             enter = fadeIn() + slideInHorizontally { it / 3 },
             exit = fadeOut() + slideOutHorizontally { it / 3 },
         ) {
-            when (sidePanel) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalControlsTop provides controlsTop) { when (sidePanel) {
                 VodPanel.Audio -> TrackPanel(
                     title = "Audio",
                     choices = playback.choices(C.TRACK_TYPE_AUDIO),
@@ -975,7 +978,7 @@ fun VodPlayer(
                     onPick = { v, p -> playEpisode(v, p) },
                 )
                 else -> DetailsPanel(playback)
-            }
+            } }
         }
 
         // Over everything in the player until the first picture (the controls and seek strip sit above

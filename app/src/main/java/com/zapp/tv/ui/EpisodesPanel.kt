@@ -112,6 +112,7 @@ internal fun EpisodesPanel(
                     state = list,
                     modifier = Modifier.fillMaxSize().onFocusChanged { inside = it.hasFocus },
                     verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = PanelFade),
                 ) {
                     items(episodes, key = { it.id }) { v ->
                         val p = progress.firstOrNull { it.videoId == v.id }
