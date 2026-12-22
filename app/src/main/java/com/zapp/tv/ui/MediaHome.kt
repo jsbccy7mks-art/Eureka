@@ -284,10 +284,11 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
                             return@drawWithContent
                         }
                         HeroStyle.Billboard -> {
-                            // Clear under the title on the left, and fading out before the rows.
+                            // Clear under the title on the left (the fade is gentle, so most of the picture
+                            // shows), and fading out just before the rows.
                             val dst = androidx.compose.ui.graphics.BlendMode.DstIn
-                            drawRect(Brush.horizontalGradient(*easedMask(start = 0f, end = 0.8f)), blendMode = dst)
-                            drawRect(Brush.verticalGradient(*easedMask(start = 0.74f, end = 0.42f)), blendMode = dst)
+                            drawRect(Brush.horizontalGradient(*easedMask(start = 0f, end = 0.62f)), blendMode = dst)
+                            drawRect(Brush.verticalGradient(*easedMask(start = 0.78f, end = 0.52f)), blendMode = dst)
                             return@drawWithContent
                         }
                         else -> Unit

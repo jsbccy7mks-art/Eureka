@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.106
+
+- **The Billboard header's picture is brighter.** Its soft edges are gentler, so the picture (and trailer) is fully bright from about three quarters of the way across, instead of only at the far right, and it fades out a little lower, just before the rows. The title and text are where they were. Billboard is the header Cinema, Bold streaming and Showcase use.
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.105
 
 - **Home's trailer is bigger and brighter.** In the Classic header the picture (and its trailer) is a little larger, reaching further left and further down, and its soft edges are gentler, so more of it shows, like Nuvio's. The title and details stay where they were, and the rows are at the height they were.
