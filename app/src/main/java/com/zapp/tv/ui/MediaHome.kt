@@ -106,7 +106,7 @@ fun ImmersiveLayout(
     LaunchedEffect(Unit) {
         androidx.compose.runtime.snapshotFlow { focusedNow() }.collectLatest { f ->
             if (hero != null) {
-                delay(350)
+                delay(220)
                 // Holding a direction: the header waits until you let go.
                 while (Motion.held) delay(60)
             }
@@ -305,7 +305,7 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
         ) {
             Crossfade(
                 targetState = url,
-                animationSpec = tween(650),
+                animationSpec = tween(300),
                 label = "backdrop",
                 // Not drawn while the trailer completely covers it.
                 modifier = Modifier.fillMaxSize().drawWithContent { if (!covered.value) drawContent() },
@@ -351,7 +351,7 @@ private fun HeroInfo(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, ra
     ) {
         AnimatedContent(
             targetState = item,
-            transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(140)) },
+            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(90)) },
             contentKey = { it?.meta?.id + "|" + it?.progress?.videoId },
             label = "hero",
         ) { h ->
@@ -499,7 +499,7 @@ private fun StyledHero(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, 
         }
         AnimatedContent(
             targetState = item,
-            transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(140)) },
+            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(90)) },
             contentKey = { it?.meta?.id + "|" + it?.progress?.videoId },
             label = "hero-styled",
             modifier = Modifier

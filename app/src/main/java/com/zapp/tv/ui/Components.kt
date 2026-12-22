@@ -295,10 +295,10 @@ fun FocusSurface(
         tween(if (pressed) 80 else scaleMs),
         label = "scale",
     )
-    val ringAlpha by animateFloatAsState(if (ring && focused) 1f else 0f, tween(180), label = "ring")
+    val ringAlpha by animateFloatAsState(if (ring && focused) 1f else 0f, tween(110), label = "ring")
     val ringTint = LocalRingTint.current
     // The focused card rises a touch, its soft shadow dropping further beneath it.
-    val lift by animateFloatAsState(if (ring && focused) 1f else 0f, tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "lift")
+    val lift by animateFloatAsState(if (ring && focused) 1f else 0f, tween(110, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "lift")
     // Sheen: a streak of light crosses the card once as you land on it (and is gone at once when you leave).
     val sheenOn = isCard && FocusStyle.gloss && FocusStyle.glossStyle == 2 && !FocusStyle.lite
     val sheen by animateFloatAsState(
@@ -1293,8 +1293,8 @@ fun ToastHost(message: ToastMessage?, modifier: Modifier = Modifier) {
     AnimatedVisibility(
         visible = shown != null && visibleId == shown?.id,
         modifier = modifier,
-        enter = fadeIn() + slideInVertically { it / 2 },
-        exit = fadeOut(),
+        enter = fadeIn(tween(130)) + slideInVertically(tween(130)) { it / 2 },
+        exit = fadeOut(tween(100)),
     ) {
         Box(
             Modifier

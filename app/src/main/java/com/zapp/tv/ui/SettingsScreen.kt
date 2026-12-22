@@ -257,8 +257,8 @@ fun SettingsScreen(
             androidx.compose.animation.AnimatedContent(
                 targetState = section,
                 transitionSpec = {
-                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)) +
-                        androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { 24 }) togetherWith
+                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(130)) +
+                        androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(130, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { 24 }) togetherWith
                         androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
                 },
                 label = "section",
@@ -2793,8 +2793,8 @@ fun SettingRow(
                     androidx.compose.animation.AnimatedContent(
                         targetState = value.label,
                         transitionSpec = {
-                            (androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(220)) { it / 2 } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220))) togetherWith
-                                (androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(180)) { -it / 2 } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)))
+                            (androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(130)) { it / 2 } + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(130))) togetherWith
+                                (androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(130)) { -it / 2 } + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)))
                         },
                         label = "choice",
                     ) { label ->
@@ -2873,7 +2873,7 @@ fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, co
     // Every group folds away, and starts folded. Which ones you opened is kept while Axon runs, so
     // Settings looks the same when you come back to it.
     val open = SettingsFolds.isOpen(title)
-    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 90f else 0f, androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "chevron")
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 90f else 0f, androidx.compose.animation.core.tween(130, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "chevron")
     val atFoot = LocalHelpAtFoot.current
     // Opened: once it has slid open, scroll so as much of it as fits is in view.
     val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
@@ -2921,10 +2921,10 @@ fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, co
                 }
                 Spacer(Modifier.width(16.dp))
                 // The summary fades out while open (the rows say it all) and back when folded.
-                val summaryAlpha by androidx.compose.animation.core.animateFloatAsState(if (open) 0f else 1f, androidx.compose.animation.core.tween(200), label = "summary")
+                val summaryAlpha by androidx.compose.animation.core.animateFloatAsState(if (open) 0f else 1f, androidx.compose.animation.core.tween(130), label = "summary")
                 androidx.compose.animation.AnimatedContent(
                     targetState = summary,
-                    transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)) },
+                    transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(130)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)) },
                     modifier = Modifier.weight(1f).graphicsLayer { alpha = summaryAlpha },
                     label = "summaryText",
                 ) { text ->
@@ -2946,9 +2946,9 @@ fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, co
         }
         androidx.compose.animation.AnimatedVisibility(
             visible = open,
-            enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing), expandFrom = Alignment.Top) +
-                androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 40)),
-            exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = Alignment.Top) +
+            enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(130, easing = androidx.compose.animation.core.FastOutSlowInEasing), expandFrom = Alignment.Top) +
+                androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(130)),
+            exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(130, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = Alignment.Top) +
                 androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)),
         ) {
             Column(
@@ -2994,7 +2994,7 @@ private fun HelpFoot() {
     ) {
         androidx.compose.animation.AnimatedContent(
             targetState = t to SettingsHelp.body,
-            transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) },
+            transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(130)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) },
             label = "help",
         ) { (title, body) ->
             if (title != null && body.isNotBlank()) {

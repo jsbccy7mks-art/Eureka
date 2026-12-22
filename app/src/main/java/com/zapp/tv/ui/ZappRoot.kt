@@ -790,8 +790,8 @@ fun ZappRoot(vm: AppViewModel) {
                         transitionSpec = {
                             // A soft crossfade with a slight slide, the way the sidebar points (down the list: up).
                             val down = targetState.ordinal > initialState.ordinal
-                            (fadeIn(tween(200, delayMillis = 30)) + androidx.compose.animation.slideInVertically(tween(220, delayMillis = 30)) { h -> if (down) h / 28 else -h / 28 }) togetherWith
-                                (fadeOut(tween(110)) + androidx.compose.animation.slideOutVertically(tween(130)) { h -> if (down) -h / 40 else h / 40 })
+                            (fadeIn(tween(120)) + androidx.compose.animation.slideInVertically(tween(120)) { h -> if (down) h / 28 else -h / 28 }) togetherWith
+                                (fadeOut(tween(80)) + androidx.compose.animation.slideOutVertically(tween(80)) { h -> if (down) -h / 40 else h / 40 })
                         },
                         label = "page",
                     ) { shown ->
@@ -1104,8 +1104,8 @@ fun ZappRoot(vm: AppViewModel) {
         AnimatedVisibility(
             visible = detail != null,
             modifier = noFocusBehind,
-            enter = fadeIn(tween(260)),
-            exit = fadeOut(tween(180)),
+            enter = fadeIn(tween(140)),
+            exit = fadeOut(tween(100)),
         ) {
             shownDetail?.let { d -> androidx.compose.runtime.key(d.type, d.id) {
                 fun back() {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.111
+
+- **Quicker animations across the app**, so everything answers sooner: the focus ring, opening and closing a title's page, changing pages from the sidebar, the film player's side panels and pop-ups, Settings' panes and lists, and Home's title, text and picture. Home also shows the title you've stopped on a little sooner.
+- Row scrolling, the slow effects (glow pulse, snow, artwork drift) and trailers' soft fade-in are as they were, and so is the live TV player.
+- Not tried on a real TV; it only builds and runs its tests here.
+
 ## 0.99.110
 
 A speed update. Axon looks the same, apart from how a details page's trailer goes full screen.

@@ -758,8 +758,8 @@ fun VodPlayer(
         AnimatedVisibility(
             visible = lighterOffer && panel == VodPanel.None && !endScreen,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 48.dp),
-            enter = fadeIn() + slideInVertically { it / 2 },
-            exit = fadeOut(),
+            enter = fadeIn(androidx.compose.animation.core.tween(130)) + slideInVertically(androidx.compose.animation.core.tween(130)) { it / 2 },
+            exit = fadeOut(androidx.compose.animation.core.tween(100)),
         ) {
             val lighterFocus = remember { FocusRequester() }
             LaunchedEffect(Unit) {
@@ -799,8 +799,8 @@ fun VodPlayer(
         AnimatedVisibility(
             visible = barVisible && panel == VodPanel.None && !endScreen,
             modifier = Modifier.align(Alignment.BottomCenter).zIndex(2f),
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(androidx.compose.animation.core.tween(130)),
+            exit = fadeOut(androidx.compose.animation.core.tween(100)),
         ) {
             BottomScrim(bottom = 10.dp) {
                 Column {
@@ -814,8 +814,8 @@ fun VodPlayer(
         AnimatedVisibility(
             visible = panel != VodPanel.None && panel != VodPanel.Scene,
             modifier = Modifier.align(Alignment.TopCenter),
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(androidx.compose.animation.core.tween(130)),
+            exit = fadeOut(androidx.compose.animation.core.tween(100)),
         ) {
             VodTopBar(playback)
         }
@@ -925,8 +925,8 @@ fun VodPlayer(
         AnimatedVisibility(
             visible = panel == VodPanel.Scene,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn() + slideInVertically { it / 3 },
-            exit = fadeOut(),
+            enter = fadeIn(androidx.compose.animation.core.tween(130)) + slideInVertically(androidx.compose.animation.core.tween(130)) { it / 3 },
+            exit = fadeOut(androidx.compose.animation.core.tween(100)),
         ) {
             ScenePanel(
                 mvm = mvm,
@@ -952,8 +952,8 @@ fun VodPlayer(
         AnimatedVisibility(
             visible = sidePanelOpen,
             modifier = Modifier.align(Alignment.CenterEnd),
-            enter = fadeIn() + slideInHorizontally { it / 3 },
-            exit = fadeOut() + slideOutHorizontally { it / 3 },
+            enter = fadeIn(androidx.compose.animation.core.tween(130)) + slideInHorizontally(androidx.compose.animation.core.tween(130)) { it / 3 },
+            exit = fadeOut(androidx.compose.animation.core.tween(100)) + slideOutHorizontally(androidx.compose.animation.core.tween(100)) { it / 3 },
         ) {
             androidx.compose.runtime.CompositionLocalProvider(LocalControlsTop provides controlsTop) { when (sidePanel) {
                 VodPanel.Audio -> TrackPanel(
@@ -1000,7 +1000,7 @@ fun VodPlayer(
         AnimatedVisibility(
             visible = !started && playback.error == null,
             modifier = Modifier.zIndex(3f),
-            enter = fadeIn(),
+            enter = fadeIn(androidx.compose.animation.core.tween(130)),
             exit = fadeOut(androidx.compose.animation.core.tween(450)),
         ) {
             StartingScreen(request.meta.background ?: info.background ?: info.poster, info.title, info.episodeLabel, attemptNote(request.copy(autoPlay = true)))
@@ -1020,8 +1020,8 @@ fun VodPlayer(
         AnimatedVisibility(
             visible = noteShown && note != null,
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 30.dp, end = 40.dp),
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(androidx.compose.animation.core.tween(130)),
+            exit = fadeOut(androidx.compose.animation.core.tween(100)),
         ) {
             Text(
                 "TV  ·  " + (note ?: ""),
@@ -1043,8 +1043,8 @@ fun VodPlayer(
         AnimatedVisibility(
             visible = syncNote != null && panel == VodPanel.None,
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 30.dp, end = 40.dp),
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(androidx.compose.animation.core.tween(130)),
+            exit = fadeOut(androidx.compose.animation.core.tween(100)),
         ) {
             Text(
                 syncNote ?: "",
@@ -1070,8 +1070,8 @@ fun VodPlayer(
         AnimatedVisibility(
             visible = showSkip,
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 40.dp),
-            enter = fadeIn() + slideInVertically { it / 2 },
-            exit = fadeOut(),
+            enter = fadeIn(androidx.compose.animation.core.tween(130)) + slideInVertically(androidx.compose.animation.core.tween(130)) { it / 2 },
+            exit = fadeOut(androidx.compose.animation.core.tween(100)),
         ) {
             val skipFocus = remember { FocusRequester() }
             LaunchedEffect(Unit) {
