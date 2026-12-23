@@ -696,7 +696,10 @@ async function continueItems() {
 const cache = new Map();
 async function getJson(url) {
   if (cache.has(url)) return cache.get(url);
-  const p = fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  // An add-on that doesn't let web pages read it: the Mac app can ask it directly.
+  const direct = window.__TAURI__ && window.__TAURI__.http && window.__TAURI__.http.fetch;
+  const ask = fetch(url).catch((e) => { if (direct) return direct(url); throw e; });
+  const p = ask.then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
   cache.set(url, p);
   p.catch(() => cache.delete(url));
   return p;
@@ -715,6 +718,32 @@ const art = {
   bg: (m) => m.background || `https://images.metahub.space/background/medium/${m.id}/img`,
   logo: (m) => m.logo || `https://images.metahub.space/logo/medium/${m.id}/img`,
 };
+// ---- posters, as on the TV: from a link with the IMDb number in it (Better Posters unless you change it), or plain
+// ones with no ratings printed on them, or the add-on's own.
+const POSTER_LINK = 'https://btttr.cc/poster-n/imdb/poster-default/{imdb_id}.jpg?tag=none';
+const posterLinkOk = (p) => /^https?:\/\/\S+$/.test(p) && (p.includes('{imdb_id}') || p.includes('{id}'));
+/** The link is kept on this device only: some people's have a key of theirs in it. */
+function posterLink() { let v = ''; try { v = localStorage.getItem('axon.posterLink') || ''; } catch (e) {} return posterLinkOk(v) ? v : POSTER_LINK; }
+/** The pictures to try for a poster, best first. */
+function posterPics(m) {
+  const id = String(m.id || '').split(':')[0], tt = /^tt\d{5,12}$/.test(id);
+  const plain = tt ? `https://images.metahub.space/poster/medium/${id}/img` : '';
+  const own = m.poster || '';
+  if (m.posterShape === 'landscape') return [own, plain].filter(Boolean);
+  const custom = tt && pref('posterUrl') !== false ? posterLink().split('{imdb_id}').join(id).split('{id}').join(id) : '';
+  const l = pref('cleanPosters') !== false ? [custom, plain, own] : [custom, own, plain];
+  return [...new Set(l.filter(Boolean))];
+}
+/** A poster that wouldn't load: the next one to try, or none. */
+window.nextPoster = (im) => {
+  let l = []; try { l = JSON.parse(im.dataset.alt || '[]'); } catch (e) {}
+  if (!l.length) { im.remove(); return; }
+  im.dataset.alt = JSON.stringify(l.slice(1)); im.src = l[0];
+};
+function posterPic(m) {
+  const [first, ...rest] = posterPics(m);
+  return first ? `<img class="fade" src="${esc(first)}" data-alt="${esc(JSON.stringify(rest))}" alt="${esc(m.name)}" loading="lazy" decoding="async" onload="this.classList.add('in')" onerror="nextPoster(this)">` : '';
+}
 /** An image that fades in once loaded, and quietly disappears if there isn't one. */
 const pic = (src, cls = '', alt = '') => src ? `<img class="fade ${cls}" src="${esc(src)}" alt="${esc(alt)}" loading="lazy" decoding="async" onload="this.classList.add('in')" onerror="this.remove()">` : '';
 /** A title's logo art; its name in poster lettering where there's no logo. */
@@ -727,9 +756,9 @@ const KIDS_GENRES = ['Animation', 'Family', 'Kids', 'Children'];
 const kidsOk = (m) => !profile || !profile.kids || (m.genres || []).some((g) => KIDS_GENRES.includes(g));
 
 const titleLink = (m) => m.aid ? `#/item/${m.aid}/${m.type}/${encodeURIComponent(m.id)}` : `#/title/${m.type}/${encodeURIComponent(m.id)}`;
-const posterHtml = (m) => `<a class="poster" href="${titleLink(m)}"><div class="ph">${pic(m.aid ? m.poster : art.poster(m), '', m.name)}</div><div class="t">${esc(m.name)}</div></a>`;
+const posterHtml = (m) => `<a class="poster" href="${titleLink(m)}"><div class="ph">${posterPic(m)}</div><div class="t">${esc(m.name)}</div></a>`;
 /** A poster in a Top 10 row: its place as a small white number in the corner. */
-const posterRank = (m, n) => `<a class="poster" href="${titleLink(m)}"><div class="ph">${pic(m.aid ? m.poster : art.poster(m), '', m.name)}<span class="rk">${n}</span></div><div class="t">${esc(m.name)}</div></a>`;
+const posterRank = (m, n) => `<a class="poster" href="${titleLink(m)}"><div class="ph">${posterPic(m)}<span class="rk">${n}</span></div><div class="t">${esc(m.name)}</div></a>`;
 const skeletonRow = (n = 6, wide = false) => Array.from({ length: n }, () => `<div class="${wide ? 'cw' : 'poster'}"><div class="${wide ? 'img' : 'ph'} sk"></div><div class="t sk-line"></div></div>`).join('');
 
 function rowSection(title, loader, opts = {}) {
@@ -1019,11 +1048,16 @@ async function fillServiceLogo(imgEl, service) {
   };
   probe.src = url;
 }
-/** The rows of the TV's Home, in its order, with the ones it hides left out. Rows only the TV has (For you, Collections, Teams…) aren't here. */
+/** The titles the TV sent along with a row (what it last showed there). */
+const keptItems = (r) => (Array.isArray(r.items) ? r.items : []).filter((m) => m && /^tt\d+$/.test(m.id || '') && (m.type === 'movie' || m.type === 'series') && m.name);
+/** A row's own titles, or the ones the TV sent if they can't be had here right now. */
+const orKept = (r, load) => async () => { const l = await load(); return l.length ? l : keptItems(r); };
+/** The rows of the TV's Home, in its order, with the ones it hides left out. Collections and Teams, which aren't lists of titles, are only on the TV. */
 async function layoutRowsHtml(layout, filter) {
   const manifests = [];
   await Promise.all(userAddons.filter((x) => catalogsShownTo(x) && !x.adult).map(async (a) => { const m = await manifestOf(a); if (m && m.id) manifests.push({ a, m }); }));
   manifests.sort((x, y) => y.m.id.length - x.m.id.length);
+  const hiddenIds = (await Promise.all(userAddons.filter((x) => x.adult || !catalogsShownTo(x)).map(manifestOf))).filter((m) => m && m.id).map((m) => m.id);
   await top10Index();
   const wantType = (t) => filter === 'all' || t === filter;
   const out = [];
@@ -1037,23 +1071,39 @@ async function layoutRowsHtml(layout, filter) {
       out.push(rowSection(await top10Title(m[2], m[3], m[1]), () => top10Chart(m[2], m[3], m[1]), { rank: true, logo: m[3] }));
       continue;
     }
-    if (!r.id.startsWith('catalog:')) continue;
-    const rest = r.id.slice('catalog:'.length);
-    const title = r.title || 'Catalogue';
-    if (rest.startsWith('com.linvo.cinemeta:')) {
-      const p = rest.slice('com.linvo.cinemeta:'.length).split(':');
-      const type = p[0]; const cat = p[1]; const genre = (p[2] || '').replace(/^genre=/, '');
-      if (!cat || !wantType(type)) continue;
-      out.push(rowSection(title, () => catalog(type, cat, genre ? 'genre=' + encodeURIComponent(genre) : ''), { see: seeLink('c', type, cat, genre ? 'genre=' + genre : '', title), rank: !!r.top10 }));
+    if (!r.id.startsWith('catalog:')) {
+      // Rows the TV works out itself (For you, your tastes, the season's, public lists): the titles it last sent.
+      const kept = keptItems(r).filter((m) => wantType(m.type));
+      if (kept.length) out.push(rowSection(r.title || 'For you', async () => kept));
       continue;
     }
-    const hit = manifests.find((x) => rest.startsWith(x.m.id + ':'));
-    if (!hit) continue;
-    const p = rest.slice(hit.m.id.length + 1).split(':');
-    const type = p[0]; const cid = p[1]; const genre = (p[2] || '').replace(/^genre=/, '');
+    const rest = r.id.slice('catalog:'.length);
+    const title = r.title || 'Catalogue';
+    // [type, catalogue, genre]: the catalogue's own id can have colons in it.
+    const partsOf = (s) => {
+      const g = s.lastIndexOf(':genre='); const genre = g < 0 ? '' : s.slice(g + 7); const x = g < 0 ? s : s.slice(0, g); const c = x.indexOf(':');
+      return c < 0 ? [x, '', genre] : [x.slice(0, c), x.slice(c + 1), genre];
+    };
+    if (rest.startsWith('com.linvo.cinemeta:')) {
+      const [type, cat, genre] = partsOf(rest.slice('com.linvo.cinemeta:'.length));
+      if (!cat || !wantType(type)) continue;
+      out.push(rowSection(title, orKept(r, () => catalog(type, cat, genre ? 'genre=' + encodeURIComponent(genre) : '')), { see: seeLink('c', type, cat, genre ? 'genre=' + genre : '', title), rank: !!r.top10 }));
+      continue;
+    }
+    // The same add-on can be there twice, set up differently: the one that has this catalogue.
+    const mine = manifests.filter((x) => rest.startsWith(x.m.id + ':'));
+    const has = (x) => { const [t, c] = partsOf(rest.slice(x.m.id.length + 1)); return (x.m.catalogs || []).some((k) => k.type === t && k.id === c); };
+    const hit = mine.find(has) || mine[0];
+    if (!hit) {
+      // An add-on this account doesn't have: what the TV last showed there. Never one that's private or off for this profile.
+      const kept = keptItems(r);
+      if (kept.length && !hiddenIds.some((id) => rest.startsWith(id + ':')) && wantType(kept[0].type)) out.push(rowSection(title, async () => keptItems(r), { rank: !!r.top10 }));
+      continue;
+    }
+    const [type, cid, genre] = partsOf(rest.slice(hit.m.id.length + 1));
     if (!cid || !wantType(type)) continue;
     const extra = genre ? 'genre=' + encodeURIComponent(genre) : '';
-    out.push(rowSection(title, () => addonCatalog(hit.a, type, cid, extra), { see: seeLink(addonId(hit.a.base), type, cid, genre ? 'genre=' + genre : '', title), rank: !!r.top10 }));
+    out.push(rowSection(title, orKept(r, () => addonCatalog(hit.a, type, cid, extra)), { see: seeLink(addonId(hit.a.base), type, cid, genre ? 'genre=' + genre : '', title), rank: !!r.top10 }));
   }
   return out.join('');
 }
@@ -1459,6 +1509,12 @@ function settingsView() {
     ${kids ? '' : `
     <h2>Theme</h2>
     <div class="themes">${THEMES.map((t) => `<button class="theme" data-t="${t.id}" style="background:${t.bg}"><i style="background:linear-gradient(135deg,${t.a},${t.b})"></i><span>${t.name}</span></button>`).join('')}</div>
+    <h2>Posters</h2>
+    <div class="card">
+      <label class="toggle"><input type="checkbox" id="cleanPosters" ${pref('cleanPosters') !== false ? 'checked' : ''}><span>Clean posters<small>Every film and series uses its plain poster, so they all match. Some add-ons print ratings or labels on theirs; turn off to show those.</small></span></label>
+      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="posterUrl" ${pref('posterUrl') !== false ? 'checked' : ''}><span>Posters from a link<small>Every title with an IMDb number gets its poster from the link below, Better Posters (btttr.cc) unless you change it. One that won't load uses the normal poster.</small></span></label>
+      <div class="field" style="margin-top:14px"><label for="posterLink">Poster link</label><input id="posterLink" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(POSTER_LINK)}" value="${esc(posterLink() === POSTER_LINK ? '' : posterLink())}"></div>
+      <div class="faint small">Put {imdb_id} where the number goes. Empty goes back to Better Posters. The link stays on this device.</div><div class="msg" id="posterMsg"></div></div>
     <h2>Sources</h2>
     <div class="card list">${userAddons.map((a, i) => `<button class="li" data-ma="${i}"><div class="grow"><b>${esc(a.name)}${a.adult ? ' <span class="badge wait">Private</span>' : ''}</b><small>${esc([a.hasStreams !== false ? 'Sources' : '', a.hasCatalogs ? (catalogsAllowed(a) ? 'Catalogues on' : 'Catalogues off') + ' for this profile' : ''].filter(Boolean).join(' · '))}</small></div>${icon.edit}</button>`).join('')}
       ${userAddons.length ? '' : `<div class="li"><div class="grow"><b>Torrentio</b><small>${tbKey ? 'Built in, with your TorBox key. Add your own add-on to use that instead.' : 'Needs your TorBox key, or add your own add-on.'}</small></div></div>`}
@@ -1529,9 +1585,15 @@ function settingsView() {
   const aps = $('apinset'); if (aps) aps.onclick = () => adultLockSheet();
   view.querySelectorAll('[data-ma]').forEach((b) => b.onclick = () => addonManage(userAddons[Number(b.dataset.ma)]));
   const as = $('allsrc'); if (as) as.onchange = () => setShowAllSources(as.checked);
-  for (const n of ['autoplay', 'same', 'trusted', 'spoiler', 'nextep', 'suggest', 'subs']) { const el = $(n); if (el) el.onchange = () => setPref(n, el.checked); }
+  for (const n of ['autoplay', 'same', 'trusted', 'spoiler', 'nextep', 'suggest', 'subs', 'cleanPosters', 'posterUrl']) { const el = $(n); if (el) el.onchange = () => setPref(n, el.checked); }
   for (const n of ['skipIntro', 'skipRecap', 'subLang', 'audioLang']) { const el = $(n); if (el) el.onchange = () => setPref(n, el.value); }
   if ($('stSize')) AxonPlayer.wireStyle('st', () => { $('subPrev').style.cssText = AxonPlayer.previewCss(); });
+  const pl = $('posterLink'); if (pl) pl.onchange = () => {
+    const v = pl.value.trim();
+    if (v && !posterLinkOk(v)) { msg($('posterMsg'), 'err', 'That link needs to start with https:// and have {imdb_id} in it.'); return; }
+    try { if (v) localStorage.setItem('axon.posterLink', v); else localStorage.removeItem('axon.posterLink'); } catch (e) {}
+    msg($('posterMsg'), 'ok', v ? 'Saved. Posters come from your link.' : 'Back to Better Posters.');
+  };
   const pic = $('pic'); if (pic) pic.onchange = () => setPref('picture', pic.value);
   const mq = $('maxq'); if (mq) mq.onchange = () => setPref('maxq', Number(mq.value));
   const ks = $('keysSave');
@@ -2089,6 +2151,7 @@ async function drawTitle(m, type, id) {
 // ---- how sources are chosen (the TV's way: sources.js), and the settings that steer it
 const PREFS = { autoplay: true, picture: 'auto', maxq: 0, same: true, trusted: true, spoiler: false,
   skipIntro: 'button', skipRecap: 'button', nextep: true, suggest: true,
+  cleanPosters: true, posterUrl: true,
   subs: true, subLang: 'en', audioLang: 'en', subSize: 1, subColor: 'white', subStyle: 'outline', subFont: 'sans', subPos: 'bottom' };
 function pref(name) {
   try { const v = localStorage.getItem(`axon.pref.${profile && profile.id}.${name}`); if (v != null) return JSON.parse(v); } catch (e) {}
@@ -2622,7 +2685,7 @@ async function drawFetched() {
   const done = recs.filter((r) => r.done).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
   const box = $('fdbox'); if (!box) return;
   box.hidden = !done.length;
-  grid.innerHTML = done.map((r, i) => `<a class="poster" href="javascript:void 0" data-fr="${i}"><div class="ph">${pic(r.item.poster || (r.item.aid ? '' : art.poster({ id: r.item.metaId })), '', r.item.name)}<span class="qtag">${esc(qLabel(r.res))}</span></div>
+  grid.innerHTML = done.map((r, i) => `<a class="poster" href="javascript:void 0" data-fr="${i}"><div class="ph">${posterPic({ id: r.item.metaId, poster: r.item.poster, name: r.item.name })}<span class="qtag">${esc(qLabel(r.res))}</span></div>
     <div class="t">${esc(r.item.episodeFile ? epCode(r.item.season, r.item.episode) + ' · ' + r.item.name : r.item.name)}</div></a>`).join('');
   grid.querySelectorAll('[data-fr]').forEach((el) => el.onclick = (ev) => { ev.preventDefault(); fetchedSheet(done[Number(el.dataset.fr)]); });
 }
@@ -3132,7 +3195,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 33;
+const VERSION = 34;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
@@ -3140,7 +3203,7 @@ async function checkForUpdate() {
     if (!(v > VERSION)) return;
     if (sessionStorage.getItem('axon.updatedTo') === String(v)) return;   // tried already: don't loop
     sessionStorage.setItem('axon.updatedTo', String(v));
-    if (document.getElementById('vid') && !document.getElementById('vid').paused) return;   // not mid-film
+    if ((window.AxonPlayer && AxonPlayer.open()) || (document.getElementById('vid') && !document.getElementById('vid').paused)) { sessionStorage.removeItem('axon.updatedTo'); return; }   // not mid-film (in any player)
     if (refreshing) { try { await refreshing; } catch (e) { /* the page reloads anyway */ } }   // let the sign-in renewal finish first
     location.replace(location.pathname + '?v=' + v + (location.hash || ''));
   } catch (e) {}

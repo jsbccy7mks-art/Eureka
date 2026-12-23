@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.114
+
+- **The Mac app and the website can show more of your Home.** The TV now sends what's in its own rows along with your Home layout (For you, Because you loved, Hidden gems, your tastes, the season's row and public lists), so they appear there too, in the same order. Private add-ons' titles are never sent.
+- Nothing changes on the TV itself.
+
 ## 0.99.113
 
 - **Search is quicker.** A new setting, Search with (Settings, Add-ons), asks Cinemeta only (the default) or all your add-ons. Results show as each add-on answers instead of waiting for the slowest, the search starts sooner after you type, and typing more drops the old search at once. Channels, the TV guide and people are still searched.

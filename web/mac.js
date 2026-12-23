@@ -21,17 +21,26 @@
     return [lang || 'Track ' + t.id, title, CODEC[t.codec] || (t.codec || '').toUpperCase(), chan, t.forced ? 'forced' : '', t.external ? 'added' : ''].filter(Boolean).join(' · ');
   }
 
+  // While something plays, the Mac's screensaver and display sleep are held off (paused: they may come as usual).
+  let awake = false;
+  function syncAwake() {
+    const want = !!on && st.started && !st.paused && !st.closed && !st.ended;
+    if (want === awake) return;
+    awake = want;
+    invoke('keep_awake', { on: want }).catch(() => {});   // an older build of the app can't
+  }
+
   T.event.listen('axon-mpv', (e) => {
     let m; try { m = JSON.parse(e.payload); } catch (x) { return; }
     if (m.t === 'install' || m.t === 'update') { progressFns.forEach((f) => f(m)); return; }
     if (!on) return;
-    if (m.t === 'loaded') { st.started = true; st.closed = false; on.start(); }
+    if (m.t === 'loaded') { st.started = true; st.closed = false; st.ended = false; on.start(); }
     else if (m.t === 'pos') {
       const was = st.paused;
       st.time = m.time; st.dur = m.dur; st.paused = m.paused; st.started = true; st.closed = false;
       if (m.paused !== was) on.pause(); else on.time();
     }
-    else if (m.t === 'eof') { on.end(); }
+    else if (m.t === 'eof') { st.ended = true; on.end(); }
     else if (m.t === 'error') { on.error(m.msg ? `That version didn't play (${m.msg}).` : "That version didn't play."); }
     else if (m.t === 'closed') { st.closed = true; if (on.closed) on.closed(); }
     else if (m.t === 'mpv' && m.e && m.e.event === 'property-change') {
@@ -39,6 +48,7 @@
       if (on.tracks && (m.e.name === 'track-list' || m.e.name === 'aid' || m.e.name === 'sid')) on.tracks();
       if (m.e.name === 'pause') { const was = st.paused; st.paused = !!m.e.data; if (was !== st.paused) on.pause(); }
     }
+    syncAwake();
   });
 
   const parse = (s) => { try { return JSON.parse(s); } catch (e) { return null; } };
@@ -124,9 +134,9 @@
         time: () => st.time,
         dur: () => st.dur,
         playing: () => st.started && !st.paused && !st.closed,
-        stop() { on = null; invoke('mpv_stop').catch(() => {}); },
+        stop() { on = null; syncAwake(); invoke('mpv_stop').catch(() => {}); },
         wire() {},
-        seek(t) { st.time = Math.max(0, t); cmd('seek', Math.max(0, t), 'absolute'); },
+        seek(t) { st.ended = false; st.time = Math.max(0, t); cmd('seek', Math.max(0, t), 'absolute'); },
         toggle() { cmd('cycle', 'pause'); },
         tracks() {
           const list = Array.isArray(props['track-list']) ? props['track-list'] : [];
@@ -157,6 +167,8 @@
         },
       };
     },
+    /** The mouse pointer goes until it's next moved (a page alone can't do this reliably on a Mac). */
+    hideCursor() { invoke('cursor_hide').catch(() => {}); },
     /** A line of text on the picture. */
     osd(text) { return invoke('mpv_osd', { text }).catch(() => {}); },
     /** { build, version } of this app. */

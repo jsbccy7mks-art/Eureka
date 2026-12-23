@@ -136,13 +136,7 @@ class AxonSetup(
 
     private class Local(val id: Long, val base: String, val enabled: Boolean, val installed: InstalledAddon)
 
-    private val adultWords = Regex("\\b(porn\\w*|adult|nsfw|xxx|18\\+)", RegexOption.IGNORE_CASE)
-
-    private fun looksAdult(a: InstalledAddon): Boolean {
-        val raw = runCatching { JSONObject(a.addon.manifestJson) }.getOrNull()
-        if (raw?.optJSONObject("behaviorHints")?.optBoolean("adult") == true) return true
-        return adultWords.containsMatchIn("${a.manifest.name} ${a.manifest.description.orEmpty()} ${a.manifest.id}")
-    }
+    private fun looksAdult(a: InstalledAddon): Boolean = isAdultAddon(a)
 
     /** An add-on as the account keeps it. */
     private fun entryFor(l: Local): JSONObject {
@@ -252,4 +246,13 @@ class AxonSetup(
         writeSet("axonProfilesSeen", seen)
         return from.copy(profilesIn = inCount, profilesOut = outCount)
     }
+}
+
+private val adultWords = Regex("\\b(porn\\w*|adult|nsfw|xxx|18\\+)", RegexOption.IGNORE_CASE)
+
+/** An add-on whose titles are kept private on the website and the Mac app. */
+internal fun isAdultAddon(a: InstalledAddon): Boolean {
+    val raw = runCatching { JSONObject(a.addon.manifestJson) }.getOrNull()
+    if (raw?.optJSONObject("behaviorHints")?.optBoolean("adult") == true) return true
+    return adultWords.containsMatchIn("${a.manifest.name} ${a.manifest.description.orEmpty()} ${a.manifest.id}")
 }

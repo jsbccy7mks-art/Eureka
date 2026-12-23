@@ -173,6 +173,23 @@ fun HomeScreen(
     // The time of year's row (Christmas from mid-November), a fresh set each day.
     val season = remember { mvm.currentSeason() }
     val seasonPicks by retrying(emptyList<MetaPreview>(), mvm.tasteVersion, season?.key, enough = { it.size >= 3 || season == null }) { mvm.seasonalPicks() }
+    // What these rows show goes to the account with the Home layout, so the Mac app and the website can show them too.
+    LaunchedEffect(forYou, loved, gems, seasonPicks, tasteRows, clusters) {
+        if (kids) return@LaunchedEffect
+        delay(3_000)
+        mvm.homeShows(
+            buildMap {
+                if (forYou.isNotEmpty()) put(FOR_YOU_ROW, "For you" to forYou)
+                loved?.let { put(LOVED_ROW, "Because you loved ${it.first}" to it.second) }
+                if (gems.size >= 3) put(GEMS_ROW, "Hidden gems for you" to gems)
+                if (season != null && seasonPicks.size >= 3) put(SEASON_ROW, season.title to seasonPicks)
+                clusters.forEachIndexed { i, c ->
+                    val picks = tasteRows["$TASTE_ROW$i"].orEmpty().map { it.meta }
+                    if (picks.size >= 3) put("$TASTE_ROW$i", "More ${c.name} for you" to picks)
+                }
+            },
+        )
+    }
     // "For you" starts once there are a few ratings to go on; until then, the nudge to rate.
     val ratedCount = mvm.ratings.all().size
     // No taste yet (nothing rated or watched through): the nudge to rate a few instead.

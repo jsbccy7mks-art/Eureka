@@ -635,14 +635,41 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun pushHomeLayout() {
         val pid = settings.profileId
         if (isKids || !axon.ready(pid)) return
-        val rows = homeLayout(catalogs(null))
+        val refs = catalogs(null).associateBy { it.key }
+        val rows = homeLayout(refs.values.toList())
         val arr = JSONArray()
         rows.forEach { r ->
-            arr.put(JSONObject().put("id", r.id).put("title", r.name ?: r.title).put("on", r.on).put("landscape", r.landscape).put("top10", r.top10 == true))
+            // The titles go too, for the rows the website and the Mac app can't make themselves (For you, your
+            // tastes, the season's, public lists, an add-on they don't have). Never a private add-on's.
+            val smart = homeShown[r.id].takeIf { homeShownFor == pid }
+            val ref = refs[r.id]
+            val items = when {
+                !r.on -> null
+                smart != null -> smart.second
+                r.id.startsWith("list:") -> listRowItems[r.id]
+                ref != null && ref.addon.addon.id > 0 && !com.zapp.tv.data.isAdultAddon(ref.addon) -> cachedPage(ref)
+                else -> null
+            }?.filter { it.id.startsWith("tt") && ':' !in it.id && (it.type == "movie" || it.type == "series") }?.take(20).orEmpty()
+            val o = JSONObject().put("id", r.id).put("title", r.name ?: smart?.first ?: r.title).put("on", r.on).put("landscape", r.landscape).put("top10", r.top10 == true)
+            if (items.isNotEmpty()) o.put("items", JSONArray().apply { items.forEach { put(JSONObject().put("id", it.id).put("type", it.type).put("name", it.name)) } })
+            arr.put(o)
         }
         val charts = JSONArray()
         top10.rowsInOrder().forEach { charts.put(it.id) }
         axon.pushLayout(pid, JSONObject().put("v", 1).put("rows", arr).put("top10", charts).toString())
+    }
+
+    /** What Home's own rows are showing (row id to its title and titles), for the website and the Mac app. */
+    private var homeShown: Map<String, Pair<String, List<MetaPreview>>> = emptyMap()
+    private var homeShownFor = -1L
+
+    fun homeShows(rows: Map<String, Pair<String, List<MetaPreview>>>) {
+        if (isKids) return
+        val same = homeShown.keys == rows.keys && rows.all { (k, v) -> homeShown[k]?.second?.map { it.id } == v.second.map { it.id } }
+        val sameProfile = homeShownFor == settings.profileId
+        homeShown = rows
+        homeShownFor = settings.profileId
+        if (!same || !sameProfile) pushLayoutSoon()
     }
 
     private var layoutPush: Job? = null

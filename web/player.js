@@ -261,13 +261,14 @@
         addedSubs.clear(); wantOnline = false;
         if (!counted && s) { counted = true; noteSource(s, 'ok', Date.now() - startedAt); setLastSource(item, s); }
         if (eng.applyStyle) eng.applyStyle();
+        showControls();
         setTimeout(on.tracks, 400);
       },
       error(why) { const s = current(); if (s) noteSource(s, 'fail'); next(why); },
       // Playing inside the window couldn't start on this Mac (mac.js has turned it off): start again in the player's own window.
       embedFailed(why) { toast("Playing inside the window didn't work here, so Axon is using the player window instead. (Settings, Axon for Mac, says why.)"); closeNow(); play(item, chosen); },
-      time() { paint(); tick(); if (Date.now() - lastSave > 15000 && eng.playing()) { lastSave = Date.now(); save(false); } },
-      pause() { paint(); save(false); },
+      time() { paint(); tick(); if (el.classList.contains('idle')) hideCursor(); if (Date.now() - lastSave > 15000 && eng.playing()) { lastSave = Date.now(); save(false); } },
+      pause() { paint(); showControls(); save(false); },
       end() { save(false); paint(); finish(); },
       buffering(b) { say(b ? '<div class="spin"></div>' : ''); },
       tracks() { chooseTracks(); if (panel === 'subs' || panel === 'audio') drawPanel(); },
@@ -326,13 +327,39 @@
         if (eng.closed() && !starting) { say('<div>The player window was closed.</div><button class="btn" id="mpvAgain">Play again</button>'); const a = q('mpvAgain'); if (a) a.onclick = () => start(idx, eng.time()); }
       }
     };
+    // The controls (and the mouse pointer) go a few seconds after the last press or mouse move. Always being
+    // counted down to, and asked again if it can't be yet (paused, loading, a panel open), so nothing that happens
+    // in between can leave them up for the rest of the film.
     const showControls = () => {
       el.classList.remove('idle');
       clearTimeout(idleT);
-      if ((!mpv || embed) && eng.playing() && !panel) idleT = setTimeout(() => { if (!panel) el.classList.add('idle'); }, 3200);
+      if (!mpv || embed) idleT = setTimeout(goIdle, 3200);
     };
-    let wasIdle = false;
-    el.onpointermove = showControls;
+    const goIdle = () => {
+      clearTimeout(idleT);
+      if (closed) return;
+      if (!eng.playing() || panel || seeking) { idleT = setTimeout(goIdle, 1000); return; }
+      el.classList.add('idle');
+      hideCursor(true);
+    };
+    let cursorAt = 0, mouseHere = false;
+    /** The Mac app hides the pointer itself: again now and then, as macOS can bring it back without a move. */
+    const hideCursor = (now) => {
+      if (!mouseHere || !window.AxonDesktop || !window.AxonDesktop.hideCursor || !document.hasFocus()) return;
+      if (!now && Date.now() - cursorAt < 2000) return;
+      cursorAt = Date.now();
+      window.AxonDesktop.hideCursor();
+    };
+    let wasIdle = false, mx = -1, my = -1;
+    el.onpointermove = (e) => {
+      mouseHere = e.pointerType !== 'touch';
+      // Safari's engine sends a "move" with the pointer standing still whenever the page changes under it (the
+      // controls fading out, say), which brought them straight back.
+      if (e.clientX === mx && e.clientY === my) return;
+      mx = e.clientX; my = e.clientY;
+      showControls();
+    };
+    el.onpointerleave = () => { mouseHere = false; };
     el.onpointerdown = () => { wasIdle = el.classList.contains('idle'); showControls(); };
 
     // ---- intro, recap, credits and what comes next
@@ -543,6 +570,8 @@
     const range = q('plRange');
     range.oninput = () => { seeking = true; seekTo = (Number(range.value) / 1000) * (eng.dur() || 0); range.style.setProperty('--p', range.value / 10 + '%'); q('plT').textContent = clock(seekTo); };
     range.onchange = () => { eng.seek(seekTo); seeking = false; setTimeout(paint, 200); };
+    // Let go where it started: nothing changed, so there's no "change", but the drag is over.
+    range.onpointerup = range.onpointercancel = () => setTimeout(() => { seeking = false; }, 60);
     // Tapping the picture: show or hide the controls (a click on a computer pauses).
     q('plStage').onclick = () => {
       if (panel) { setPanel(null); return; }

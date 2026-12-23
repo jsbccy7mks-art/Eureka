@@ -553,6 +553,11 @@ pub struct Host {
     pub need_see_through: bool,
 }
 
+/// Hides the mouse pointer until it is next moved. Only call this on the main thread.
+pub fn hide_cursor() {
+    unsafe { cocoa::hide_cursor() }
+}
+
 /// Runs `f` on the main thread and waits for what it returns.
 fn on_main<R: Send + 'static>(run: &RunMain, f: impl FnOnce() -> R + Send + 'static) -> Result<R, String> {
     if unsafe { pthread_main_np() } == 1 {
@@ -718,6 +723,11 @@ mod cocoa {
     /// For the build's own test: hides or shows a view.
     pub unsafe fn set_hidden(v: usize, hidden: bool) {
         send!((), v as Id, "setHidden:", bool: hidden);
+    }
+
+    /// Hides the mouse pointer until it is next moved (macOS brings it back by itself).
+    pub unsafe fn hide_cursor() {
+        send!((), class("NSCursor"), "setHiddenUntilMouseMoves:", bool: true);
     }
 
     /// Makes the web page see-through (or solid again).
@@ -889,6 +899,7 @@ mod cocoa {
         Ok(())
     }
     pub unsafe fn set_hidden(_v: usize, _hidden: bool) {}
+    pub unsafe fn hide_cursor() {}
     pub unsafe fn remove(_g: &GlView) {}
     pub unsafe fn test_window() -> (usize, bool) {
         (0, false)

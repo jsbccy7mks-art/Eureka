@@ -153,7 +153,25 @@ fn play_blocking(app: &AppHandle, url: &str, title: &str, start: f64, inside: bo
     Ok(())
 }
 
+/// macOS's own `caffeinate`, running while a film plays: the screensaver and display sleep wait. It also ends by
+/// itself when Axon does (-w), however that happens.
+static AWAKE: Mutex<Option<std::process::Child>> = Mutex::new(None);
+
+fn set_awake(on: bool) {
+    let Ok(mut g) = AWAKE.lock() else { return };
+    let running = g.as_mut().map(|c| matches!(c.try_wait(), Ok(None))).unwrap_or(false);
+    if on && !running {
+        *g = std::process::Command::new("/usr/bin/caffeinate").args(["-d", "-i", "-w", &std::process::id().to_string()]).spawn().ok();
+    } else if !on {
+        if let Some(mut c) = g.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
 fn stop_player() {
+    set_awake(false);
     let taken = SESSION.lock().ok().and_then(|mut g| g.take());
     if let Some(mut s) = taken {
         s.stop();
@@ -272,6 +290,18 @@ async fn mpv_cmd(args: Vec<serde_json::Value>) -> Result<(), String> {
     }
 }
 
+/// The controls have gone: the mouse pointer goes too, until it moves.
+#[tauri::command]
+fn cursor_hide(app: AppHandle) -> Result<(), String> {
+    app.run_on_main_thread(embed::hide_cursor).map_err(|e| e.to_string())
+}
+
+/// Holds the screensaver and display sleep off while a film is playing (not while it's paused).
+#[tauri::command]
+async fn keep_awake(on: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || set_awake(on)).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn update_check() -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(native::update_check).await.map_err(|e| e.to_string())?
@@ -311,7 +341,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![app_info, session_save, session_load, mpv_status, mpv_install, lib_install, mpv_play, mpv_stop, mpv_osd, mpv_cmd, update_check, update_install])
+        .invoke_handler(tauri::generate_handler![app_info, session_save, session_load, mpv_status, mpv_install, lib_install, mpv_play, mpv_stop, mpv_osd, mpv_cmd, cursor_hide, keep_awake, update_check, update_install])
         .build(tauri::generate_context!())
         .expect("Axon couldn't start")
         .run(|_app, event| {
