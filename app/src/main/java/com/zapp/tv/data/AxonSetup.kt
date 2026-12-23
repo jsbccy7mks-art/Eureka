@@ -64,6 +64,7 @@ class AxonSetup(
         val secrets = account.secrets()
         s = syncKeys(secrets, s)
         s = syncAddons(secrets["addons"], s)
+        sendPosters(secrets["posters"])
         s
     }
 
@@ -121,6 +122,26 @@ class AxonSetup(
         }
         settings.setAcctStrFor(1L, "axonKeysSeen", seen.toString())
         return from.copy(keysIn = keysIn, keysOut = keysOut)
+    }
+
+    // ------------------------------------------------------------------ posters
+
+    /**
+     * Where this TV's posters come from, for the Mac app and the website to use the same. One way (they never change the
+     * TV's), and in the vault, as some poster links have a key in them. Sent when it's changed on this TV, so two TVs with
+     * different posters don't keep replacing each other's.
+     */
+    private suspend fun sendPosters(remote: String?) {
+        val now = JSONObject().put("link", settings.posterPattern).put("on", settings.posterPatternOn).put("clean", settings.cleanPosters).toString()
+        val stamp = sha(now)
+        if (remote != null && settings.acctStrFor(1L, "axonPostersSent") == stamp) return
+        if (now != remote) account.saveSecret("posters", now)
+        settings.setAcctStrFor(1L, "axonPostersSent", stamp)
+    }
+
+    /** The posters were just changed on this TV: sent now rather than with the next sync. */
+    suspend fun postersChanged() = lock.withLock {
+        if (account.signedIn() && account.vaultOpen()) sendPosters(account.secrets()["posters"])
     }
 
     // ------------------------------------------------------------------ add-ons

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.115
+
+- **The Mac app and the website use this TV's posters.** Your poster link, Posters from a link and Clean posters go to your Axon account (in its locked vault, as some links have a key in them), so posters match everywhere. Change them here and they change there.
+- Nothing changes on the TV itself.
+
 ## 0.99.114
 
 - **The Mac app and the website can show more of your Home.** The TV now sends what's in its own rows along with your Home layout (For you, Because you loved, Hidden gems, your tastes, the season's row and public lists), so they appear there too, in the same order. Private add-ons' titles are never sent.

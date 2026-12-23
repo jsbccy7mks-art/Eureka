@@ -681,6 +681,21 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    init {
+        // The poster settings go to the account a few seconds after they're changed (the Mac app and the website follow them).
+        viewModelScope.launch {
+            snapshotFlow { Triple(settings.posterPattern, settings.posterPatternOn, settings.cleanPosters) }.drop(1).debounce(4_000).collect {
+                try {
+                    zapp.axonSetup.postersChanged()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Sent with the next sync.
+                }
+            }
+        }
+    }
+
     /** A few seconds after the Home layout changes (so a run of changes goes as one). */
     fun pushLayoutSoon() {
         if (!axon.signedIn()) return

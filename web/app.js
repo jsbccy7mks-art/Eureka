@@ -178,6 +178,7 @@ async function unlock(pass) {
       if (r.key === 'addons') userAddons = JSON.parse(plain);
       if (r.key === 'tmdb') tmdbKey = plain;
       if (r.key === 'mdblist') mdbKey = plain;
+      if (r.key === 'posters') tvPosters = JSON.parse(plain);
       if (r.key.startsWith('nuvio:') && plain) nuvioSessions[r.key.slice(6)] = JSON.parse(plain);
       opened = true;
     } catch (e) {}
@@ -722,16 +723,45 @@ const art = {
 // ones with no ratings printed on them, or the add-on's own.
 const POSTER_LINK = 'https://btttr.cc/poster-n/imdb/poster-default/{imdb_id}.jpg?tag=none';
 const posterLinkOk = (p) => /^https?:\/\/\S+$/.test(p) && (p.includes('{imdb_id}') || p.includes('{id}'));
-/** The link is kept on this device only: some people's have a key of theirs in it. */
-function posterLink() { let v = ''; try { v = localStorage.getItem('axon.posterLink') || ''; } catch (e) {} return posterLinkOk(v) ? v : POSTER_LINK; }
+/** What the TV uses ({ link, on, clean }), from the account's locked vault; null when it hasn't sent any. */
+let tvPosters = null;
+/** Your own link, if you've set one here. It stays on this device: some people's have a key of theirs in it. */
+function myPosterLink() { let v = ''; try { v = localStorage.getItem('axon.posterLink') || ''; } catch (e) {} return posterLinkOk(v) ? v : ''; }
+const prefMine = (n) => { try { return localStorage.getItem(`axon.pref.${profile && profile.id}.${n}`) != null; } catch (e) { return false; } };
+const posterClean = () => (prefMine('cleanPosters') || !tvPosters ? pref('cleanPosters') !== false : tvPosters.clean !== false);
+const posterOn = () => (prefMine('posterUrl') || !tvPosters ? pref('posterUrl') !== false : tvPosters.on !== false);
+const posterLink = () => myPosterLink() || (tvPosters && posterLinkOk(tvPosters.link || '') ? tvPosters.link : POSTER_LINK);
+const posterSite = () => { try { return new URL(posterLink()).host; } catch (e) { return 'your link'; } };
+/** Something about posters was chosen here, rather than coming from the TV. */
+const posterMine = () => prefMine('cleanPosters') || prefMine('posterUrl') || !!myPosterLink();
+function posterReset() {
+  for (const n of ['cleanPosters', 'posterUrl']) { try { localStorage.removeItem(`axon.pref.${profile.id}.${n}`); } catch (e) {} setting.set(n, null); }
+  try { localStorage.removeItem('axon.posterLink'); } catch (e) {}
+}
+/** The TV's posters may have changed since Axon opened: looked at again when you come back to it. */
+let postersAt = Date.now();
+async function refreshPosters() {
+  if (!session || !vaultLoaded || Date.now() - postersAt < 60000) return;
+  postersAt = Date.now();
+  try {
+    const stored = await idbGet('vault:' + session.user.id); if (!stored) return;
+    const r = (await rest('GET', 'sync_items?kind=eq.secret&key=eq.posters&deleted=eq.false&select=data'))[0];
+    if (!r || !r.data || !r.data.ct) return;
+    const now = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(r.data.iv) }, stored.key, unb64(r.data.ct)));
+    if (JSON.stringify(JSON.parse(now)) === JSON.stringify(tvPosters)) return;
+    tvPosters = JSON.parse(now);
+    if (/^(#\/?)?$/.test(location.hash) && !(window.AxonPlayer && AxonPlayer.open())) route();
+  } catch (e) { /* next time */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshPosters(); });
 /** The pictures to try for a poster, best first. */
 function posterPics(m) {
   const id = String(m.id || '').split(':')[0], tt = /^tt\d{5,12}$/.test(id);
   const plain = tt ? `https://images.metahub.space/poster/medium/${id}/img` : '';
   const own = m.poster || '';
   if (m.posterShape === 'landscape') return [own, plain].filter(Boolean);
-  const custom = tt && pref('posterUrl') !== false ? posterLink().split('{imdb_id}').join(id).split('{id}').join(id) : '';
-  const l = pref('cleanPosters') !== false ? [custom, plain, own] : [custom, own, plain];
+  const custom = tt && posterOn() ? posterLink().split('{imdb_id}').join(id).split('{id}').join(id) : '';
+  const l = posterClean() ? [custom, plain, own] : [custom, own, plain];
   return [...new Set(l.filter(Boolean))];
 }
 /** A poster that wouldn't load: the next one to try, or none. */
@@ -1446,7 +1476,7 @@ async function discoverView(moodId) {
   view.innerHTML = `<div class="page"><h1 class="pagetitle">Discover</h1>
     <div class="homechips" id="dType" style="margin-top:6px"><button data-dt="movie">Films</button><button data-dt="tv">Series</button></div>
     <div class="dfilters" id="dFilters"></div>
-    ${tm ? '' : '<p class="faint small" style="margin-top:12px">Add a free TMDB key under Settings, Extras, to filter by streaming service, decade, rating and length.</p>'}
+    ${tm ? '' : '<p class="faint small" style="margin-top:12px">Add a free TMDB key under Settings, Accounts, to filter by streaming service, decade, rating and length.</p>'}
     <div class="grid" id="dgrid" style="margin-top:14px"></div><div id="dEnd" class="spin"></div></div>`;
   let gen = 0, page = 1, done = false, busy = false, seen = new Set();
   const card = (m) => `<a class="poster" href="#/tmdb/${m.kind}/${m.tmdbId}" title="${esc(m.name)}${m.year ? ' (' + m.year + ')' : ''}"><div class="ph">${pic(m.poster, '', m.name)}</div><div class="t">${esc(m.name)}</div></a>`;
@@ -1498,73 +1528,106 @@ async function tmdbOpen(kind, id) {
 }
 
 // ------------------------------------------------------------------ settings
+// Settings: the sections on the left and the one you're in on the right (on a phone, a list you tap into).
+const SET_ICONS = {
+  profiles: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17.5 14.500c2.3 0 3.7 1.3 4 3.5"/>',
+  appearance: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>',
+  playback: '<path d="M7 4.500v15l12-7.500z"/>',
+  episodes: '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M6 4.500h12"/>',
+  subs: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7 14.500h5M15 14.500h2M7 11h2M12 11h5"/>',
+  addons: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13.500v6M13.5 16.500h6"/>',
+  accounts: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l3 3"/>',
+  app: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+};
+const setSections = () => (profile && profile.kids ? [['profiles', 'Profiles', 'Switch profile']] : [
+  ['profiles', 'Profiles', 'Switch, add and edit'],
+  ['appearance', 'Appearance', 'Theme and posters'],
+  ['playback', 'Playback', 'Player, sources and quality'],
+  ['episodes', 'Episodes', 'Intros, recaps and what plays next'],
+  ['subs', 'Subtitles and sound', 'Languages and style'],
+  ['addons', 'Add-ons', 'Where films and series come from'],
+  ['accounts', 'Accounts', 'Axon, TorBox, Nuvio and keys'],
+  window.AxonDesktop ? ['app', 'Axon for Mac', 'Updates, the player and backup'] : ['app', 'Backup', "Bring over your TV's setup"],
+]);
+/** One setting: its name and what it does, with [ctl] on the right. */
+const setRow = (name, desc, ctl, id = '') => `<div class="srow"><${id ? `label for="${id}"` : 'div'} class="st"><b>${name}</b>${desc ? `<small>${desc}</small>` : ''}</${id ? 'label' : 'div'}>${ctl}</div>`;
+const setSwitch = (id, name, desc, on) => setRow(name, desc, `<input type="checkbox" class="switch" id="${id}" ${on ? 'checked' : ''}>`, id);
+const setPick = (id, name, desc, list, cur) => setRow(name, desc, `<select id="${id}">${list.map(([k, n]) => `<option value="${k}"${String(cur) === String(k) ? ' selected' : ''}>${n}</option>`).join('')}</select>`, id);
+const setGroup = (title, html, foot = '') => `<section class="sgroup">${title ? `<h2>${title}</h2>` : ''}<div class="card srows">${html}</div>${foot ? `<p class="faint small sfoot">${foot}</p>` : ''}</section>`;
+
+function posterRows() {
+  const mine = posterMine();
+  const state = mine ? setRow('Set on this device', tvPosters ? 'Different from your TV.' : 'Not the usual ones.', `<button class="btn small" id="posterTv">${tvPosters ? 'Same as TV' : 'Reset'}</button>`)
+    : tvPosters ? setRow('Same as your TV', 'Change them on the TV and they change here. Or choose something else below, just for here.', '<span class="badge ready">Copied</span>') : '';
+  const from = tvPosters && !mine ? `From your TV: ${posterSite()}` : 'Better Posters (btttr.cc)';
+  return state
+    + setSwitch('cleanPosters', 'Clean posters', "Every title uses its plain poster, so they all match. Off shows the add-on's own, some with ratings on them.", posterClean())
+    + setSwitch('posterUrl', 'Posters from a link', "Titles with an IMDb number get their poster from the link below. One that won't load uses the normal poster.", posterOn())
+    + `<div class="srow col"><label for="posterLink" class="st"><b>Poster link</b><small>Put {imdb_id} where the number goes.</small></label><input id="posterLink" class="txt" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(from)}" value="${esc(myPosterLink())}"><div class="msg" id="posterMsg"></div></div>`;
+}
+function setPane(sec) {
+  const kids = profile && profile.kids;
+  if (sec === 'profiles') {
+    return `<section class="sgroup"><div class="card list">${profiles.map((p, i) => `<div class="li">${avatar(p, 40)}<div class="grow"><b>${esc(p.name)}</b><small>${[p.id === profile.id ? 'Watching now' : '', p.kids ? 'Kids' : '', p.pin ? 'PIN' : ''].filter(Boolean).join(' · ')}</small></div>
+      ${p.id !== profile.id ? `<button class="btn small" data-sw="${i}">Switch</button>` : ''}${kids ? '' : `<button class="iconbtn" data-ed="${i}" aria-label="Edit ${esc(p.name)}">${icon.edit}</button>`}</div>`).join('')}
+      ${kids ? '' : `<button class="li add" id="addp">${icon.plus}<span>Add a profile</span></button>`}</div></section>`;
+  }
+  if (sec === 'appearance') {
+    return `<section class="sgroup"><h2>Theme</h2><div class="themes">${THEMES.map((t) => `<button class="theme" data-t="${t.id}" style="background:${t.bg}"><i style="background:linear-gradient(135deg,${t.a},${t.b})"></i><span>${t.name}</span></button>`).join('')}</div></section>
+      <div id="posterBox">${setGroup('Posters', posterRows())}</div>`;
+  }
+  if (sec === 'playback') {
+    const mac = !!window.AxonDesktop;
+    return setGroup('Player', `<div class="srow"><div class="st"><b>Play with</b><small>${mac ? "The Axon player plays every version: 4K, HDR, cinema sound, subtitles. This window's own player only plays some." : 'Lenna plays every version (4K, HDR, cinema sound). The browser only plays some.'} Axon saves where you stopped either way.</small></div>
+        <div class="seg" id="seg">${(mac ? [['mpv', 'Axon player'], ['browser', 'This window']] : [['lenna', 'Lenna'], ['browser', 'Browser']]).map(([k, n]) => `<button data-pl="${k}" class="${playerChoice() === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>`
+        + setSwitch('autoplay', 'Autoplay the best source', 'Play starts the best source straight away, trying the next if one fails. Off opens the list to choose from.', pref('autoplay') !== false))
+      + setGroup('Quality', setPick('pic', 'Picture', '', AxonSources.PICTURE, pref('picture')) + setPick('maxq', 'Highest quality', '', [[0, 'Best available'], [1080, '1080p'], [720, '720p']], Number(pref('maxq'))))
+      + setGroup('Choosing sources', setSwitch('allsrc', 'List sources on title pages', "Every ready source under Play, with its quality and size. On a series, press an episode to see that episode's.", showAllSources())
+        + setSwitch('same', 'Same source for the next episode', 'Starts with the add-on and quality that played last, so a series keeps its look.', pref('same') !== false)
+        + setSwitch('trusted', 'Prefer trusted release groups', "Good releases go up and known low-quality ones down, using TRaSH Guides' lists.", pref('trusted') !== false)
+        + setRow('What Axon has learned', 'Which add-ons and release groups start well on this device.', '<button class="btn small" id="statsReset">Forget</button>'));
+  }
+  if (sec === 'episodes') {
+    const how = [['off', 'Off'], ['button', 'Show a button'], ['auto', 'Skip by itself']];
+    return setGroup('Skipping', setPick('skipIntro', 'Skip intros', '', how, pref('skipIntro')) + setPick('skipRecap', 'Skip recaps', '', how, pref('skipRecap')), 'Timings come from IntroDB, a community list. Not every episode is in it.')
+      + setGroup('What plays next', setSwitch('nextep', 'Autoplay next episode', 'Starts after a 10 second countdown when the credits begin. Cancel stops it.', pref('nextep') !== false)
+        + setSwitch('suggest', 'Suggestions at the end', 'More to watch when a film or the last episode ends.', pref('suggest') !== false))
+      + setGroup('Spoilers', setSwitch('spoiler', 'Spoiler shield', "Blurs the pictures of episodes you haven't started and hides their stories until you press Show story.", pref('spoiler') === true));
+  }
+  if (sec === 'subs') {
+    return setGroup('Languages', setSwitch('subs', 'Subtitles on by themselves', 'For films and series, when there are some in your language.', pref('subs') !== false)
+        + setRow('Subtitle language', '', `<select id="subLang">${AxonPlayer.langOptions(pref('subLang') || 'en')}</select>`, 'subLang')
+        + setRow('Sound language', '', `<select id="audioLang">${AxonPlayer.langOptions(pref('audioLang') || '', 'As the file starts')}</select>`, 'audioLang'))
+      + setGroup('Subtitle style', `<div class="subprev"><span id="subPrev" style="${AxonPlayer.previewCss()}">This is how subtitles look.</span></div>${AxonPlayer.styleFields('st')}`, 'For text subtitles. Ones that carry their own look (some anime) keep it.');
+  }
+  if (sec === 'addons') {
+    return `<section class="sgroup"><div class="card list">${userAddons.map((a, i) => `<button class="li" data-ma="${i}"><div class="grow"><b>${esc(a.name)}${a.adult ? ' <span class="badge wait">Private</span>' : ''}</b><small>${esc([a.hasStreams !== false ? 'Sources' : '', a.hasCatalogs ? (catalogsAllowed(a) ? 'Catalogues on' : 'Catalogues off') + ' for this profile' : ''].filter(Boolean).join(' · '))}</small></div>${icon.edit}</button>`).join('')}
+      ${userAddons.length ? '' : `<div class="li"><div class="grow"><b>Torrentio</b><small>${tbKey ? 'Built in, with your TorBox key. Add your own add-on to use that instead.' : 'Needs your TorBox key, or add your own add-on.'}</small></div></div>`}
+      <button class="li add" id="adda">${icon.plus}<span>Add a Stremio add-on</span></button></div></section>
+      ${hasAdultAddons() ? `<section class="sgroup"><h2>Private</h2><div class="card list"><button class="li" id="apinset"><div class="grow"><b>Private catalogues</b><small>${adultUnlocked() ? 'Showing until you close Axon' : 'Hidden. Hold the Axon logo (or tap it 3 times) to show them'}</small></div>${icon.edit}</button></div></section>` : ''}`;
+  }
+  if (sec === 'accounts') {
+    return setGroup('Axon account', setRow('Signed in', `<span style="word-break:break-all">${esc(session.user.email)}</span>`, '<button class="btn small" id="out">Sign out</button>'), 'Signing out clears everything this device keeps. Your account, profiles and keys stay saved for next time.')
+      + setGroup('TorBox', setRow(tbKey ? 'Linked' : 'Not linked', 'Streams and downloads come from your TorBox account.', `<a class="btn small" href="#/torbox">${tbKey ? 'Change key' : 'Link TorBox'}</a>`))
+      + '<section class="sgroup"><h2>Nuvio</h2><div class="card" id="nuvioCard"></div></section>'
+      + `<section class="sgroup"><h2>TMDB and MDBList</h2><div class="card" id="extrasCard"><div class="faint small" style="margin-bottom:12px">Two free keys add cast photos, reviews, certificates and scores to title pages, and filters to Discover. They're kept encrypted in your account.</div>
+        <div class="field"><label for="tmdbKey">TMDB key ${tmdbKey ? '<span class="badge ready">Saved</span>' : ''}</label><input id="tmdbKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${tmdbKey ? 'Paste a new one to change it' : 'Free at themoviedb.org, under API settings'}"></div>
+        <div class="field"><label for="mdbKey">MDBList key ${mdbKey ? '<span class="badge ready">Saved</span>' : ''}</label><input id="mdbKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${mdbKey ? 'Paste a new one to change it' : 'Free at mdblist.com, for IMDb and Rotten Tomatoes scores'}"></div>
+        <div class="sbtns"><button class="btn" id="keysSave">Save keys</button>${tmdbKey || mdbKey ? '<button class="btn" id="keysClear">Remove both</button>' : ''}</div><div class="msg" id="keysMsg"></div></div></section>`;
+  }
+  return (window.AxonDesktop ? '<section class="sgroup"><h2>App and player</h2><div class="card srows" id="macCard"><div class="faint small">Checking…</div></div></section>' : '')
+    + setGroup('Backup', setRow('Restore from an Axon backup', 'Brings over what you set up on the TV: add-ons, your TorBox key, profiles, Watch later and Continue watching.', '<button class="btn small" id="bkrestore">Restore</button>'));
+}
 function settingsView() {
   setTab('settings');
-  const kids = profile && profile.kids;
-  view.innerHTML = `<div class="page narrow"><h1 class="pagetitle">Settings</h1>
-    <h2>Profiles</h2>
-    <div class="card list">${profiles.map((p, i) => `<div class="li">${avatar(p, 40)}<div class="grow"><b>${esc(p.name)}</b><small>${[p.id === profile.id ? 'Watching now' : '', p.kids ? 'Kids' : '', p.pin ? 'PIN' : ''].filter(Boolean).join(' · ')}</small></div>
-      ${p.id !== profile.id ? `<button class="btn small" data-sw="${i}">Switch</button>` : ''}${kids ? '' : `<button class="iconbtn" data-ed="${i}" aria-label="Edit ${esc(p.name)}">${icon.edit}</button>`}</div>`).join('')}
-      ${kids ? '' : `<button class="li add" id="addp">${icon.plus}<span>Add a profile</span></button>`}</div>
-    ${kids ? '' : `
-    <h2>Theme</h2>
-    <div class="themes">${THEMES.map((t) => `<button class="theme" data-t="${t.id}" style="background:${t.bg}"><i style="background:linear-gradient(135deg,${t.a},${t.b})"></i><span>${t.name}</span></button>`).join('')}</div>
-    <h2>Posters</h2>
-    <div class="card">
-      <label class="toggle"><input type="checkbox" id="cleanPosters" ${pref('cleanPosters') !== false ? 'checked' : ''}><span>Clean posters<small>Every film and series uses its plain poster, so they all match. Some add-ons print ratings or labels on theirs; turn off to show those.</small></span></label>
-      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="posterUrl" ${pref('posterUrl') !== false ? 'checked' : ''}><span>Posters from a link<small>Every title with an IMDb number gets its poster from the link below, Better Posters (btttr.cc) unless you change it. One that won't load uses the normal poster.</small></span></label>
-      <div class="field" style="margin-top:14px"><label for="posterLink">Poster link</label><input id="posterLink" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(POSTER_LINK)}" value="${esc(posterLink() === POSTER_LINK ? '' : posterLink())}"></div>
-      <div class="faint small">Put {imdb_id} where the number goes. Empty goes back to Better Posters. The link stays on this device.</div><div class="msg" id="posterMsg"></div></div>
-    <h2>Sources</h2>
-    <div class="card list">${userAddons.map((a, i) => `<button class="li" data-ma="${i}"><div class="grow"><b>${esc(a.name)}${a.adult ? ' <span class="badge wait">Private</span>' : ''}</b><small>${esc([a.hasStreams !== false ? 'Sources' : '', a.hasCatalogs ? (catalogsAllowed(a) ? 'Catalogues on' : 'Catalogues off') + ' for this profile' : ''].filter(Boolean).join(' · '))}</small></div>${icon.edit}</button>`).join('')}
-      ${userAddons.length ? '' : `<div class="li"><div class="grow"><b>Torrentio</b><small>${tbKey ? 'Built in, with your TorBox key. Add your own add-on to use that instead.' : 'Needs your TorBox key, or add your own add-on.'}</small></div></div>`}
-      <button class="li add" id="adda">${icon.plus}<span>Add a Stremio add-on</span></button>
-      ${hasAdultAddons() ? `<button class="li" id="apinset"><div class="grow"><b>Private catalogues</b><small>${adultUnlocked() ? 'Showing until you close Axon' : 'Hidden. Hold the Axon logo (or tap it 3 times) to show them'}</small></div>${icon.edit}</button>` : ''}</div>
-    <h2>Playback</h2>
-    <div class="card"><div class="seg" id="seg">${(window.AxonDesktop ? [['mpv', 'Axon player'], ['browser', 'This window']] : [['lenna', 'Lenna'], ['browser', 'Browser']]).map(([k, n]) => `<button data-pl="${k}" class="${playerChoice() === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-      <div class="faint small" style="margin-top:10px">${window.AxonDesktop ? "The Axon player opens in its own window and plays every version: 4K, HDR, cinema sound, subtitles. Axon saves where you stopped. This window's own player only plays some versions." : 'Lenna plays every version (4K, HDR, cinema sound) and Axon saves where you stopped when you close it. The browser only plays some versions.'}</div>
-      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="allsrc" ${showAllSources() ? 'checked' : ''}><span>Show every ready source on title pages<small>A list under Play with quality, size and where it's from. Tap one to play it. On a series, tapping an episode shows that episode's sources.</small></span></label>
-      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="autoplay" ${pref('autoplay') !== false ? 'checked' : ''}><span>Autoplay the best source<small>Play and episodes start the best source straight away, trying the next if one fails. Off: they open the list of sources to choose from.</small></span></label>
-      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="same" ${pref('same') !== false ? 'checked' : ''}><span>Same source for the next episode<small>Starts with the same add-on and quality that played last, so a series keeps its look.</small></span></label>
-      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="trusted" ${pref('trusted') !== false ? 'checked' : ''}><span>Prefer trusted release groups<small>Nudges good releases up and known low-quality ones down, using TRaSH Guides' lists.</small></span></label>
-      <div class="field" style="margin-top:16px"><label for="pic">Picture</label><select id="pic">${AxonSources.PICTURE.map(([k, n]) => `<option value="${k}"${pref('picture') === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
-      <div class="field"><label for="maxq">Highest quality</label><select id="maxq">${[[0, 'Best available'], [1080, '1080p'], [720, '720p']].map(([k, n]) => `<option value="${k}"${Number(pref('maxq')) === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
-      <button class="btn block" id="statsReset">Forget how sources did here</button>
-      <div class="faint small" style="margin-top:8px">Axon learns which add-ons and release groups start well on this device and nudges them up, and the ones that fail down.</div></div>
-    <h2>Episodes and endings</h2>
-    <div class="card">
-      <div class="field"><label for="skipIntro">Skip intros</label><select id="skipIntro">${[['off', 'Off'], ['button', 'Show a button'], ['auto', 'Skip by itself']].map(([k, n]) => `<option value="${k}"${pref('skipIntro') === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
-      <div class="field"><label for="skipRecap">Skip recaps</label><select id="skipRecap">${[['off', 'Off'], ['button', 'Show a button'], ['auto', 'Skip by itself']].map(([k, n]) => `<option value="${k}"${pref('skipRecap') === k ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
-      <div class="faint small">Intro, recap and credits timings come from IntroDB, a community list. Not every episode is in it.</div>
-      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="nextep" ${pref('nextep') !== false ? 'checked' : ''}><span>Autoplay next episode<small>When the credits start (or the episode ends), the next one starts after a 10 second countdown. Cancel stops it.</small></span></label>
-      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="suggest" ${pref('suggest') !== false ? 'checked' : ''}><span>Suggestions at the end<small>When a film or the last episode ends, shows more to watch.</small></span></label>
-      <label class="toggle" style="margin-top:14px"><input type="checkbox" id="spoiler" ${pref('spoiler') === true ? 'checked' : ''}><span>Spoiler shield<small>Blurs the pictures of episodes you haven't started and hides their stories until you tap Show story.</small></span></label></div>
-    <h2>Subtitles and sound</h2>
-    <div class="card">
-      <label class="toggle"><input type="checkbox" id="subs" ${pref('subs') !== false ? 'checked' : ''}><span>Subtitles on for films and series<small>Turns subtitles on by themselves when there are some in your language.</small></span></label>
-      <div class="field" style="margin-top:14px"><label for="subLang">Subtitle language</label><select id="subLang">${AxonPlayer.langOptions(pref('subLang') || 'en')}</select></div>
-      <div class="field"><label for="audioLang">Sound language</label><select id="audioLang">${AxonPlayer.langOptions(pref('audioLang') || '', 'As the file starts')}</select></div>
-      ${AxonPlayer.styleFields('st')}
-      <div class="subprev"><span id="subPrev" style="${AxonPlayer.previewCss()}">This is how subtitles look.</span></div>
-      <div class="faint small">Applies to text subtitles. Ones that carry their own look (some anime) keep it.</div></div>
-    ${window.AxonDesktop ? '<h2>Axon for Mac</h2><div class="card" id="macCard"><div class="faint small">Checking…</div></div>' : ''}
-    <h2>TorBox</h2>
-    <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><div><b>${tbKey ? 'Linked' : 'Not linked'}</b><div class="faint small">Streams and downloads come from your TorBox account.</div></div>${tbKey ? '<span class="badge ready">Ready</span>' : ''}</div>
-      <a class="btn block" style="margin-top:14px" href="#/torbox">${tbKey ? 'Change TorBox key' : 'Link TorBox'}</a></div>
-    <h2>Extras</h2>
-    <div class="card" id="extrasCard"><div class="faint small" style="margin-bottom:12px">Two free keys add cast photos, reviews, certificates and scores to title pages, and filters (streaming service, decade, rating) to Discover. They're kept encrypted in your account like the TorBox key.</div>
-      <div class="field"><label for="tmdbKey">TMDB key ${tmdbKey ? '<span class="badge ready">Saved</span>' : ''}</label><input id="tmdbKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${tmdbKey ? 'Paste a new one to change it' : 'Free at themoviedb.org, under API settings'}"></div>
-      <div class="field"><label for="mdbKey">MDBList key ${mdbKey ? '<span class="badge ready">Saved</span>' : ''}</label><input id="mdbKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${mdbKey ? 'Paste a new one to change it' : 'Free at mdblist.com, for IMDb and Rotten Tomatoes scores'}"></div>
-      <button class="btn block" id="keysSave">Save keys</button>${tmdbKey || mdbKey ? '<button class="btn block" id="keysClear" style="margin-top:8px">Remove both keys</button>' : ''}<div class="msg" id="keysMsg"></div></div>
-    <h2>Nuvio</h2>
-    <div class="card" id="nuvioCard"></div>
-    <h2>Backup</h2>
-    <div class="card"><div class="faint small" style="margin-bottom:12px">Bring over what you set up on the TV: add-ons, your TorBox key, profiles, Watchlist and Continue watching.</div><button class="btn block" id="bkrestore">Restore from an Axon backup</button></div>
-    <h2>Account</h2>
-    <div class="card"><div class="faint small">Signed in as</div><div style="font-weight:600;margin-bottom:14px;word-break:break-all">${esc(session.user.email)}</div>
-      <button class="btn block" id="out">Sign out of this device</button></div>
-    <p class="faint small" style="margin-top:14px">Signing out clears everything this browser keeps. Your account, profiles and TorBox key stay saved for next time.</p>`}
-  </div>`;
+  const list = setSections();
+  const want = (/^#\/settings\/([a-z]+)/.exec(location.hash) || [])[1];
+  const picked = list.find((x) => x[0] === want);
+  const [sec, title] = picked || list[0];
+  const ic = (k) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SET_ICONS[k]}</svg>`;
+  view.innerHTML = `<div class="page setpage${picked ? ' in' : ''}"><h1 class="pagetitle setmain">Settings</h1>
+    <div class="setwrap"><nav class="setnav" aria-label="Settings sections">${list.map(([k, n, d]) => `<a href="#/settings/${k}" class="${k === sec ? 'on' : ''}"${k === sec ? ' aria-current="page"' : ''}>${ic(k)}<span>${n}<small>${d}</small></span></a>`).join('')}</nav>
+    <div class="setpane"><a class="setback" href="#/settings">‹ Settings</a><h1 class="settitle">${title}</h1>${setPane(sec)}</div></div></div>`;
   let current = null;
   try { current = localStorage.getItem('axon.theme.' + profile.id) || 'aurora'; } catch (e) { current = 'aurora'; }
   view.querySelectorAll('.theme').forEach((b) => {
@@ -1585,15 +1648,10 @@ function settingsView() {
   const aps = $('apinset'); if (aps) aps.onclick = () => adultLockSheet();
   view.querySelectorAll('[data-ma]').forEach((b) => b.onclick = () => addonManage(userAddons[Number(b.dataset.ma)]));
   const as = $('allsrc'); if (as) as.onchange = () => setShowAllSources(as.checked);
-  for (const n of ['autoplay', 'same', 'trusted', 'spoiler', 'nextep', 'suggest', 'subs', 'cleanPosters', 'posterUrl']) { const el = $(n); if (el) el.onchange = () => setPref(n, el.checked); }
+  for (const n of ['autoplay', 'same', 'trusted', 'spoiler', 'nextep', 'suggest', 'subs']) { const el = $(n); if (el) el.onchange = () => setPref(n, el.checked); }
   for (const n of ['skipIntro', 'skipRecap', 'subLang', 'audioLang']) { const el = $(n); if (el) el.onchange = () => setPref(n, el.value); }
   if ($('stSize')) AxonPlayer.wireStyle('st', () => { $('subPrev').style.cssText = AxonPlayer.previewCss(); });
-  const pl = $('posterLink'); if (pl) pl.onchange = () => {
-    const v = pl.value.trim();
-    if (v && !posterLinkOk(v)) { msg($('posterMsg'), 'err', 'That link needs to start with https:// and have {imdb_id} in it.'); return; }
-    try { if (v) localStorage.setItem('axon.posterLink', v); else localStorage.removeItem('axon.posterLink'); } catch (e) {}
-    msg($('posterMsg'), 'ok', v ? 'Saved. Posters come from your link.' : 'Back to Better Posters.');
-  };
+  wirePosters();
   const pic = $('pic'); if (pic) pic.onchange = () => setPref('picture', pic.value);
   const mq = $('maxq'); if (mq) mq.onchange = () => setPref('maxq', Number(mq.value));
   const ks = $('keysSave');
@@ -2415,7 +2473,7 @@ async function fetchStreamsFresh(item) {
   if (film && tbKey && !givers.some((a) => !a.adult)) givers.push(torrentio);
   const inline = inlineStreams.get(item.id) || [];
   if (!givers.length && !inline.length) {
-    const e = new Error(item.aid ? "This add-on only lists titles; none of your add-ons give links for them. Add one that does (Settings → Sources)." : 'Add a source first: your TorBox key or a Stremio add-on (Settings → Sources).');
+    const e = new Error(item.aid ? "This add-on only lists titles; none of your add-ons give links for them. Add one that does (Settings, Add-ons)." : 'Add a source first: your TorBox key or a Stremio add-on (Settings, Add-ons).');
     e.friendly = true; throw e;
   }
   const results = await Promise.allSettled(givers.map((a) =>
@@ -2790,20 +2848,31 @@ async function ensurePlayer(label, retry) {
   });
 }
 /** Settings, Axon for Mac: the player, and this app's own updates. */
+/** The poster settings: what's chosen here, or the TV's again. */
+function wirePosters() {
+  const again = () => { const b = $('posterBox'); if (b) { b.innerHTML = setGroup('Posters', posterRows()); wirePosters(); } };
+  for (const n of ['cleanPosters', 'posterUrl']) { const el = $(n); if (el) el.onchange = () => { setPref(n, el.checked); again(); }; }
+  const same = $('posterTv'); if (same) same.onclick = () => { posterReset(); again(); toast(tvPosters ? 'Same as your TV' : 'Back to the usual posters'); };
+  const pl = $('posterLink'); if (pl) pl.onchange = () => {
+    const v = pl.value.trim();
+    if (v && !posterLinkOk(v)) { msg($('posterMsg'), 'err', 'That link needs to start with https:// and have {imdb_id} in it.'); return; }
+    try { if (v) localStorage.setItem('axon.posterLink', v); else localStorage.removeItem('axon.posterLink'); } catch (e) {}
+    again(); toast('Saved');
+  };
+}
+
 async function macCard() {
   const box = $('macCard'); if (!box) return;
   const [st, me] = await Promise.all([window.AxonDesktop.status(), window.AxonDesktop.info()]);
   if (!$('macCard')) return;
-  const row = 'display:flex;align-items:center;justify-content:space-between;gap:10px';
   // Playing inside the Axon window (beta): needs this app build to support it, and a library of about 45 MB.
   const D = window.AxonDesktop, err = D.embedError();
   const embedRow = D.supportsEmbed()
-    ? `<label class="toggle" style="margin-top:14px"><input type="checkbox" id="macEmbed" ${D.embedWanted() && st.lib ? 'checked' : ''}><span>Play inside the Axon window (beta)<small>The video plays inside Axon, under its own controls, instead of in a separate window. ${st.lib ? '' : 'Turning it on downloads about 45 MB, once. '}If it can't work on your Mac, Axon goes back to the player window by itself.${err ? ' It last failed with: ' + esc(err) : ''}</small></span></label>`
-    : '<div class="faint small" style="margin-top:14px">Playing inside the Axon window (beta) needs the newest Axon for Mac: choose Check for updates.</div>';
-  box.innerHTML = `<div style="${row}"><div><b>Video player</b><div class="faint small">${st.installed ? esc(st.version || 'Installed') : 'Not downloaded yet'}</div></div>${st.installed ? '<span class="badge ready">Ready</span>' : '<button class="btn small" id="macGet">Download</button>'}</div>
-    ${embedRow}
-    <div style="${row};margin-top:14px"><div><b>Axon for Mac</b><div class="faint small">${me.build ? 'Build ' + me.build : 'Built by hand'}</div></div><button class="btn small" id="macCheck">Check for updates</button></div>
-    <div class="msg" id="macMsg"></div>`;
+    ? setSwitch('macEmbed', 'Play inside the Axon window (beta)', `Instead of in a separate window. ${st.lib ? '' : 'Turning it on downloads about 45 MB, once. '}If it can't work on your Mac, Axon goes back to the player window by itself.${err ? ' It last failed with: ' + esc(err) : ''}`, D.embedWanted() && st.lib)
+    : setRow('Play inside the Axon window (beta)', 'Needs the newest Axon for Mac: choose Check for updates.', '');
+  box.innerHTML = setRow('Updates', me.build ? 'You have build ' + me.build + '.' : 'Built by hand', '<button class="btn small" id="macCheck">Check for updates</button>')
+    + setRow('Video player', st.installed ? esc(st.version || 'Installed') : 'Not downloaded yet', st.installed ? '<span class="badge ready">Ready</span>' : '<button class="btn small" id="macGet">Download</button>')
+    + embedRow + '<div class="msg" id="macMsg"></div>';
   const em = $('macEmbed');
   if (em) em.onchange = async () => {
     if (!em.checked) { D.setEmbedWanted(false); await macCard(); return; }
@@ -3195,7 +3264,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 34;
+const VERSION = 35;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
