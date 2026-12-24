@@ -136,7 +136,16 @@ class BackupGuideTest {
         db.openHelper.writableDatabase.apply {
             execSQL("DROP TABLE guide_map")
             execSQL("DROP TABLE guide_channels")
-            execSQL("ALTER TABLE channels DROP COLUMN ownEpgId")
+            // The channels table as it was: made again without the new column, with its row and indexes.
+            fun strings(q: String) = query(q).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+            val make = strings("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'channels'").single()
+            val indexes = strings("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'channels' AND sql IS NOT NULL")
+            val cut = make.replace(Regex(",\\s*`ownEpgId` TEXT"), "")
+            assertTrue(cut != make)
+            execSQL("DROP TABLE channels")
+            execSQL(cut)
+            indexes.forEach { execSQL(it) }
+            execSQL("INSERT INTO channels (playlistId, number, name, streamUrl, epgId) VALUES ($p, 1, 'BBC One', 's1', 'bbc1')")
             version = 12
         }
         db.close()
