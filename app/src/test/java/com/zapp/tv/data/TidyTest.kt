@@ -38,12 +38,26 @@ class TidyTest {
     @Test
     fun leavesOutWhatIsntAChannel() {
         assertNull(read("#### CHRISTMAS ᴿᴬᵂ ####"))
-        assertNull(read("UK: DAZN PPV 12"))
-        assertNull(read("- NO EVENT STREAMING - | 8K EXCLUSIVE | US: ESPN+ PPV 622"))
-        assertNull(read("ADULT: SOMETHING ᴿᴬᵂ"))
+        assertNull(read("ENDED | A vs B"))
         assertEquals(Tidy.Genre.Always, read("UK: 24/7 FRIENDS")!!.genre)
         assertEquals(Tidy.Genre.Events, read("UK: PL REPLAY 3")!!.genre)
         assertEquals(Tidy.Genre.Kids, read("DE: SOMETHING", "DE| KINDER")!!.genre)
+    }
+
+    @Test
+    fun eventsAndAdultHaveTheirOwnSections() {
+        val on = read("US (ESPN+ 367) | SEC Network +: E Texas A&M vs. #2 Texas (E Texas A&M vs. #2 Texas) (2026-12-29 20:00:15)")!!
+        val idle = read("- NO EVENT STREAMING - | 8K EXCLUSIVE | US: ESPN+ PPV 622")!!
+        assertEquals(Tidy.Genre.Ppv, on.genre)
+        assertTrue(on.name, on.name.startsWith("SEC Network") && on.name.endsWith("ESPN+ 367"))
+        assertEquals("ESPN+ PPV 622 (no event)", idle.name)
+        assertEquals("US", ChannelTags.country("- NO EVENT STREAMING - | 8K EXCLUSIVE | US: ESPN+ PPV 622", null))
+        assertEquals("UK", ChannelTags.country("NO EVENT STREAMING NOW - | 8K EXCLUSIVE | GB: DAZN PPV 7", null))
+        assertTrue(on.place < idle.place)
+        assertEquals("DAZN PPV 12", read("UK: DAZN PPV 12 ᴿᴬᵂ")!!.name)
+        assertFalse(read("UK: DAZN PPV 12")!!.look == read("UK: DAZN PPV 13")!!.look)
+        assertEquals(Tidy.Genre.Adult, read("ADULT: SOMETHING ᴿᴬᵂ")!!.genre)
+        assertFalse(read("US: ADULT SWIM HD")!!.genre == Tidy.Genre.Adult)
     }
 
     @Test

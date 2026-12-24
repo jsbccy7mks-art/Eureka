@@ -56,6 +56,9 @@ object GuideMatch {
         return n.replace(Regex("\\s+"), " ").trim(' ', '|', ':', '-', '•', '*', '#')
     }
 
+    /** [name] without its picture marks ("HD", "RAW"), the rest as it is. */
+    internal fun unmarked(name: String): String = quality.replace(name, " ").replace(Regex("\\s+"), " ").trim()
+
     private class Name(val words: List<String>, val shift: Int) {
         val key: String get() = finish(words)
     }

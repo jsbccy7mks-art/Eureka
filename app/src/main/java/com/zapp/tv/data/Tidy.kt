@@ -10,12 +10,12 @@ import java.text.Normalizer
  */
 object Tidy {
     /** Raised whenever the rules change, so the list is made again. */
-    const val VERSION = 1
+    const val VERSION = 2
 
     /** What a channel is about, in the order the lists come. */
     enum class Genre(val label: String) {
         Entertainment("Entertainment"), Films("Films"), Sport("Sport"), News("News"), Kids("Kids"), Documentaries("Documentaries"),
-        Music("Music"), Locals("Local stations"), Radio("Radio"), Events("Events and replays"), Always("24/7 channels"), Other("Other"),
+        Music("Music"), Locals("Local stations"), Ppv("PPV and events"), Events("Replays"), Always("24/7 channels"), Radio("Radio"), Other("Other"), Adult("Adult"),
     }
 
     /** What a channel's name says. */
@@ -34,6 +34,15 @@ object Tidy {
     )
 
     const val UNKNOWN = 100_000
+
+    /** Adult channels have a section of their own, last, whatever country they're from. */
+    const val ADULT = "XX"
+
+    fun countryLabel(code: String): String = when (code) {
+        "" -> "Other countries"
+        ADULT -> "Adult"
+        else -> ChannelTags.countryName(code)
+    }
 
     // ------------------------------------------------------------------ the UK's own channels, in order
 
@@ -100,11 +109,36 @@ object Tidy {
     // ------------------------------------------------------------------ what a name is about
 
     private val divider = Regex("#{2,}|={3,}|\\*{3,}|_{3,}|-{4,}|[▬━─═]{2,}|[★☆✦]{3,}")
-    private val nothingOn = Regex("(?i)no event|^\\s*(?:ended|end|next)\\s*\\|")
-    private val adult = Regex("(?i)\\b(?:adults?|xxx|porn|18\\+|playboy|hustler|brazzers|redlight)\\b|^\\s*xx\\s*[:|]")
-    // A slot that is only filled when there's an event: "DAZN PPV 12", "ESPN PLUS 99 PPV", "MONO MAX EVENT 3".
-    private val slot = Regex("(?i)^[^|]*\\b(?:ppv|events?|game pass|match)\\b\\s*(?:\\|\\s*match\\s*)?\\d*\\s*-?\\s*$|^[^|]*\\b(?:ppv|event)\\b\\s*\\d+\\s*[-|:]?\\s*$")
-    private val events = Regex("(?i)\\bppv\\b|\\bevents?\\b|\\breplay\\b|\\bhighlights\\b|red button|\\bbbc stream\\b|game ?pass|\\bflo\\s?college|\\bflsp\\b|\\bnfhs\\b|\\bespn ?(?:\\+|plus)\\s*\\d|\\bv(?:s|\\.)\\s|\\d{2}:\\d{2}")
+    private val over = Regex("(?i)^\\s*(?:ended|end)\\s*\\|")
+    private val noEvent = Regex("(?i)\\s*-?\\s*no event(?: streaming)?(?: now)?\\s*-?\\s*")
+    private val adult = Regex("(?i)\\b(?:adults?(?!\\s*swim)|xxx|porn|18\\+|playboy|hustler|brazzers|redlight)\\b|^\\s*xx\\s*[:|]")
+    // A slot named only by its number, with no word on what's in it: "DAZN PPV 12", "MONO MAX EVENT 3".
+    private val slot = Regex("(?i)^[^|]*\\b(?:ppv|events?|game pass|match)\\b\\s*(?:\\|\\s*match\\s*)?\\d*\\s*-?\\s*$|^[^|]*\\b(?:dazn|amazon|espn plus)\\s*\\d+\\s*ppv\\s*$")
+    private val ppv = Regex("(?i)\\bppv\\b|no event|\\bevents?\\s*\\d+|\\bgame ?pass\\b|\\bflo\\s?college|\\bflsp\\b|\\bnfhs\\b|\\bespn ?(?:\\+|plus)\\s*\\d|\\bv(?:s|\\.)\\s|\\d{2}:\\d{2}|^\\s*(?:next|uefa|setanta)\\s*\\|")
+    private val events = Regex("(?i)\\breplay\\b|\\bhighlights\\b|red button|\\bbbc stream\\b")
+    private val stamp = Regex("\\s*\\((?:\\d{4}-\\d{2}-\\d{2}[^)]*)\\)")
+    private val exclusive = Regex("(?i)^\\s*(?:\\d+k )?exclusive\\s*$")
+    private val countryMark = Regex("^\\s*([A-Za-z]{2,4})\\s*(?::\\s*|(?=\\())")
+
+    private fun withoutCountry(part: String): String =
+        countryMark.find(part)?.takeIf { ChannelTags.isCode(it.groupValues[1]) || it.groupValues[1].uppercase() in setOf("MENA", "ARG", "TS", "MA") }?.let { part.substring(it.range.last + 1) } ?: part
+
+    /** "US (ESPN+ 367) | SEC Network: A vs. B (2026-12-29 20:00)" as "SEC Network: A vs. B  ·  ESPN+ 367", and whether there's anything on it. */
+    private fun eventName(whole: String): Pair<String, Boolean> {
+        val idle = noEvent.containsMatchIn(whole)
+        val parts = noEvent.replace(whole, " ").split('|').map { stamp.replace(it, "").trim() }
+            .filter { p -> p.any { it.isLetterOrDigit() } && !exclusive.matches(p) }
+            .map { part -> nicer(GuideMatch.unmarked(withoutCountry(part))).let { p -> if (p.startsWith("(") && p.indexOf(')') == p.length - 1) p.drop(1).dropLast(1) else p } }
+            .filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return "" to false
+        if (idle) return "${parts.last()} (no event)" to false
+        // A slot with nothing written on it: "(FLSP 288) |  (2098-12-31 08:06:13)".
+        if (parts.size == 1 && stamp.containsMatchIn(whole) && '|' in whole) return parts[0] to false
+        // "A vs B (A vs B)" says it twice.
+        val what = parts.last().let { p -> Regex("^(.*?)\\s*\\(([^()]*)\\)$").find(p)?.takeIf { it.groupValues[1].endsWith(it.groupValues[2].trim()) || it.groupValues[2].contains(" vs") }?.groupValues?.get(1) ?: p }
+        return (if (parts.size > 1) "$what  ·  ${parts.first()}" else what) to true
+    }
+
     // A club's own slot: "EPL ARSENAL", "LA LIGA - BARCELONA".
     private val club = Regex("(?i)^(?:epl\\b(?!.*bein)|efl\\b|(?:la liga|serie a|bundesliga|ligue 1) - )")
     private val always = Regex("(?i)24/7|\\bsky mix \\w+ (?:\\d+|info)|\\bseries? info$|\\b(?:netflix|apple tv\\+?|prime video|iplayer|hbo|disney\\+?)\\s+(?:series?|premiere|movies?)\\b|reality show \\d|every night!?$")
@@ -137,7 +171,7 @@ object Tidy {
 
     private val keepUpper = setOf(
         "bbc", "itv", "cnn", "tnt", "mtv", "mutv", "lfc", "gb", "cbbc", "hgtv", "dmax", "tlc", "qvc", "s4c", "rte", "utv", "stv", "nfl", "nba", "ufc", "wwe", "espn", "amc", "cbs", "nbc", "abc", "hbo", "pbs",
-        "usa", "us", "uk", "tv", "id", "ppv", "dazn", "dw", "rt", "nhl", "mlb", "vh1", "tcm", "cnbc", "ndtv", "bet", "cmt", "epl", "efl", "aew", "nxt", "csi", "ncis", "afc", "fc", "cw", "abc", "hln", "oan", "ifc", "gsn", "own", "lmn", "fyi", "aka", "ii", "iii", "tsn", "ctv", "cbc", "bfbs", "gbc", "jml", "fxx", "fx", "aaj", "ary", "atn", "ptc", "b4u", "zdf", "ard", "rtl", "tf1", "ytv", "nesn", "msnbc", "ahc", "bfm", "ssc", "mbc", "osn", "edm", "ci", "ni",
+        "usa", "us", "uk", "tv", "id", "ppv", "dazn", "dw", "rt", "nhl", "mlb", "vh1", "tcm", "cnbc", "ndtv", "bet", "cmt", "epl", "efl", "aew", "nxt", "csi", "ncis", "afc", "fc", "flsp", "spfl", "nfhs", "mxgp", "mls", "ncaa", "cw", "abc", "hln", "oan", "ifc", "gsn", "own", "lmn", "fyi", "aka", "ii", "iii", "tsn", "ctv", "cbc", "bfbs", "gbc", "jml", "fxx", "fx", "aaj", "ary", "atn", "ptc", "b4u", "zdf", "ard", "rtl", "tf1", "ytv", "nesn", "msnbc", "ahc", "bfm", "ssc", "mbc", "osn", "edm", "ci", "ni",
     )
 
     /** "SKY SPORTS F1" as "Sky Sports F1"; a name that isn't shouted is left as it is. */
@@ -206,14 +240,26 @@ object Tidy {
     // A provider's own label before a channel whose country is known: "NOW: SKY SPORTS F1", "VIP: ...".
     private val mine = Regex("(?i)^[^A-Za-z0-9]*(?:now|vip|sky|sports?|new)\\s*[:|]\\s*")
 
-    /** What [name] is, or null for something that isn't a channel to list: a heading, an empty event slot, or adult. */
+    /** What [name] is, or null for something that isn't a channel to list: a heading, or an event that's over. */
     fun read(name: String, group: String?, country: String?): Parsed? {
         val whole = Normalizer.normalize(name, Normalizer.Form.NFKC)
-        if (divider.containsMatchIn(whole) || nothingOn.containsMatchIn(whole) || adult.containsMatchIn(whole) || (group != null && adult.containsMatchIn(group))) return null
+        if (divider.containsMatchIn(whole) || over.containsMatchIn(whole)) return null
+        if (adult.containsMatchIn(whole) || (group != null && adult.containsMatchIn(group))) {
+            val bare = GuideMatch.plain(whole.replace(Regex("(?i)^[^A-Za-z0-9]*(?:adults?|xxx?|18\\+)\\s*[:|]\\s*"), ""))
+            val key = GuideMatch.key(bare).ifEmpty { return null }
+            return Parsed("$ADULT|$key", nicer(bare).ifBlank { bare }, Genre.Adult, UNKNOWN, qualityOf(whole), null)
+        }
         val said = if (country == null) name else mine.replace(whole, "")
         val plain = GuideMatch.plain(said)
-        if (plain.isBlank() || slot.containsMatchIn(plain)) return null
+        if (plain.isBlank()) return null
         val quality = qualityOf(whole)
+        // Event slots are each their own, by their whole name: those with something on first.
+        if (ppv.containsMatchIn(whole)) {
+            val (shown, on) = eventName(whole)
+            if (shown.isEmpty()) return null
+            val waiting = !on || slot.containsMatchIn(plain)
+            return Parsed((country ?: "?") + "|ppv|" + whole.lowercase().filter { it.isLetterOrDigit() || it == '+' }, shown, Genre.Ppv, UNKNOWN + if (waiting) 1_000 else 0, quality, null)
+        }
         val prefix = mark.find(whole)?.groupValues?.get(1)?.trim()?.lowercase().orEmpty()
 
         var (words, shift) = GuideMatch.wordsOf(said)

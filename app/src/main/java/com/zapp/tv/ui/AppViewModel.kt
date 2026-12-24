@@ -537,15 +537,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             } else if (tidy) {
                 combine(repo.tidy.counts(pid), repo.favoriteCount(pid), openCountryFlow) { counts, favs, open ->
                     val countries = counts.groupBy { it.country }.mapValues { (_, l) -> l.sumOf { it.total } }.toList()
-                        .sortedWith(compareBy<Pair<String, Int>>({ if (it.first == "UK") 0 else if (it.first.isEmpty()) 2 else 1 }, { -it.second }))
+                        .sortedWith(compareBy<Pair<String, Int>>({ if (it.first == "UK") 0 else if (it.first == com.zapp.tv.data.Tidy.ADULT) 3 else if (it.first.isEmpty()) 2 else 1 }, { -it.second }))
                     buildList {
                         add(CategoryItem(RECENT, "Recently watched", -1))
                         add(CategoryItem(FAVORITES, "Favourites", favs))
                         for ((code, total) in countries) {
-                            val name = if (code.isEmpty()) "Other countries" else ChannelTags.countryName(code)
+                            val name = com.zapp.tv.data.Tidy.countryLabel(code)
                             add(CategoryItem(com.zapp.tv.data.Tidy.headingId(code), name, total, open = open == code))
                             if (open != code) continue
                             add(CategoryItem(com.zapp.tv.data.Tidy.id(code, null), "All", total, inside = true))
+                            if (code == com.zapp.tv.data.Tidy.ADULT) continue
                             val byGenre = counts.filter { it.country == code }.associate { it.category to it.total }
                             for (g in com.zapp.tv.data.Tidy.Genre.entries) byGenre[g.ordinal]?.let { add(CategoryItem(com.zapp.tv.data.Tidy.id(code, g), g.label, it, inside = true)) }
                         }
@@ -781,8 +782,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             if (s.listId == categoryId) return
             val country = com.zapp.tv.data.Tidy.countryOf(categoryId)
             val genre = com.zapp.tv.data.Tidy.genreOf(categoryId)
-            settings.tidyCountry = country
-            settings.tidyGenre = genre?.name.orEmpty()
+            // Live TV never opens on the adult section: it goes back to where you were before it.
+            if (country != com.zapp.tv.data.Tidy.ADULT) {
+                settings.tidyCountry = country
+                settings.tidyGenre = genre?.name.orEmpty()
+            }
             scopeFlow.value = s.copy(categoryId = null, country = country, genre = genre)
             return
         }

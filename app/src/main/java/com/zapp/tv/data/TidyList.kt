@@ -91,7 +91,7 @@ class TidyList(private val db: AppDatabase) {
         }
         val out = ArrayList<TidyChannel>()
         // A country at a time: its well-known channels in their usual order, then the rest as the provider has them.
-        groups.values.groupBy { it[0].s.country.orEmpty() }.forEach { (country, channels) ->
+        groups.values.groupBy { if (it[0].p.genre == Tidy.Genre.Adult) Tidy.ADULT else it[0].s.country.orEmpty() }.forEach { (country, channels) ->
             // Versions can disagree on what a channel is about (they're in different groups): most of them decide.
             val sorted = channels.map { v -> v to v.groupingBy { it.p.genre }.eachCount().maxByOrNull { it.value }!!.key }
                 .sortedWith(compareBy({ it.second.ordinal }, { it.first[0].p.place }, { it.first[0].s.playlistId }, { it.first[0].s.number }))

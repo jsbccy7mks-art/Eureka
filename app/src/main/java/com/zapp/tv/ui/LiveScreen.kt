@@ -518,7 +518,7 @@ fun LiveScreen(
 
 /** What the list being shown is called: "United Kingdom  ·  Sport", or the category's name. */
 internal fun com.zapp.tv.data.Scope.title(categories: List<CategoryItem>): String =
-    if (tidy && !special) listOf(country.orEmpty().let { if (it.isEmpty()) "Other countries" else com.zapp.tv.data.ChannelTags.countryName(it) }, genre?.label ?: "All").joinToString("  ·  ")
+    if (tidy && !special) listOfNotNull(com.zapp.tv.data.Tidy.countryLabel(country.orEmpty()), (genre?.label ?: "All").takeIf { country != com.zapp.tv.data.Tidy.ADULT }).joinToString("  ·  ")
     else categories.firstOrNull { it.id == categoryId }?.name ?: "All channels"
 
 @Composable

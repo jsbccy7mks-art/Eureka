@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.122
+
+- Tidy list: **PPV and events** has its own section in each country, with the slots that have something on first and the empty ones after them. Replays are a section of their own.
+- Tidy list: **adult channels are back**, in an Adult section at the very bottom. Live TV never opens on it. (Kids profiles have no Live TV at all.)
+- Fixed: Adult Swim was left out of the Tidy list.
+- The names of event slots come from your provider, so they're as new as the last Refresh playlists.
+
 ## 0.99.121
 
 - Tidy list: opening a country keeps it in view, with its subjects under it.

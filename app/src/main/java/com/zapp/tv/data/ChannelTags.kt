@@ -9,7 +9,7 @@ package com.zapp.tv.data
  */
 object ChannelTags {
     /** Raised whenever the rules change, so channels already stored are looked at again. */
-    const val VERSION = 2
+    const val VERSION = 3
 
     // ------------------------------------------------------------------ text helpers
 
@@ -159,6 +159,8 @@ object ChannelTags {
 
     /** The country a channel is for ("UK", "US", "DE"…), or null when nothing says. */
     fun country(name: String, group: String?): String? {
+        // "- NO EVENT STREAMING - | 8K EXCLUSIVE | US: ESPN+ PPV 622": the country is on the part that names the slot.
+        if (name.contains("no event", ignoreCase = true) && name.contains('|')) fromPrefix(name.substringAfterLast('|'))?.let { return it }
         countryOfName(name)?.let { return it }
         group?.takeIf { it.isNotBlank() }?.let { g -> countryOfGroup(g)?.let { return it } }
         // "AZ: BBC News" is another country's copy of it, whichever country that is.
