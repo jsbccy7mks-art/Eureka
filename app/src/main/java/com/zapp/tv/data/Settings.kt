@@ -33,6 +33,29 @@ class Settings(context: Context) {
             prefs.edit().putInt("guideHours", value).apply()
         }
 
+    /** Countries whose backup guide fills in channels the playlist's own guide leaves empty. */
+    private val guideCountriesState = mutableStateOf<Set<String>>(prefs.getStringSet("guideCountries", null)?.toSet() ?: setOf("UK"))
+    var guideCountries: Set<String>
+        get() = guideCountriesState.value
+        set(value) {
+            guideCountriesState.value = value
+            prefs.edit().putStringSet("guideCountries", value).apply()
+        }
+
+    /** Your own backup guide links (kept encrypted: some have a key in them). */
+    private val guideLinksState = mutableStateOf(secret("guideLinks").lines().filter { it.isNotBlank() })
+    var guideLinks: List<String>
+        get() = guideLinksState.value
+        set(value) {
+            guideLinksState.value = value
+            setSecret("guideLinks", value.joinToString("\n"))
+        }
+
+    /** Which way of putting the guide together the stored one was made with (a new one is fetched when it changes). */
+    var guideRules: Int
+        get() = prefs.getInt("guideRules", 0)
+        set(value) = prefs.edit().putInt("guideRules", value).apply()
+
     /** Guide grid: show only programmes on right now (used from Stage 2). */
     private val showLiveNowOnlyState = mutableStateOf(prefs.getBoolean("guideLiveOnly", false))
     var guideLiveOnly: Boolean

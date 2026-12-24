@@ -104,6 +104,11 @@ object ChannelTags {
 
     private val labelOf: Map<String, String> = countries.associate { it.code to it.label }
 
+    /** The country a short word stands for ("uk", "usa"), or null. */
+    internal fun codeFor(word: String): String? = codeOf[word.lowercase()]
+
+    internal fun isCode(word: String): Boolean = word.length <= 4 && codeFor(word) != null
+
     /** What to call a country in a list. */
     fun countryName(code: String): String = labelOf[code] ?: code
 

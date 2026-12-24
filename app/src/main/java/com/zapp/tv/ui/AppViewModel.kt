@@ -60,6 +60,9 @@ data class CategoryItem(val id: Long?, val name: String, val count: Int, val ref
 /** The "Hidden categories" line at the bottom of the category list. */
 const val HIDDEN_CATEGORIES = -4L
 
+/** Raised when the guide is put together in a new way (1: backup guides), so it is fetched again. */
+private const val GUIDE_RULES = 1
+
 /** A line in the Country list: [code] is null for every country. */
 data class CountryOption(val code: String?, val label: String, val count: Int)
 
@@ -156,6 +159,50 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         .cachedIn(viewModelScope)
 
     suspend fun guideInfo(playlistId: Long): GuideInfo = repo.guideInfo(playlistId)
+
+    // ---- one channel's guide, and the backup guides
+
+    suspend fun guideCoverage(playlistId: Long) = repo.guideCoverage(playlistId)
+
+    suspend fun findGuideChannels(playlistId: Long, words: String) = repo.findGuideChannels(playlistId, words)
+
+    suspend fun guideOf(channel: Channel) = repo.guideOf(channel)
+
+    suspend fun guideName(m: com.zapp.tv.data.GuideMap) = repo.guideName(m)
+
+    fun guideLabel(source: String) = repo.guideLabel(source)
+
+    fun chooseGuide(channel: Channel, source: String, guideId: String, shift: Int) {
+        showToast("Getting the guide for ${channel.name}…")
+        viewModelScope.launch {
+            try {
+                val n = repo.chooseGuide(channel, source, guideId, shift)
+                repo.refreshNowPlaying()
+                val now = System.currentTimeMillis()
+                val on = repo.programmeAt(channel.copy(epgId = com.zapp.tv.data.BackupGuides.storeKey(source.substringBefore(':'), guideId, shift)), now)
+                showToast(if (on != null) "On now: ${on.title}" else if (n > 0) "Guide set" else "That guide channel has nothing on at the moment", 4_000)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showToast("Couldn't get that guide: ${e.message ?: "unknown error"}", 4_000)
+            }
+        }
+    }
+
+    fun automaticGuide(channel: Channel) {
+        viewModelScope.launch {
+            repo.automaticGuide(channel)
+            refreshGuide(listOf(channel.playlistId), manual = true)
+        }
+    }
+
+    /** The choice of backup guides changed: the guide is put together again. */
+    fun setBackupGuides(countries: Set<String>, links: List<String>) {
+        if (countries == settings.guideCountries && links == settings.guideLinks) return
+        settings.guideCountries = countries
+        settings.guideLinks = links
+        refreshGuideAll()
+    }
 
     suspend fun guideUrl(playlistId: Long): String = repo.guideUrlShown(playlistId)
 
@@ -500,6 +547,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
+        repo.backupGuides = { com.zapp.tv.data.BackupGuides.sources(settings.guideCountries, settings.guideLinks) }
         viewModelScope.launch {
             // Bring older data up to date (encrypt logins) before anything reads it.
             repo.upgradeStoredData()
@@ -542,8 +590,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 // beside another job, and only once you've stopped moving around.
                 val hours = settings.guideHours
                 if (hours > 0) Backstage.quietly {
-                    val stale = repo.playlistsOnce().filter { System.currentTimeMillis() - it.epgUpdated > hours * 3_600_000L }
+                    // The first time with backup guides, straight away rather than when the old guide runs out.
+                    val changed = settings.guideRules < GUIDE_RULES
+                    val stale = repo.playlistsOnce().filter { changed || System.currentTimeMillis() - it.epgUpdated > hours * 3_600_000L }
                     refreshGuide(stale.map { it.id }, manual = false)?.join()
+                    if (changed) settings.guideRules = GUIDE_RULES
                 }
                 delay(30 * 60_000L)
             }
@@ -833,9 +884,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             for (id in ids) {
                 guideStatus = "Updating guide"
                 try {
-                    val n = repo.refreshGuide(id)
+                    val n = repo.refreshGuide(id, fresh = manual)
                     if (manual) {
-                        showToast(if (n < 0) "This playlist has no guide link" else "Guide updated")
+                        showToast(if (n < 0) "This playlist has no guide link" else repo.guideProblem?.let { "Guide updated, but: $it." } ?: "Guide updated", if (repo.guideProblem != null) 5_000 else 2_600)
                     }
                 } catch (e: CancellationException) {
                     throw e

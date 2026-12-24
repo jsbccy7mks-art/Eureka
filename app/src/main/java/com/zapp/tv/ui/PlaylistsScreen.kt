@@ -188,6 +188,9 @@ fun SourcesPane(
     val scope by vm.scope.collectAsState()
     val now = rememberNow(60_000)
     var editingGuide by remember { mutableStateOf<PlaylistItem?>(null) }
+    var backups by remember { mutableStateOf(false) }
+
+    if (backups) BackupGuidesDialog(vm, onClose = { backups = false })
 
     editingGuide?.let { item ->
         GuideLinkDialog(vm, item, onClose = { editingGuide = null })
@@ -203,6 +206,7 @@ fun SourcesPane(
                 ZButton("Add on my phone", onPhone, style = ButtonStyle.Primary)
                 ZButton("Xtream login", { onForm(true) })
                 ZButton("M3U link", { onForm(false) })
+                ZButton("Backup guides", { backups = true })
             }
         }
         vm.error?.let { message ->
@@ -221,6 +225,7 @@ fun SourcesPane(
         }
         items(playlists, key = { it.playlist.id }) { item ->
             PlaylistCard(
+                vm = vm,
                 item = item,
                 current = scope?.playlistId == item.playlist.id,
                 now = now,
@@ -232,6 +237,17 @@ fun SourcesPane(
             )
         }
     }
+}
+
+/** "Guide on 412 of 480 UK channels, 2,310 of 12,400 in all": how much of the playlist the guide covers. */
+internal fun coverageLine(all: List<com.zapp.tv.data.GuideCoverage>, countries: Set<String>): String? {
+    val total = all.sumOf { it.total }
+    if (total == 0) return null
+    val filled = all.sumOf { it.filled }
+    val main = all.filter { it.country != null && it.country in countries }.maxByOrNull { if (it.country == "UK") Int.MAX_VALUE else it.total }
+    if (main == null || main.total == total) return "Guide on ${formatCount(filled)} of ${formatCount(total)} channels"
+    val name = com.zapp.tv.data.ChannelTags.countryShort(main.country!!)
+    return "Guide on ${formatCount(main.filled)} of ${formatCount(main.total)} $name channels, ${formatCount(filled)} of ${formatCount(total)} in all"
 }
 
 /** Set or change the TV guide link of an existing playlist. */
@@ -258,7 +274,7 @@ private fun GuideLinkDialog(vm: AppViewModel, item: PlaylistItem, onClose: () ->
             Text("TV guide link", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold)
             Text(
                 if (item.playlist.type == TYPE_XTREAM) {
-                    "Leave empty to use your provider's own guide."
+                    "This replaces your provider's own guide; leave it empty to use that. To only fill the gaps in it, use Backup guides instead."
                 } else {
                     "An XMLTV link (.xml or .xml.gz). Leave empty to use the link inside the playlist, if it has one."
                 },
@@ -296,6 +312,7 @@ private fun ago(time: Long, now: Long): String {
 
 @Composable
 private fun PlaylistCard(
+    vm: AppViewModel,
     item: PlaylistItem,
     current: Boolean,
     now: Long,
@@ -307,6 +324,10 @@ private fun PlaylistCard(
 ) {
     val p = item.playlist
     var confirmDelete by remember { mutableStateOf(false) }
+    // Counted again after each guide update (and again as it goes out of date).
+    val coverage by androidx.compose.runtime.produceState<String?>(null, p.id, p.epgUpdated, item.channelCount, vm.settings.guideCountries, now / 1_800_000) {
+        value = if (p.epgUpdated > 0) coverageLine(vm.guideCoverage(p.id), vm.settings.guideCountries) else null
+    }
 
     Panel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -354,6 +375,7 @@ private fun PlaylistCard(
                         color = ZappColors.Faint,
                         fontSize = TextSize.Small,
                     )
+                    coverage?.let { Text(it, color = ZappColors.Faint, fontSize = TextSize.Small) }
                     // Catch-up, as the playlist describes it: how many channels can replay past programmes.
                     Text(
                         if (item.catchupCount > 0) "↺  Catch-up on ${formatCount(item.catchupCount)} of ${formatCount(item.channelCount)} channels"

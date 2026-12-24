@@ -9,8 +9,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [Playlist::class, Category::class, Channel::class, Programme::class, Favorite::class, RecentChannel::class, StagedProgramme::class,
-        Addon::class, WatchProgress::class, LibraryItem::class, Profile::class, LivePref::class],
-    version = 12,
+        Addon::class, WatchProgress::class, LibraryItem::class, Profile::class, LivePref::class, GuideMap::class, GuideChannel::class],
+    version = 13,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -23,6 +23,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao
     abstract fun profileDao(): ProfileDao
     abstract fun livePrefDao(): LivePrefDao
+    abstract fun guideMapDao(): GuideMapDao
 
     companion object {
         /** Phase 1 -> Phase 2: keeps existing playlists, adds the guide and favourites. */
@@ -167,9 +168,25 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Backup guides: which guide channel each channel uses, and the channels there are to choose from. */
+        internal val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `channels` ADD COLUMN `ownEpgId` TEXT")
+                db.execSQL("UPDATE `channels` SET `ownEpgId` = `epgId`")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `guide_map` (`playlistId` INTEGER NOT NULL, `streamUrl` TEXT NOT NULL, `source` TEXT NOT NULL, " +
+                        "`guideId` TEXT NOT NULL, `shift` INTEGER NOT NULL, `byHand` INTEGER NOT NULL, PRIMARY KEY(`playlistId`, `streamUrl`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `guide_channels` (`source` TEXT NOT NULL, `guideId` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+                        "`look` TEXT NOT NULL, PRIMARY KEY(`source`, `guideId`))",
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "zapp.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                 .fallbackToDestructiveMigrationOnDowngrade()
                 // Reading while something else writes (a guide or playlist update): in the other mode (Room
                 // picks it on devices it calls low-memory, which includes some TV boxes) every write holds

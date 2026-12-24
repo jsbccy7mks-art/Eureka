@@ -1,0 +1,149 @@
+package com.zapp.tv.data
+
+import androidx.room.Room
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.concurrent.thread
+
+/** The guide put together from the provider's and a backup, over a real (in-memory) database and a tiny server. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class BackupGuideTest {
+    private val pages = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")).also { ss ->
+        thread(isDaemon = true) {
+            while (!ss.isClosed) {
+                val c = runCatching { ss.accept() }.getOrNull() ?: break
+                runCatching {
+                    c.use {
+                        val r = it.getInputStream().bufferedReader()
+                        val path = r.readLine().split(' ')[1]
+                        while (r.readLine().isNotEmpty()) Unit
+                        val body = pages[path]?.toByteArray()
+                        it.getOutputStream().write("HTTP/1.1 ${if (body == null) 500 else 200} X\r\nContent-Length: ${body?.size ?: 0}\r\nConnection: close\r\n\r\n".toByteArray() + (body ?: ByteArray(0)))
+                    }
+                }
+            }
+        }
+    }
+    private val base = "http://127.0.0.1:${server.localPort}"
+    private val app = RuntimeEnvironment.getApplication()
+    private val now = System.currentTimeMillis()
+
+    @After fun stop() = server.close()
+
+    private fun time(at: Long) = SimpleDateFormat("yyyyMMddHHmmss Z", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(at))
+
+    private fun guide(channels: Map<String, Pair<String, List<String>>>): String = buildString {
+        append("<?xml version=\"1.0\"?><tv>")
+        channels.forEach { (id, c) -> append("<channel id=\"$id\"><display-name>${c.first}</display-name></channel>") }
+        channels.forEach { (id, c) ->
+            c.second.forEachIndexed { i, t ->
+                val s = now - 1_800_000 + i * 3_600_000L
+                append("<programme start=\"${time(s)}\" stop=\"${time(s + 3_600_000)}\" channel=\"$id\"><title>$t</title></programme>")
+            }
+        }
+        append("</tv>")
+    }
+
+    @Test
+    fun fillsTheGaps() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
+        val repo = PlaylistRepository(db, OkHttpClient(), File(app.cacheDir, "g${System.nanoTime()}"))
+        repo.backupGuides = { listOf(GuideSource("uk", "UK guide", "$base/uk.xml", "UK")) }
+        pages["/own.xml"] = guide(mapOf("bbc1" to ("BBC One" to listOf("Own News", "Own Film")), "f1" to ("F1" to listOf("No Information"))))
+        pages["/uk.xml"] = guide(
+            mapOf(
+                "BBC.One.Lon.HD.uk" to ("BBC One Lon HD" to listOf("Backup News", "Backup Film")),
+                "SkySp.F1.HD.uk" to ("Sky Sports F1 HD" to listOf("Practice", "Qualifying")),
+                "ITV2.HD.uk" to ("ITV2 HD" to listOf("Quiz", "Drama")),
+                "Dead.uk" to ("Dave" to emptyList()),
+            ),
+        )
+        val p = db.playlistDao().insert(Playlist(name = "A", type = "m3u", url = "http://a", epgUrl = "$base/own.xml"))
+        fun ch(n: Int, name: String, own: String?, country: String? = "UK") =
+            Channel(playlistId = p, categoryId = null, number = n, name = name, logo = null, streamUrl = "s$n", epgId = own, ownEpgId = own, tagCountry = country)
+        db.channelDao().insertAll(
+            listOf(ch(1, "UK| BBC ONE HD", "BBC1"), ch(2, "UK| SKY SPORTS F1", "f1"), ch(3, "UK| ITV2 +1", null), ch(4, "UK| DAVE", "dave"), ch(5, "US| SKY SPORTS F1", "x", "US")),
+        )
+
+        suspend fun titles(n: Int): List<String> {
+            val c = db.channelDao().forGuide(p).first { it.streamUrl == "s$n" }
+            return c.epgId?.let { db.programmeDao().range(p, it, 0, Long.MAX_VALUE).map { x -> x.title } }.orEmpty()
+        }
+        suspend fun row(n: Int) = db.channelDao().forGuide(p).first { it.streamUrl == "s$n" }
+
+        repo.refreshGuide(p)
+        assertEquals(listOf("Own News", "Own Film"), titles(1)) // the provider's stays first
+        assertEquals(listOf("Practice", "Qualifying"), titles(2)) // "No Information" counts as nothing
+        assertEquals(listOf("Quiz", "Drama"), titles(3))
+        assertEquals("g|uk|ITV2.HD.uk|60", row(3).epgId) // +1, an hour later
+        assertTrue(titles(4).isEmpty())
+        assertTrue(titles(5).isEmpty()) // not a UK channel
+        val cover = repo.guideCoverage(p).first { it.country == "UK" }
+        assertEquals(4, cover.total)
+        assertEquals(3, cover.filled)
+
+        // By hand: found by name, fetched at once, kept by the next update, and moved by an hour.
+        val bbc = db.channelDao().let { d -> Channel(id = row(4).id, playlistId = p, categoryId = null, number = 4, name = "UK| DAVE", logo = null, streamUrl = "s4", epgId = "dave", ownEpgId = "dave", tagCountry = "UK") }
+        val hit = repo.findGuideChannels(p, "Sky Sports F1").first()
+        assertEquals("SkySp.F1.HD.uk", hit.guideId)
+        assertEquals(2, repo.chooseGuide(bbc, hit.source, hit.guideId, 0))
+        assertEquals(listOf("Practice", "Qualifying"), titles(4))
+        repo.chooseGuide(bbc, hit.source, hit.guideId, 120)
+        val moved = db.programmeDao().range(p, row(4).epgId!!, 0, Long.MAX_VALUE).first()
+        assertEquals((now - 1_800_000 + 7_200_000) / 1000, moved.start / 1000)
+        repo.refreshGuide(p)
+        assertEquals("g|uk|SkySp.F1.HD.uk|120", row(4).epgId)
+        assertEquals(listOf("Practice", "Qualifying"), titles(4))
+
+        // The provider's guide stops answering: what it had stays, and the backup still works.
+        pages.remove("/own.xml")
+        repo.refreshGuide(p)
+        assertEquals(listOf("Own News", "Own Film"), titles(1))
+        assertEquals(listOf("Practice", "Qualifying"), titles(2))
+        assertTrue(repo.guideProblem != null)
+
+        // And back to automatic.
+        repo.automaticGuide(bbc)
+        assertEquals("dave", row(4).epgId)
+        assertNull(db.guideMapDao().get(p, "s4"))
+        db.close()
+    }
+
+    /** An Axon from before backup guides, updated: Room itself checks the tables come out as it expects. */
+    @Test
+    fun updatesTheDatabase() = runBlocking {
+        val db = AppDatabase.build(app)
+        val p = db.playlistDao().insert(Playlist(name = "A", type = "m3u", url = "http://a"))
+        db.channelDao().insertAll(listOf(Channel(playlistId = p, categoryId = null, number = 1, name = "BBC One", logo = null, streamUrl = "s1", epgId = "bbc1")))
+        db.openHelper.writableDatabase.apply {
+            execSQL("DROP TABLE guide_map")
+            execSQL("DROP TABLE guide_channels")
+            execSQL("ALTER TABLE channels DROP COLUMN ownEpgId")
+            version = 12
+        }
+        db.close()
+        val again = AppDatabase.build(app)
+        val c = again.channelDao().forGuide(p).single()
+        assertEquals("bbc1", c.ownEpgId)
+        assertEquals("bbc1", c.epgId)
+        again.close()
+    }
+}

@@ -13,7 +13,13 @@ data class PlaylistCount(val playlistId: Long, val total: Int)
 
 data class CategoryCount(val categoryId: Long?, val total: Int)
 
-data class IdName(val id: Long, val name: String)
+/** A channel as the guide refresh needs it. */
+data class GuideRow(val id: Long, val name: String, val streamUrl: String, val epgId: String?, val ownEpgId: String?, val tagCountry: String?)
+
+data class GuideCoverage(val country: String?, val total: Int, val filled: Int)
+
+/** What a guide id has in store: how many different titles, one of them, and when the last one ends. */
+data class GuideHealth(val id: String, val titles: Int, val title: String, val last: Long)
 
 /** A search result from the TV guide, with the channel it's on. */
 data class ProgrammeHit(
@@ -340,14 +346,23 @@ interface ChannelDao {
     @Query("UPDATE channels SET tagCountry = :country, tagVersion = :version WHERE id = :id")
     suspend fun setCountry(id: Long, country: String?, version: Int)
 
-    @Query("SELECT DISTINCT epgId FROM channels WHERE playlistId = :playlistId AND epgId IS NOT NULL AND epgId != ''")
-    suspend fun epgIds(playlistId: Long): List<String>
-
-    @Query("SELECT id, name FROM channels WHERE playlistId = :playlistId AND (epgId IS NULL OR epgId = '')")
-    suspend fun withoutEpg(playlistId: Long): List<IdName>
+    /** Everything matching channels to guides needs, and nothing else (a playlist can have tens of thousands). */
+    @Query("SELECT id, name, streamUrl, epgId, ownEpgId, tagCountry FROM channels WHERE playlistId = :playlistId ORDER BY number")
+    suspend fun forGuide(playlistId: Long): List<GuideRow>
 
     @Query("UPDATE channels SET epgId = :epgId WHERE id = :id")
-    suspend fun setEpgId(id: Long, epgId: String)
+    suspend fun setEpgId(id: Long, epgId: String?)
+
+    @Query("UPDATE channels SET epgId = :epgId WHERE playlistId = :playlistId AND streamUrl = :streamUrl")
+    suspend fun setEpgIdOf(playlistId: Long, streamUrl: String, epgId: String?)
+
+    /** How many channels of each country there are, and how many of them have something in the guide about now. */
+    @Query(
+        "SELECT c.tagCountry AS country, COUNT(*) AS total, SUM(c.epgId IS NOT NULL AND EXISTS(SELECT 1 FROM programmes p " +
+            "WHERE p.playlistId = c.playlistId AND p.channelEpgId = c.epgId AND p.start > :now - 21600000 AND p.start < :now + 21600000 AND p.stop > :now)) AS filled " +
+            "FROM channels c WHERE c.playlistId = :playlistId GROUP BY c.tagCountry",
+    )
+    suspend fun guideCoverage(playlistId: Long, now: Long): List<GuideCoverage>
 }
 
 @Dao
@@ -371,6 +386,34 @@ interface ProgrammeDao {
 
     @Query("DELETE FROM programmes_staging WHERE playlistId = :playlistId")
     suspend fun clearStaging(playlistId: Long)
+
+    @Query("SELECT channelEpgId AS id, COUNT(DISTINCT title) AS titles, MIN(title) AS title, MAX(stop) AS last FROM programmes_staging WHERE playlistId = :playlistId GROUP BY channelEpgId")
+    suspend fun stagedHealth(playlistId: Long): List<GuideHealth>
+
+    /** A guide that didn't answer this time: what it said last time stays. [like] picks its rows ("g|uk|%"). */
+    @Query(
+        "INSERT INTO programmes_staging (playlistId, channelEpgId, start, stop, title, description, icon) " +
+            "SELECT playlistId, channelEpgId, start, stop, title, description, icon FROM programmes " +
+            "WHERE playlistId = :playlistId AND stop > :now AND channelEpgId LIKE :like",
+    )
+    suspend fun keepOld(playlistId: Long, now: Long, like: String)
+
+    @Query("DELETE FROM programmes_staging WHERE playlistId = :playlistId AND channelEpgId LIKE :like")
+    suspend fun dropStaged(playlistId: Long, like: String)
+
+    /** The same for the playlist's own guide (everything not from a backup one). */
+    @Query(
+        "INSERT INTO programmes_staging (playlistId, channelEpgId, start, stop, title, description, icon) " +
+            "SELECT playlistId, channelEpgId, start, stop, title, description, icon FROM programmes " +
+            "WHERE playlistId = :playlistId AND stop > :now AND channelEpgId NOT LIKE 'g|%'",
+    )
+    suspend fun keepOldOwn(playlistId: Long, now: Long)
+
+    @Insert
+    suspend fun insertAll(items: List<Programme>)
+
+    @Query("DELETE FROM programmes WHERE playlistId = :playlistId AND channelEpgId = :epgId")
+    suspend fun deleteFor(playlistId: Long, epgId: String)
 
     @Query(
         "INSERT INTO programmes (playlistId, channelEpgId, start, stop, title, description, icon) " +
@@ -399,6 +442,45 @@ interface ProgrammeDao {
             "AND stop > :now ORDER BY start LIMIT :limit",
     )
     suspend fun upcoming(playlistId: Long, epgId: String, now: Long, limit: Int): List<Programme>
+}
+
+@Dao
+interface GuideMapDao {
+    @Query("SELECT * FROM guide_map WHERE playlistId = :playlistId")
+    suspend fun all(playlistId: Long): List<GuideMap>
+
+    @Query("SELECT * FROM guide_map WHERE playlistId = :playlistId AND streamUrl = :streamUrl")
+    suspend fun get(playlistId: Long, streamUrl: String): GuideMap?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(items: List<GuideMap>)
+
+    @Query("DELETE FROM guide_map WHERE playlistId = :playlistId AND streamUrl = :streamUrl")
+    suspend fun remove(playlistId: Long, streamUrl: String)
+
+    @Query("DELETE FROM guide_map WHERE playlistId = :playlistId AND byHand = 0")
+    suspend fun clearFound(playlistId: Long)
+
+    @Query("DELETE FROM guide_map WHERE playlistId = :playlistId")
+    suspend fun deleteForPlaylist(playlistId: Long)
+
+    // ---- the guides' channels, to choose from
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putChannels(items: List<GuideChannel>)
+
+    @Query("DELETE FROM guide_channels WHERE source = :source")
+    suspend fun clearChannels(source: String)
+
+    @Query("SELECT name FROM guide_channels WHERE source = :source AND guideId = :guideId")
+    suspend fun channelName(source: String, guideId: String): String?
+
+    /** Names that start with the words first, then those that have them anywhere. */
+    @Query(
+        "SELECT * FROM guide_channels WHERE source IN (:sources) AND (look LIKE '%' || :look || '%' OR name LIKE '%' || :words || '%') " +
+            "ORDER BY (look = :look) DESC, (look LIKE :look || '%') DESC, LENGTH(name), name LIMIT 60",
+    )
+    suspend fun findChannels(sources: List<String>, look: String, words: String): List<GuideChannel>
 }
 
 @Dao

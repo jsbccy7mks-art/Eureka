@@ -67,7 +67,7 @@ class Backup(private val context: Context, private val db: AppDatabase) {
         /** Belong to this TV, not to you (an Axon account session is one device's; copying it to another would sign both out). */
         private val THIS_TV_ONLY = setOf("installId", "lastUpdateCheck", "axonAccess", "axonRefresh", "axonExpires", "axonUser", "axonUserId", "axonVaultKey", "axonVaultSalt")
         /** Your own data in the database; channels, categories and guides come back from the provider. */
-        private val TABLES = listOf("profiles", "playlists", "addons", "watch_progress", "library", "favorites", "live_prefs", "recent_channels")
+        private val TABLES = listOf("profiles", "playlists", "addons", "watch_progress", "library", "favorites", "live_prefs", "recent_channels", "guide_map")
         private val PLAYLIST_DATA = listOf("categories", "channels", "programmes", "programmes_staging")
 
         /** Added to the file name of a copy made for someone else. */
@@ -75,14 +75,14 @@ class Backup(private val context: Context, private val db: AppDatabase) {
         /** Left out of a copy for someone else: watching totals and Your year. */
         private val SHARE_DROP_FILES = setOf("watch_log", "wrapped", "aired_episodes")
         /** Left out of a copy for someone else: whose Continue watching, My list and favourites these are, and IPTV playlists (with their logins). */
-        private val SHARE_DROP_TABLES = setOf("watch_progress", "library", "favorites", "recent_channels", "playlists", "live_prefs")
+        private val SHARE_DROP_TABLES = setOf("watch_progress", "library", "favorites", "recent_channels", "playlists", "live_prefs", "guide_map")
         /** Sync sign-ins and your own history and taste; the rest of the settings go across. */
         private val SHARE_DROP_KEYS = setOf(
             "simklAccess", "simklRefresh", "simklUser", "simklActivities", "simklLastSync",
             "stremioAuth", "stremioUser", "stremioLastSync",
             "musicHistory", "musicLibrary", "musicSearches", "recentSearches",
             "ratings", "rateAsked", "rateHidden", "reminders", "subOffsets", "lastSources", "watched",
-            "profileId", "currentPlaylist", "incognito",
+            "profileId", "currentPlaylist", "incognito", "guideLinks",
         )
         /** Settings that belong to a profile other than the first. */
         private val OTHER_PROFILE = Regex("_p\\d+\$|^homeRows_\\d+\$")

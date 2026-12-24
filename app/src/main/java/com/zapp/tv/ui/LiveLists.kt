@@ -316,6 +316,11 @@ private fun CategoryMenu(item: CategoryItem, onHide: () -> Unit, onMove: (() -> 
 @Composable
 fun ChannelMenu(vm: AppViewModel, row: ChannelRow, onMove: (() -> Unit)?, moveHint: String?, onHidden: () -> Unit = {}, onMoveEnd: ((Boolean) -> Unit)? = null, onClose: () -> Unit) {
     val first = remember { FocusRequester() }
+    var guide by remember { mutableStateOf(false) }
+    if (guide) {
+        ChannelGuideDialog(vm, row.channel, onClose)
+        return
+    }
     LaunchedEffect(Unit) {
         delay(60)
         first.tryRequest()
@@ -346,6 +351,7 @@ fun ChannelMenu(vm: AppViewModel, row: ChannelRow, onMove: (() -> Unit)?, moveHi
                 vm.toggleFavorite(row.channel)
                 onClose()
             }
+            MenuItem("☰", "Guide for this channel", null) { guide = true }
             MenuItem("✕", "Hide channel", null) {
                 vm.setChannelHidden(row.channel, true)
                 onHidden()

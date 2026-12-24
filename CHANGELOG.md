@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.117
+
+- **Backup guides fill the gaps in your provider's TV guide.** Your provider's guide still comes first. Channels it leaves empty (or only calls "No information") get theirs from a free, ready-made guide instead. UK is on from the start; turn on other countries, or add links of your own, in Live TV, Playlists, Backup guides.
+- **Better at recognising channels.** "UK| SKY SPORTS MAIN EVENT FHD", "Sky Sports Main Event 4K" and the guide's own short name for it are all the same channel. A US channel never gets a UK guide, and a +1 channel gets its times an hour later when the guide only has the main one.
+- **Guide for this channel.** Hold OK on a channel to search the guides and choose one yourself, or move its times. Axon remembers it, also in backups.
+- **How much is covered.** Each playlist says how many of its channels have a guide.
+- If your provider's guide doesn't answer, what it last said stays, instead of the whole update failing.
+- The first guide update after this one fetches everything again and takes a little longer.
+- Not tried on a real TV. Matching was tested on a real UK guide's channel names.
+
 ## 0.99.116
 
 - **Rewind and forward on every live channel.** Back 10, Pause, Forward 10, Back to live and the time bar are always in the live player's controls. A button is faded when there's nothing to move to: Forward and Back to live while you're live, and Back on a channel that can't be rewound.

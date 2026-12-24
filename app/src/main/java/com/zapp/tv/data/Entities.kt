@@ -87,6 +87,36 @@ data class Channel(
     @ColumnInfo(defaultValue = "0") val tagQuality: Int = 0,
     /** Which version of the tagging rules this channel was read with (0: not yet). */
     @ColumnInfo(defaultValue = "0") val tagVersion: Int = 0,
+    /** The guide id the playlist itself gives. [epgId] is the one in use, which may be from another guide ([GuideMap]). */
+    val ownEpgId: String? = null,
+)
+
+/**
+ * Which guide channel a channel uses, when it isn't simply the playlist's own: found by name in a backup guide,
+ * or chosen by you ([byHand]). Keyed by stream link, so it's kept when the playlist refreshes.
+ */
+@Entity(tableName = "guide_map", primaryKeys = ["playlistId", "streamUrl"])
+data class GuideMap(
+    val playlistId: Long,
+    val streamUrl: String,
+    /** A [GuideSource]'s key, or [BackupGuides.OWN]. */
+    val source: String,
+    val guideId: String,
+    /** Minutes the guide's times are moved by. */
+    val shift: Int,
+    val byHand: Boolean,
+) {
+    val key: String get() = BackupGuides.storeKey(source, guideId, shift)
+}
+
+/** The channels of the guides that have been read, to choose one from by name. */
+@Entity(tableName = "guide_channels", primaryKeys = ["source", "guideId"])
+data class GuideChannel(
+    val source: String,
+    val guideId: String,
+    val name: String,
+    /** The name boiled down (see [GuideMatch.key]), for searching. */
+    val look: String,
 )
 
 /** One TV guide entry. Keyed by the guide's channel id, so it survives channel list refreshes. */

@@ -63,7 +63,7 @@ class ZappApp : Application(), coil3.SingletonImageLoader.Factory {
     val backup: com.zapp.tv.data.Backup by lazy { com.zapp.tv.data.Backup(this, database) }
     val backupLink: com.zapp.tv.data.BackupLink by lazy { com.zapp.tv.data.BackupLink(httpClient) }
 
-    val repository: PlaylistRepository by lazy { PlaylistRepository(database, httpClient) }
+    val repository: PlaylistRepository by lazy { PlaylistRepository(database, httpClient, java.io.File(cacheDir, "guides")) }
 
     val media: MediaRepository by lazy { MediaRepository(database, httpClient, settings, cacheDir) }
     val stremio: com.zapp.tv.data.StremioSync by lazy { com.zapp.tv.data.StremioSync(database, httpClient, settings) }
