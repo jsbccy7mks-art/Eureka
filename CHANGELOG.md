@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.99.116
+
+- **Rewind and forward on every live channel.** Back 10, Pause, Forward 10, Back to live and the time bar are always in the live player's controls. A button is faded when there's nothing to move to: Forward and Back to live while you're live, and Back on a channel that can't be rewound.
+- **Rewind works from the moment you go full screen**, also when the channel was already playing in the small preview, and without the picture reloading. It used to start only once you paused.
+- **HLS channels can be paused and rewound too**, up to five minutes, like the others.
+- **Leaving full screen doesn't reconnect the channel**: the preview carries on with the same stream.
+- If a channel is too heavy for the box to play and keep at once (or the box is short of space), Axon stops keeping it and just plays it. Pausing still works.
+- Fixed: after about five minutes on a channel, pausing or rewinding could still say LIVE, or go back to the wrong moment.
+- Going further back than what's kept still carries on with the channel's catch-up, where it has it.
+- Not tried on a real TV. The part that keeps the channel was tested against a pretend channel of each kind.
+
 ## 0.99.115
 
 - **The Mac app and the website use this TV's posters.** Your poster link, Posters from a link and Clean posters go to your Axon account (in its locked vault, as some links have a key in them), so posters match everywhere. Change them here and they change there.

@@ -523,8 +523,16 @@ private fun ControlsPanel(
         }
     }
 
+    /** Whether the picture is live, and whether it can be moved back from there. */
+    val where by produceState(true to true, channel.streamUrl) {
+        while (true) {
+            value = (playback.behindLive() <= 1_000) to playback.canRewindLive()
+            delay(400)
+        }
+    }
+
     Column(Modifier.onFocusChanged { inside = it.hasFocus }) {
-        InfoBar(channel, favorite, programmes, now, timeFormat, hints = false, playback = playback, bar = playback.timeshiftOn || playback.hasSeekBar())
+        InfoBar(channel, favorite, programmes, now, timeFormat, hints = false, playback = playback, bar = true)
         playback.error?.let {
             Spacer(Modifier.height(12.dp))
             ErrorBanner("$it Try again, or move to another channel.")
@@ -532,7 +540,7 @@ private fun ControlsPanel(
         // The bar with its times on the same line (like the film player), close under the programme
         // and close over the buttons: the programme, the bar and the buttons read as one block.
         Box(Modifier.upCloses(onUpFromTop)) {
-            if (playback.timeshiftOn) LiveTimeshiftBar(playback, focusable, requester = barFocus) else SeekBar(playback, focusable, requester = barFocus, inline = true)
+            LiveTimeshiftBar(playback, focusable, requester = barFocus)
         }
         var caption by remember { mutableStateOf<String?>(null) }
         Box(Modifier.fillMaxWidth().height(16.dp), contentAlignment = Alignment.Center) {
@@ -542,19 +550,17 @@ private fun ControlsPanel(
         }
         // Transport in the middle (always the same buttons, so nothing shifts as you press them);
         // channel choices on the left; tracks, favourite and info on the right.
-        // The buttons are the top row when there's no bar above them.
         Box(
             Modifier
                 .fillMaxWidth()
-                .upCloses(onUpFromTop) { !playback.timeshiftOn && !playback.hasSeekBar() }
                 .focusGroup()
                 // Up from any button goes to the bar above.
-                .focusProperties { if (playback.timeshiftOn || playback.hasSeekBar()) up = barFocus.orDefault() },
+                .focusProperties { up = barFocus.orDefault() },
         ) {
             @Composable
-            fun opt(icon: PlayerIcon, label: String, value: String? = null, accent: Boolean = false, requester: FocusRequester? = null, main: Boolean = false, onClick: () -> Unit) {
+            fun opt(icon: PlayerIcon, label: String, value: String? = null, accent: Boolean = false, requester: FocusRequester? = null, main: Boolean = false, faded: Boolean = false, onClick: () -> Unit) {
                 Box(
-                    Modifier.onFocusChanged {
+                    Modifier.graphicsLayer { alpha = if (faded) 0.4f else 1f }.onFocusChanged {
                         if (it.hasFocus) {
                             caption = listOfNotNull(label, value).joinToString("  ·  ")
                             lastOption = label.takeIf { requester == null }
@@ -576,13 +582,13 @@ private fun ControlsPanel(
                     opt(PlayerIcon.Restart, "Try again", requester = first) { playback.retry() }
                     opt(PlayerIcon.Next, "Next channel", onClick = onNextChannel)
                 } else {
-                    val live = playback.behindLive() <= 1_000
-                    if (playback.timeshiftOn) opt(PlayerIcon.Back10, "Back 10 seconds") { playback.seekLive(-10_000) }
+                    // Always the same buttons, on every channel; faded when there's nothing to move to.
+                    val (live, can) = where
+                    val back = can || channel.catchupDays > 0
+                    opt(PlayerIcon.Back10, "Back 10 seconds", if (back) null else "Not on this channel", faded = !back) { playback.seekLive(-10_000) }
                     opt(if (playing) PlayerIcon.Pause else PlayerIcon.Play, if (playing) "Pause" else "Play", requester = first, main = true) { playback.togglePause() }
-                    if (playback.timeshiftOn) {
-                        opt(PlayerIcon.Forward10, if (live) "Forward 10 seconds (you're live)" else "Forward 10 seconds") { if (!live) playback.seekLive(10_000) }
-                        opt(PlayerIcon.Next, if (live) "Live" else "Back to live", accent = !live) { if (!live) playback.goLive() }
-                    }
+                    opt(PlayerIcon.Forward10, "Forward 10 seconds", if (live) "You're live" else null, faded = live) { if (!live) playback.seekLive(10_000) }
+                    opt(PlayerIcon.Next, "Back to live", if (live) "You're live" else null, accent = !live, faded = live) { if (!live) playback.goLive() }
                 }
             }
             Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1122,7 +1128,7 @@ private fun InfoBar(
                     Spacer(Modifier.width(10.dp))
                     // The film player's badges: LIVE (or how far behind, after pausing or rewinding) in the
                     // theme's colours, then what's playing: FHD, HDR and the frame rate outlined, sound in white.
-                    val behindMs = if (playback?.timeshiftOn == true) playback.behindLive() else 0L
+                    val behindMs = playback?.behindLive() ?: 0L
                     if (behindMs >= 1_000) QualityBadge("−" + formatClock(behindMs), primary = false) else QualityBadge("LIVE", primary = true)
                     badge?.let {
                         Spacer(Modifier.width(5.dp))
@@ -1503,9 +1509,10 @@ internal fun LiveTimeshiftBar(playback: Playback, active: Boolean, requester: Fo
     }
     val (oldest, watching, now) = state
     val span = (now - oldest).coerceAtLeast(1)
-    val fraction = ((watching - oldest).toFloat() / span).coerceIn(0f, 1f)
     val behind = playback.behindLive()
     val atLive = behind < 1_000
+    // Live is the end of the bar, whatever the few seconds a channel always takes to arrive.
+    val fraction = if (atLive) 1f else ((watching - oldest).toFloat() / span).coerceIn(0f, 1f)
     var barFocused by remember { mutableStateOf(false) }
     // The bar's weight follows the Look, like the film player's (it doubles when you're on it).
     val barBase = when (LookState.look) { Look.Cinema -> 2.dp; Look.Bold -> 5.dp; else -> 3.dp }

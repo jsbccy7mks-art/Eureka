@@ -309,7 +309,7 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
         SettingsGroup("Watching", listOfNotNull(if (vm.settings.liveRewind) "Pause live TV on" else "Pause live TV off", if (vm.settings.preview) "previews on" else null, if (vm.settings.startLastChannel) "starts on last channel" else null).joinToString(", ")) {
             SettingRow(
                 title = "Pause live TV",
-                body = "Keeps the last 5 minutes of the channel you're watching, so you can pause, rewind and catch up. Cleared when you change channel. Uses about 100–400 MB while watching.",
+                body = "Keeps the last 5 minutes of the channel you're watching full screen, so you can pause, rewind and catch up. Cleared when you change channel. Uses about 100–400 MB while watching, more on 4K channels.",
                 value = SettingValue.Toggle(vm.settings.liveRewind),
                 onClick = { vm.settings.liveRewind = !vm.settings.liveRewind },
             )

@@ -147,19 +147,26 @@ class Playback(
     /** Live TV is being kept, so it can be paused and rewound. */
     var timeshiftOn by mutableStateOf(false)
         private set
-    /** The piece the current playback started from, and when that piece began (wall-clock). */
+    /** The piece the current playback started from (plain streams). */
     private var tsFromPiece = 0
     private var tsWatch: Job? = null
-    /** Channels that wouldn't play through the rolling copy: played directly from then on. */
+    /** Channels that wouldn't play through Axon's own server: played directly from then on. */
     private val directOnly = HashSet<String>()
+    /** Channels whose address turned out to be an HLS playlist. */
+    private val hlsKnown = HashSet<String>()
+    /** Channels this box couldn't play and keep at once: kept only once you pause. */
+    private val tooHeavy = HashSet<String>()
 
     /**
-     * The channel came from the small preview (the Live TV or Guide corner): it plays straight
-     * from the provider, without the rolling copy on disk (a busy 4K or HDR channel made the box
-     * lag). Going full screen carries on with the same stream (no reconnect); the copy for pause
-     * and rewind starts when you pause (see [togglePause]).
+     * The channel is showing in the small preview (the Live TV or Guide corner): it only passes through,
+     * without the rolling copy on disk (a busy 4K or HDR channel made the box lag). Going full screen starts
+     * the copy on the same stream, so there's no reconnect.
      */
     private var previewOnly = false
+
+    /** The channel comes through Axon's own server, kept ([timeshiftOn]) or only passed through. */
+    private var through = false
+    private var throughHls = false
 
     /** Whether this channel can be kept for pause and rewind (and should be, when it's full screen). */
     private fun wantsCopy(c: Channel): Boolean {
@@ -167,70 +174,195 @@ class Playback(
         return settings.liveRewind && timeshift.suits(url) && !directOnly.contains(url)
     }
 
-    /** The live channel's address: through the rolling copy when that's possible (never for a preview). */
-    private fun liveSource(c: Channel): MediaItem {
-        val url = resolve(c)
-        if (!previewOnly && wantsCopy(c)) {
-            timeshiftOn = true
-            tsFromPiece = 0
-            val local = timeshift.start(url, mapOf("User-Agent" to USER_AGENT))
-            // Safety net: if keeping the channel doesn't work (the provider won't send it this way),
-            // play it directly as before, without rewind.
-            tsWatch?.cancel()
-            tsWatch = scope.launch {
-                delay(9_000)
-                if (channel == c && timeshiftOn && (timeshift.failed || timeshift.lastPiece < 0 || (player.playbackState == Player.STATE_IDLE && player.playerError != null))) {
-                    directOnly.add(url)
-                    timeshift.stop()
-                    timeshiftOn = false
-                    error = null
-                    player.setMediaItem(MediaItem.fromUri(url))
-                    player.prepare()
-                    player.playWhenReady = true
-                }
-            }
-            return MediaItem.Builder().setUri(local).setMimeType(MimeTypes.VIDEO_MP2T).build()
-        }
+    private fun endCopy() {
+        tsWatch?.cancel()
         timeshift.stop()
         timeshiftOn = false
-        return MediaItem.fromUri(url)
+        through = false
+        throughHls = false
     }
 
-    /** The wall-clock moment now on screen (live TV with rewind). */
-    fun liveWatching(): Long = timeshift.pieceStart(tsFromPiece).takeIf { it > 0 }?.let { it + player.currentPosition } ?: System.currentTimeMillis()
-
-    /** How far behind live the picture is, in ms (0 when live). */
-    fun behindLive(): Long = if (!timeshiftOn) 0 else (System.currentTimeMillis() - liveWatching() - 4_000).coerceAtLeast(0)
-
-    /** The oldest moment that can be rewound to (wall-clock). */
-    fun liveOldest(): Long = timeshift.oldest
-
-    /** Moves through the last five minutes; back to live when it reaches the present. */
-    fun seekLive(deltaMs: Long) {
-        // Further back than Axon has kept (or with Pause live TV off): the provider's catch-up, if any.
-        val c = channel
-        if (deltaMs < 0 && c != null) {
-            val wanted = (if (timeshiftOn) liveWatching() else System.currentTimeMillis()) + deltaMs
-            if ((!timeshiftOn || wanted < timeshift.oldest) && onRewindPast?.invoke(c, wanted) == true) return
+    /** The live channel's address: through Axon's own server when that's possible. */
+    private fun liveSource(c: Channel): MediaItem {
+        val url = resolve(c)
+        endCopy()
+        liveAnchor = null
+        droppedLately = 0
+        droppedSpells = 0
+        if (!wantsCopy(c)) return MediaItem.fromUri(url)
+        val hls = timeshift.looksHls(url) || hlsKnown.contains(url)
+        val keep = !previewOnly && !tooHeavy.contains(url)
+        through = true
+        throughHls = hls
+        timeshiftOn = keep
+        tsFromPiece = 0
+        val local = timeshift.start(url, mapOf("User-Agent" to USER_AGENT), hls, keep)
+        // Safety net: if the channel won't come this way, it's played directly, without rewind.
+        tsWatch = scope.launch {
+            for (i in 0 until 36) {
+                delay(250)
+                if (channel?.streamUrl != c.streamUrl || !through) return@launch
+                if (timeshift.isPlaylist && hlsKnown.add(url)) {
+                    startAgain(c)
+                    return@launch
+                }
+                if (timeshift.failed || (player.playbackState == Player.STATE_IDLE && player.playerError != null && i > 12)) break
+                if (player.playbackState == Player.STATE_READY) return@launch
+                if (i == 35 && timeshift.hasData) return@launch
+            }
+            directOnly.add(url)
+            startAgain(c)
         }
-        if (!timeshiftOn) return
-        val target = (liveWatching() + deltaMs).coerceAtLeast(timeshift.oldest)
-        if (target >= System.currentTimeMillis() - 5_000) {
-            goLive()
-            return
-        }
-        val piece = timeshift.pieceAt(target)
-        tsFromPiece = piece
-        player.setMediaItem(MediaItem.Builder().setUri(timeshift.liveUrl(piece)).setMimeType(MimeTypes.VIDEO_MP2T).build())
+        return MediaItem.Builder().setUri(local).setMimeType(if (hls) MimeTypes.APPLICATION_M3U8 else MimeTypes.VIDEO_MP2T).build()
+    }
+
+    private fun startAgain(c: Channel) {
+        retryJob?.cancel()
+        retries = 0
+        error = null
+        player.setMediaItem(liveSource(c))
         player.prepare()
         player.playWhenReady = true
     }
 
-    fun goLive() {
-        if (!timeshiftOn) return
-        tsFromPiece = maxOf(0, timeshift.lastPiece)
-        player.setMediaItem(MediaItem.Builder().setUri(timeshift.liveUrl(-1)).setMimeType(MimeTypes.VIDEO_MP2T).build())
+    /** Starts keeping the channel that has only been passing through; the picture carries on. */
+    private fun startKeeping() {
+        if (!through || timeshiftOn) return
+        timeshift.keep()
+        timeshiftOn = true
+    }
+
+    /** Keeping the channel is too much for the box: it plays on without the copy (unless you're back in it, or paused). */
+    private fun easeOff() {
+        val c = channel ?: return
+        if (!through || !fullscreen) return
+        if (behindLive() > 1_000 || !player.playWhenReady) {
+            timeshift.keep()
+            return
+        }
+        tooHeavy.add(resolve(c))
+        timeshift.light()
+        timeshiftOn = false
+    }
+
+    /** Frames the box had no time to show, lately (see [easeOff]). */
+    private var droppedLately = 0
+    private var droppedSince = 0L
+    private var droppedSpells = 0
+
+    private fun framesDropped(n: Int) {
+        if (!timeshiftOn || !fullscreen) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - droppedSince > 30_000) {
+            // Two bad half minutes, one after the other.
+            droppedSpells = if (droppedLately > 150 && now - droppedSince < 60_000) droppedSpells + 1 else 0
+            droppedLately = 0
+            droppedSince = now
+            if (droppedSpells >= 2) {
+                droppedSpells = 0
+                easeOff()
+                return
+            }
+        }
+        droppedLately += n
+    }
+
+    // An HLS channel's time bar slides along as it plays, so "live" is worked out against the clock: this is
+    // the clock less the place in the channel, taken as it starts at live.
+    private var liveAnchor: Long? = null
+    /** How far behind live it will be when it next starts (after a pause longer than is kept). */
+    private var anchorBehind = 0L
+    private val liveWindow = androidx.media3.common.Timeline.Window()
+
+    /** The channel is one the player can move about in by itself (HLS), kept by Axon or with a long playlist of its own. */
+    private fun windowed(): Boolean {
+        if (channel == null || media != null || replay != null || (through && !throughHls)) return false
+        return !player.currentTimeline.isEmpty && player.isCurrentMediaItemDynamic && player.isCurrentMediaItemSeekable
+    }
+
+    /** The place on screen, counted from a point that doesn't slide. */
+    private fun fixedPosition(): Long =
+        player.currentTimeline.getWindow(player.currentMediaItemIndex, liveWindow).positionInFirstPeriodMs + player.currentPosition
+
+    /** How long ago what's on screen was live. */
+    private fun rawBehind(): Long = when {
+        through && !throughHls -> timeshift.pieceStart(tsFromPiece).takeIf { it > 0 }?.let { System.currentTimeMillis() - it - player.currentPosition } ?: 0L
+        windowed() -> liveAnchor?.let { android.os.SystemClock.elapsedRealtime() - it - fixedPosition() } ?: 0L
+        else -> 0L
+    }.coerceAtLeast(0)
+
+    /** Whether there is anything to go back to on this channel (its catch-up aside). */
+    fun canRewindLive(): Boolean = timeshiftOn || (windowed() && player.duration > 45_000)
+
+    /** Why this channel can't be rewound here, in a sentence; null when it can. */
+    fun noRewindReason(): String? {
+        val c = channel ?: return null
+        return when {
+            canRewindLive() -> null
+            !settings.liveRewind -> "Rewind is off. Turn on Pause live TV in Settings, Live TV."
+            through && tooHeavy.contains(resolve(c)) -> "This box can't play this channel and keep it for rewind at the same time. Pausing still works."
+            else -> "This channel can't be rewound."
+        }
+    }
+
+    /** The wall-clock moment now on screen (live TV). */
+    fun liveWatching(): Long = System.currentTimeMillis() - rawBehind()
+
+    /** How far behind live the picture is, in ms (0 when live). */
+    fun behindLive(): Long = (rawBehind() - 4_000).coerceAtLeast(0)
+
+    /** The oldest moment that can be rewound to (wall-clock). */
+    fun liveOldest(): Long = when {
+        through && !throughHls -> if (timeshiftOn) timeshift.oldest else System.currentTimeMillis()
+        canRewindLive() -> liveWatching() - player.currentPosition
+        else -> System.currentTimeMillis()
+    }
+
+    /** Moves through what's been kept of the channel; back to live when it reaches the present. */
+    fun seekLive(deltaMs: Long) {
+        val c = channel ?: return
+        val can = canRewindLive()
+        val now = System.currentTimeMillis()
+        val wanted = liveWatching() + deltaMs
+        if (deltaMs < 0) {
+            val oldest = liveOldest()
+            // Further back than Axon has kept (or with Pause live TV off): the provider's catch-up, if any.
+            if ((!can || wanted < oldest) && onRewindPast?.invoke(c, wanted) == true) return
+            // Already at the start of what there is.
+            if (can && liveWatching() - oldest < 3_000) return
+        }
+        if (!can) return
+        if (wanted >= now - 5_000) {
+            if (rawBehind() > 5_000) goLive()
+            return
+        }
+        if (windowed()) {
+            player.seekTo((player.currentPosition + deltaMs).coerceAtLeast(1_000))
+        } else if (through && !throughHls) {
+            playFrom(timeshift.pieceAt(wanted.coerceAtLeast(timeshift.oldest)))
+        } else {
+            return
+        }
+        player.playWhenReady = true
+    }
+
+    private fun playFrom(piece: Int) {
+        tsFromPiece = piece
+        player.setMediaItem(MediaItem.Builder().setUri(timeshift.liveUrl(piece)).setMimeType(MimeTypes.VIDEO_MP2T).build())
         player.prepare()
+    }
+
+    fun goLive() {
+        if (through && !throughHls) {
+            // A moment back from the very newest, so there's something to show straight away.
+            playFrom(timeshift.pieceAt(System.currentTimeMillis() - 2_000))
+        } else if (windowed()) {
+            liveAnchor = null
+            anchorBehind = 0L
+            player.seekToDefaultPosition()
+        } else {
+            return
+        }
         player.playWhenReady = true
     }
 
@@ -741,9 +873,15 @@ class Playback(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             buffering = playbackState == Player.STATE_BUFFERING
+            // The channel stopped coming, and asking again didn't help.
+            if (playbackState == Player.STATE_ENDED && through && media == null && tsWatch?.isActive != true) error = "This channel isn't playing right now."
             // A replay played to its end: on to whatever comes next.
             if (playbackState == Player.STATE_ENDED && replay != null && replayPending == null) onReplayEnd?.invoke(false)
             if (playbackState == Player.STATE_READY) {
+                if (liveAnchor == null && windowed()) {
+                    liveAnchor = android.os.SystemClock.elapsedRealtime() - fixedPosition() - anchorBehind
+                    anchorBehind = 0L
+                }
                 retries = 0
                 error = null
                 val pct = pendingPercent
@@ -793,12 +931,21 @@ class Playback(
                 playMedia(m.copy(url = next), 0, keepReplay = true)
                 return
             }
+            // Paused for longer than an HLS channel is kept: on from the oldest moment there is.
+            if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && windowed() && player.duration > 60_000) {
+                anchorBehind = (player.duration - 20_000).coerceAtLeast(0)
+                liveAnchor = null
+                player.seekTo(5_000)
+                player.prepare()
+                return
+            }
             if (retries < 3) {
                 retries += 1
                 val attempt = retries
                 retryJob?.cancel()
                 retryJob = scope.launch {
                     delay(1_000L * attempt)
+                    liveAnchor = null
                     player.seekToDefaultPosition()
                     player.prepare()
                 }
@@ -835,6 +982,10 @@ class Playback(
             videoDecoderName = decoderName
         }
 
+        override fun onDroppedVideoFrames(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+            framesDropped(droppedFrames)
+        }
+
         override fun onAudioDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
             audioDecoderName = decoderName
         }
@@ -851,6 +1002,7 @@ class Playback(
     private val pacing = FramePacing(liveRate)
 
     init {
+        timeshift.onTooSlow = { scope.launch { easeOff() } }
         player.addListener(listener)
         player.addAnalyticsListener(decoders)
         player.setVideoFrameMetadataListener(pacing)
@@ -941,9 +1093,12 @@ class Playback(
         FilmStartBuffer.film = false
         if (isOn(c) && error == null && player.playbackState != Player.STATE_IDLE) {
             // Already playing, in the corner or through the copy: going full screen carries on with the
-            // same stream, so there's no reconnect and no wait. A retry from here may use the copy again.
-            if (!preview) previewOnly = false
+            // same stream, so there's no reconnect and no wait, and what plays is kept from here on.
             channel = c
+            if (!preview) {
+                previewOnly = false
+                if (!tooHeavy.contains(resolve(c))) startKeeping()
+            }
             return
         }
         previewOnly = preview
@@ -969,22 +1124,17 @@ class Playback(
     }
 
     /**
-     * Left full screen with the channel still playing in the corner: it carries on straight from
-     * the provider, without the rolling copy (a short reconnect), so the list stays light to move
-     * through. The next full screen starts a fresh copy.
+     * Left full screen with the channel still playing in the corner: the same stream carries on, at live
+     * and without the rolling copy, so the list stays light to move through.
      */
     fun backToPreview() {
-        val c = channel ?: return
-        if (media != null) return
-        if (settings.preview) previewOnly = true
-        if (!timeshiftOn || !settings.preview) return
-        retryJob?.cancel()
-        retries = 0
-        error = null
-        buffering = true
-        player.setMediaItem(liveSource(c))
-        player.prepare()
+        if (channel == null || media != null || !settings.preview) return
+        previewOnly = true
+        if (!through) return
+        if (behindLive() > 1_000) goLive()
         player.playWhenReady = true
+        timeshift.light()
+        timeshiftOn = false
     }
 
     /** Plays a film or episode, optionally from where it was left. */
@@ -1006,8 +1156,7 @@ class Playback(
         error = null
         buffering = true
         channel = null
-        timeshift.stop()
-        timeshiftOn = false
+        endCopy()
         media = info
         cues = emptyList()
         liveRate.reset()
@@ -1254,25 +1403,9 @@ class Playback(
     fun togglePause() {
         // Scrubbing mode (holding Left or Right) switches the sound off; it never stays on through a pause.
         if (player.isScrubbingModeEnabled) player.setScrubbingModeEnabled(false)
-        // A channel playing straight from the provider (it came from the corner preview) has no copy to
-        // pause on, and the provider won't wait: pausing starts the copy now, and playing picks up from here.
-        if (player.playWhenReady && startCopyToPause()) return
+        // A channel that is only passing through is kept from here, so playing picks up where you paused.
+        if (player.playWhenReady && fullscreen && error == null) startKeeping()
         player.playWhenReady = !player.playWhenReady
-    }
-
-    /** Switches live TV that is playing straight from the provider to the rolling copy, paused. False if it can't. */
-    private fun startCopyToPause(): Boolean {
-        val c = channel ?: return false
-        if (media != null || replay != null || timeshiftOn || !fullscreen || error != null) return false
-        if (player.playbackState == Player.STATE_IDLE || !wantsCopy(c)) return false
-        previewOnly = false
-        retryJob?.cancel()
-        retries = 0
-        buffering = true
-        player.setMediaItem(liveSource(c))
-        player.prepare()
-        player.playWhenReady = false
-        return true
     }
 
     fun stop() {
@@ -1283,8 +1416,7 @@ class Playback(
         replayJob?.cancel()
         replay = null
         replayPending = null
-        timeshift.stop()
-        timeshiftOn = false
+        endCopy()
         player.stop()
         player.clearMediaItems()
         channel = null

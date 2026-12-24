@@ -574,7 +574,7 @@ fun ZappRoot(vm: AppViewModel) {
         } else {
             if (now - noCatchupSaidAt > 8_000) {
                 noCatchupSaidAt = now
-                vm.showToast("This channel doesn't have catch-up, so you can only rewind what you've watched.", 4_000)
+                vm.showToast(playback.noRewindReason() ?: "That's as far back as this channel goes. You can rewind what you've watched full screen, up to five minutes.", 4_000)
             }
             false
         }
