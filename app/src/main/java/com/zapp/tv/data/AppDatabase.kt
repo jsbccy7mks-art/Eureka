@@ -191,7 +191,7 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `tidy_channels` (`channelId` INTEGER NOT NULL, `playlistId` INTEGER NOT NULL, `country` TEXT NOT NULL, " +
                         "`category` INTEGER NOT NULL, `place` INTEGER NOT NULL, `name` TEXT NOT NULL, `logo` TEXT, `look` TEXT NOT NULL, " +
-                        "`rank` INTEGER NOT NULL, `rankAll` INTEGER NOT NULL, PRIMARY KEY(`channelId`))",
+                        "`spot` INTEGER NOT NULL, `spotAll` INTEGER NOT NULL, PRIMARY KEY(`channelId`))",
                 )
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_tidy_channels_country_category_place` ON `tidy_channels` (`country`, `category`, `place`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_tidy_channels_look` ON `tidy_channels` (`look`)")

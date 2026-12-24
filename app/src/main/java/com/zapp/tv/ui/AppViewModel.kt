@@ -529,7 +529,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
      * empty categories are left out.
      */
     val categories: StateFlow<List<CategoryItem>> = scopeFlow
-        .map { Triple(it?.playlistId, it?.country?.takeIf { _ -> !it.tidy }, it?.tidy == true) }
+        .map { Triple(it?.playlistId, if (it?.tidy == true) null else it?.country, it?.tidy == true) }
         .distinctUntilChanged()
         .flatMapLatest { (pid, country, tidy) ->
             if (pid == null) {

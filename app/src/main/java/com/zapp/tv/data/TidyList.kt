@@ -158,7 +158,7 @@ class TidyList(private val db: AppDatabase) {
         val t = of(channel) ?: return emptyList()
         return dao.versions(t.look)
             .filter { everyPlaylist || it.playlistId == channel.playlistId }
-            .sortedBy { if (everyPlaylist) it.rankAll else it.rank }
+            .sortedBy { if (everyPlaylist) it.spotAll else it.spot }
             .mapNotNull { v -> shown(v.channelId)?.let { Version(it, Tidy.versionLabel(v.name, v.height?.toInt()), v.name) } }
     }
 
@@ -174,7 +174,7 @@ class TidyList(private val db: AppDatabase) {
             rows.forEachIndexed { i, v ->
                 val n = here[v.playlistId] ?: 0
                 here[v.playlistId] = n + 1
-                if (v.rank != n || v.rankAll != i) dao.setRank(v.channelId, n, i)
+                if (v.spot != n || v.spotAll != i) dao.setRank(v.channelId, n, i)
             }
         }
         orderCache = null

@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * The Tidy list: every version of every channel, with which channel it is ([look]) and where that belongs (see [Tidy]).
- * [rank] 0 is the version the list shows and plays; [rankAll] the same with every playlist put together.
+ * [spot] 0 is the version the list shows and plays; [spotAll] the same with every playlist put together.
  */
 @Entity(
     tableName = "tidy_channels",
@@ -30,8 +30,8 @@ data class TidyChannel(
     val name: String,
     val logo: String?,
     val look: String,
-    val rank: Int,
-    val rankAll: Int,
+    val spot: Int,
+    val spotAll: Int,
 )
 
 /** A channel as the Tidy list needs it: what it's called, and your choices for it. */
@@ -59,8 +59,8 @@ data class TidyVersionRow(
     val country: String?,
     val picked: Boolean,
     val height: Double?,
-    val rank: Int,
-    val rankAll: Int,
+    val spot: Int,
+    val spotAll: Int,
 )
 
 data class TidyCount(val country: String, val category: Int, val total: Int)
@@ -74,7 +74,7 @@ private const val TIDY_PREFS =
         "LEFT JOIN live_prefs v ON v.playlistId = c.playlistId AND v.kind = 'pick' AND v.ref = c.streamUrl " +
         "LEFT JOIN live_prefs s ON s.playlistId = c.playlistId AND s.kind = 'seen' AND s.ref = c.streamUrl "
 
-private const val TIDY_BEST = "(CASE WHEN :fromPlaylist = :toPlaylist THEN t.rank ELSE t.rankAll END) = 0 "
+private const val TIDY_BEST = "(CASE WHEN :fromPlaylist = :toPlaylist THEN t.spot ELSE t.spotAll END) = 0 "
 
 private const val TIDY_SCOPE =
     "t.playlistId BETWEEN :fromPlaylist AND :toPlaylist AND t.country = :country AND (:category IS NULL OR t.category = :category) AND " + TIDY_BEST
@@ -106,8 +106,8 @@ interface TidyDao {
     @Query("SELECT COUNT(*) FROM tidy_channels")
     suspend fun count(): Int
 
-    @Query("UPDATE tidy_channels SET rank = :rank, rankAll = :rankAll WHERE channelId = :id")
-    suspend fun setRank(id: Long, rank: Int, rankAll: Int)
+    @Query("UPDATE tidy_channels SET spot = :spot, spotAll = :spotAll WHERE channelId = :id")
+    suspend fun setRank(id: Long, spot: Int, spotAll: Int)
 
     /** The list: each channel once, by its best version, with its tidy name and number. */
     @Query(
@@ -134,13 +134,13 @@ interface TidyDao {
 
     @Query(
         "SELECT t.channelId AS channelId, t.playlistId AS playlistId, c.name AS name, c.streamUrl AS streamUrl, k.name AS groupName, c.tagCountry AS country, " +
-            "(v.ref IS NOT NULL) AS picked, s.position AS height, t.rank AS rank, t.rankAll AS rankAll " +
-            "FROM tidy_channels t INNER JOIN channels c ON c.id = t.channelId " + TIDY_PREFS + "WHERE t.look = :look ORDER BY t.rankAll",
+            "(v.ref IS NOT NULL) AS picked, s.position AS height, t.spot AS spot, t.spotAll AS spotAll " +
+            "FROM tidy_channels t INNER JOIN channels c ON c.id = t.channelId " + TIDY_PREFS + "WHERE t.look = :look ORDER BY t.spotAll",
     )
     suspend fun versions(look: String): List<TidyVersionRow>
 
     /** By the name the list gives a channel. */
-    @Query("SELECT c.* FROM tidy_channels t INNER JOIN channels c ON c.id = t.channelId WHERE t.playlistId = :playlistId AND t.name = :name AND t.rank = 0 LIMIT 1")
+    @Query("SELECT c.* FROM tidy_channels t INNER JOIN channels c ON c.id = t.channelId WHERE t.playlistId = :playlistId AND t.name = :name AND t.spot = 0 LIMIT 1")
     suspend fun named(playlistId: Long, name: String): Channel?
 
     @Query(
