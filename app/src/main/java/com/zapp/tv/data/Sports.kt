@@ -34,6 +34,8 @@ data class SportEvent(
     val thumb: String?,
     /** How a fight ended, in words ("Benavidez stopped Cieślak in the third round"). Fights only. */
     val result: String? = null,
+    /** False when only the day is known: [start] is then a guess at the usual time, never shown. */
+    val timed: Boolean = true,
 ) {
     /** A UFC or boxing event (TheSportsDB files both under Fighting). [home] and [away] are the two fighters. */
     val fight: Boolean get() = sport == "Fighting"
@@ -43,12 +45,16 @@ data class SportEvent(
 
     /** A fight night is over once it has a result (or is marked FT), or eight hours after it was due to start. */
     private fun fightOver(now: Long): Boolean =
-        status.equals("FT", true) || status.equals("FINISHED", true) || !result.isNullOrBlank() || now > start + FIGHT_NIGHT
+        status.equals("FT", true) || status.equals("FINISHED", true) || !result.isNullOrBlank() || now > start + if (timed) FIGHT_NIGHT else 14 * 3_600_000L
 
     /** Off: postponed, cancelled or suspended. */
     val off: Boolean get() = status?.uppercase().let { it == "POSTPONED" || it == "CANCELLED" || it == "SUSPENDED" }
 
+    /** Still to come (or today, when the time isn't known). */
+    fun ahead(now: Long): Boolean = !finished && !liveAt(now) && (start > now || (!timed && now < start + 14 * 3_600_000L))
+
     fun liveAt(now: Long): Boolean {
+        if (!timed && status !in INPLAY) return false
         // Fight nights run for hours (prelims, then the main card), so one counts as on until it has a result.
         if (fight) return !finished && !off && now >= start - 10 * 60_000L && now <= start + FIGHT_NIGHT
         if (status in INPLAY) return true
@@ -72,6 +78,12 @@ data class FightSport(val id: String, val name: String, val leagueId: String)
  */
 class Sports(private val http: OkHttpClient, private val settings: Settings) {
     companion object {
+        /** TheSportsDB fills in midnight when it hasn't got a time; a real midnight (UTC) comes with the local time too. */
+        fun timeKnown(utc: String?, local: String?): Boolean {
+            fun blank(t: String?) = t == null || t.startsWith("00:00")
+            return !blank(utc) || !blank(local)
+        }
+
         val FIGHT_SPORTS = listOf(FightSport("ufc", "UFC", "4443"), FightSport("boxing", "Boxing", "4445"))
 
         private val VERSUS = Regex("\\s+(?:vs\\.?|v\\.?)\\s+", RegexOption.IGNORE_CASE)
@@ -266,8 +278,16 @@ class Sports(private val http: OkHttpClient, private val settings: Settings) {
         return runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.parse("$d $t")?.time }.getOrNull()
     }
 
+    /** For an event with a day but no time: the evening for fights, the afternoon for matches. Puts it on the right day. */
+    private fun usualTime(o: JSONObject): Long? {
+        val d = o.s("dateEvent") ?: return null
+        val t = if (o.optString("strSport") == "Fighting") "21:00" else "15:00"
+        return runCatching { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.parse("$d $t")?.time }.getOrNull()
+    }
+
     private fun event(o: JSONObject): SportEvent? {
-        val start = time(o) ?: return null
+        val timed = timeKnown(o.s("strTime"), o.s("strTimeLocal"))
+        val start = (if (timed) time(o) else usualTime(o)) ?: return null
         return SportEvent(
             id = o.optString("idEvent"),
             title = o.s("strEvent") ?: listOfNotNull(o.s("strHomeTeam"), o.s("strAwayTeam")).joinToString(" v "),
@@ -282,6 +302,7 @@ class Sports(private val http: OkHttpClient, private val settings: Settings) {
             awayScore = o.s("intAwayScore"),
             status = o.s("strStatus"),
             thumb = o.s("strThumb") ?: o.s("strPoster"),
+            timed = timed,
         )
     }
 

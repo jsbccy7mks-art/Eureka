@@ -203,9 +203,9 @@ fun HomeScreen(
 
     // Your teams: what's on now or in the next 24 hours.
     LaunchedEffect(Unit) { vm.refreshSports() }
-    val sportsSoon = vm.fixtures.filter { val n = System.currentTimeMillis(); it.liveAt(n) || (it.start > n && it.start < n + 24 * 3_600_000L) }.take(10)
+    val sportsSoon = vm.fixtures.filter { val n = System.currentTimeMillis(); it.liveAt(n) || (it.ahead(n) && it.start < n + 24 * 3_600_000L) }.take(10)
     // Fights: on now, then the week ahead.
-    val fightsSoon = vm.fights.filter { val n = System.currentTimeMillis(); !it.off && (it.liveAt(n) || (it.start > n && it.start < n + 7 * 86_400_000L)) }
+    val fightsSoon = vm.fights.filter { val n = System.currentTimeMillis(); !it.off && (it.liveAt(n) || (it.ahead(n) && it.start < n + 7 * 86_400_000L)) }
         .sortedWith(compareBy({ !it.liveAt(System.currentTimeMillis()) }, { it.start })).take(20)
     val sportsScope = rememberCoroutineScope()
     // Public lists you've added (MDBList, Trakt): fetched once, then kept.

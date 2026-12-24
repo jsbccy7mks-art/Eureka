@@ -350,7 +350,7 @@ private fun dayGroups(events: List<SportEvent>, now: Long): List<Pair<String, Li
         cal.timeInMillis = t
         return (cal.get(java.util.Calendar.YEAR) - y0) * 365 + cal.get(java.util.Calendar.DAY_OF_YEAR) - d0
     }
-    val ahead = events.filter { it.start > now && !it.liveAt(now) && !it.finished }
+    val ahead = events.filter { it.ahead(now) }
     val results = events.filter { it.finished && !it.liveAt(now) }.sortedByDescending { it.start }.take(20)
     val out = mutableListOf<Pair<String, List<SportEvent>>>()
     val nameFmt = java.text.SimpleDateFormat("EEEE d MMM", java.util.Locale.getDefault())
@@ -373,7 +373,7 @@ private fun fightGroups(events: List<SportEvent>, now: Long, inPanel: Set<String
         return (cal.get(java.util.Calendar.YEAR) - y0) * 365 + cal.get(java.util.Calendar.DAY_OF_YEAR) - d0
     }
     val live = events.filter { it.liveAt(now) && it.id !in inPanel }
-    val ahead = events.filter { it.start > now && !it.liveAt(now) && !it.finished }.sortedBy { it.start }
+    val ahead = events.filter { it.ahead(now) }.sortedBy { it.start }
     val results = events.filter { it.finished && it.start > now - 7 * 86_400_000L }.sortedByDescending { it.start }.take(20)
     val out = mutableListOf<Pair<String, List<SportEvent>>>()
     if (live.isNotEmpty()) out += "Live now" to live
@@ -486,10 +486,13 @@ private fun ManageServices(vm: AppViewModel, onDone: () -> Unit) {
     }
 }
 
+/** When it starts, or "TBC" when only the day is known. */
+private fun startText(e: SportEvent, timeFormat: java.text.DateFormat): String = if (e.timed) timeFormat.format(e.start) else "TBC"
+
 /** What OK says when a match isn't in your guide but who shows it is known: "Paul v X: on DAZN, today at 7:00 pm". */
 internal fun whereToast(e: SportEvent, where: WhereOn?, now: Long, timeFormat: java.text.DateFormat): String? {
     if (where == null) return null
-    val at = if (e.liveAt(now)) "on now" else "${dayLabel(e.start, now)} at ${timeFormat.format(e.start)}"
+    val at = if (e.liveAt(now)) "on now" else "${dayLabel(e.start, now)}, " + if (e.timed) timeFormat.format(e.start) else "time to be confirmed"
     return "${e.title}  ·  ${where.text}  ·  $at"
 }
 
@@ -626,7 +629,7 @@ private fun heroSlides(events: List<SportEvent>, teams: List<SportTeam>, now: Lo
     val live = pairs.filter { it.liveAt(now) }
     val on = (live.filter(::mine) + fights + live.filterNot(::mine)).distinctBy { it.id }
     if (on.isNotEmpty()) return on
-    val next = pairs.filter { it.start > now && !it.finished }.sortedBy { it.start }
+    val next = pairs.filter { it.timed && it.start > now && !it.finished }.sortedBy { it.start }
     return listOfNotNull(next.firstOrNull { mine(it) && it.start < now + 2 * 86_400_000L } ?: next.firstOrNull { it.start < now + 2 * 86_400_000L })
 }
 
@@ -719,7 +722,7 @@ private fun androidx.compose.foundation.layout.BoxScope.MatchHeroBody(vm: AppVie
                 if ((live || e.finished) && sc != null) {
                     Text("${sc.first}  –  ${sc.second}", fontSize = 34.sp, fontWeight = FontWeight.Bold)
                 } else {
-                    Text(timeFormat.format(e.start), fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    Text(startText(e, timeFormat), fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(4.dp))
                 when {
@@ -847,7 +850,7 @@ private fun androidx.compose.foundation.layout.BoxScope.FightHeroBody(e: SportEv
                     if (live) {
                         Text("vs", fontSize = 30.sp, fontWeight = FontWeight.Bold)
                     } else {
-                        Text(timeFormat.format(e.start), fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                        Text(startText(e, timeFormat), fontSize = 30.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(4.dp))
                     if (live) LiveChip(e) else Text(dayLabel(e.start, now).uppercase(), color = ZappColors.Dim, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
@@ -857,7 +860,7 @@ private fun androidx.compose.foundation.layout.BoxScope.FightHeroBody(e: SportEv
         } else {
             Text(e.title, fontSize = TextSize.Title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
-            if (live) LiveChip(e) else Text("${dayLabel(e.start, now)}  ·  ${timeFormat.format(e.start)}", color = ZappColors.Dim, fontSize = TextSize.Small)
+            if (live) LiveChip(e) else Text("${dayLabel(e.start, now)}  ·  ${startText(e, timeFormat)}", color = ZappColors.Dim, fontSize = TextSize.Small)
         }
         Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -988,7 +991,7 @@ fun HomeMatchCard(
                     if (showScore) {
                         Text("${sc!!.first} – ${sc.second}", color = Color.White, fontSize = 20.sp * k, fontWeight = FontWeight.Bold, maxLines = 1)
                     } else {
-                        Text(timeFormat.format(e.start), color = Color.White, fontSize = 17.sp * k, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(startText(e, timeFormat), color = Color.White, fontSize = 17.sp * k, fontWeight = FontWeight.Bold, maxLines = 1)
                         Text(dayLabel(e.start, now), color = Color.White.copy(alpha = 0.7f), fontSize = TextSize.Tag, maxLines = 1)
                     }
                 }
@@ -1076,7 +1079,7 @@ fun HomeFightCard(
                         if (live || e.finished) {
                             Text("vs", color = Color.White, fontSize = 17.sp * k, fontWeight = FontWeight.Bold)
                         } else {
-                            Text(timeFormat.format(e.start), color = Color.White, fontSize = 17.sp * k, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(startText(e, timeFormat), color = Color.White, fontSize = 17.sp * k, fontWeight = FontWeight.Bold, maxLines = 1)
                             Text(dayLabel(e.start, now), color = Color.White.copy(alpha = 0.7f), fontSize = TextSize.Tag, maxLines = 1)
                         }
                     }
@@ -1084,7 +1087,7 @@ fun HomeFightCard(
                 }
             } else {
                 Text(e.title, color = Color.White, fontSize = TextSize.Small * k, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (!live && !e.finished) Text("${dayLabel(e.start, now)}  ·  ${timeFormat.format(e.start)}", color = Color.White.copy(alpha = 0.7f), fontSize = TextSize.Tag)
+                if (!live && !e.finished) Text("${dayLabel(e.start, now)}  ·  ${startText(e, timeFormat)}", color = Color.White.copy(alpha = 0.7f), fontSize = TextSize.Tag)
             }
             Spacer(Modifier.weight(1f))
             Text(

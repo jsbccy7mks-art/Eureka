@@ -114,13 +114,13 @@ object UkServices {
     private val AFTERNOON = setOf(PL, EFL)
 
     /** Who usually shows this competition. Boxing has no usual home, so only a listing can say. */
-    fun usual(league: String?, start: Long): WhereOn? {
+    fun usual(league: String?, start: Long, timed: Boolean = true): WhereOn? {
         val r = RIGHTS[league?.trim()?.lowercase()] ?: return null
         val c = Calendar.getInstance(TimeZone.getTimeZone("Europe/London")).apply { timeInMillis = start }
         val month = "%04d-%02d".format(java.util.Locale.US, c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
         if (month > r.until) return null
         // English matches kicking off at 3 on a Saturday aren't shown live in the UK.
-        if (r in AFTERNOON && c.get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY && c.get(Calendar.HOUR_OF_DAY) == 15) {
+        if (timed && r in AFTERNOON && c.get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY && c.get(Calendar.HOUR_OF_DAY) == 15) {
             return WhereOn(emptyList(), false, "Saturday 3 pm: not usually live on UK TV")
         }
         return WhereOn(r.names.toList(), false)

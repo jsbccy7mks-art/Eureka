@@ -68,6 +68,33 @@ class FightsTest {
     }
 
     @Test
+    fun midnightWithNoLocalTimeMeansNoTime() {
+        assertFalse(Sports.timeKnown("00:00:00", null))
+        assertFalse(Sports.timeKnown(null, null))
+        assertFalse(Sports.timeKnown("00:00:00", "00:00:00"))
+        assertTrue(Sports.timeKnown("00:00:00", "19:00:00"))
+        assertTrue(Sports.timeKnown("22:00:00", null))
+    }
+
+    @Test
+    fun aCardWithNoTimeIsNeverOnNow() {
+        val now = System.currentTimeMillis()
+        val e = fight(now - 3_600_000L).copy(timed = false)
+        assertFalse(e.liveAt(now))
+        assertTrue(e.ahead(now))
+        assertFalse(e.copy(start = now - 20 * 3_600_000L).ahead(now))
+    }
+
+    @Test
+    fun espnGivesTheMissingTime() {
+        val cards = listOf("UFC Fight Night: Rodriguez vs. Garcia" to 5L)
+        assertEquals(5L, EspnScores.timeFor("UFC Fight Night 296 Rodríguez vs Garcia", cards))
+        assertNull(EspnScores.timeFor("UFC 335 Oliveira vs Lopes", cards))
+        assertEquals(7L, EspnScores.timeFor("UFC Fight Night 300 Allen vs Costa", listOf("UFC Fight Night: London" to 7L)))
+        assertNull(EspnScores.timeFor("UFC 335 Oliveira vs Lopes", emptyList()))
+    }
+
+    @Test
     fun cancelledFightsAreOff() {
         val now = System.currentTimeMillis()
         val off = fight(now + 3_600_000L, status = "Cancelled")

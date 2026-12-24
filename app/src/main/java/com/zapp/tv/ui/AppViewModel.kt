@@ -413,7 +413,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         if (e.finished || e.off) return null
         val zuffa = e.fight && e.title.startsWith("Zuffa Boxing", ignoreCase = true)
         val w = listedOn[e.id]
-            ?: if (zuffa) com.zapp.tv.data.WhereOn(listOf(com.zapp.tv.data.UkServices.SKY), false) else com.zapp.tv.data.UkServices.usual(e.league, e.start)
+            ?: if (zuffa) com.zapp.tv.data.WhereOn(listOf(com.zapp.tv.data.UkServices.SKY), false) else com.zapp.tv.data.UkServices.usual(e.league, e.start, e.timed)
         return w?.yoursFirst(sportsServices)
     }
 
@@ -455,7 +455,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 }
                 if (fightsDue) {
                     // A failed fetch comes back empty: keep what's shown rather than blanking it.
-                    val got = sports.fights(followedFights)
+                    val got = zapp.espnScores.withTimes(sports.fights(followedFights))
                     if (got.isNotEmpty() || force || fightEvents.isEmpty()) fightEvents = got
                     fightsAt = System.currentTimeMillis()
                 }
@@ -498,7 +498,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         if (followedFights.isEmpty() || System.currentTimeMillis() - fightsAt < 5 * 60_000L) return
         fightsAt = System.currentTimeMillis()
         viewModelScope.launch {
-            val got = sports.fights(followedFights)
+            val got = zapp.espnScores.withTimes(sports.fights(followedFights))
             if (got.isNotEmpty()) fightEvents = got
         }
     }

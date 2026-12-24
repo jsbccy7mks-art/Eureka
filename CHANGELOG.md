@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.126
+
+- **Sports says who's showing it.** Upcoming and live matches and fights name the UK service they're on, next to when they start: "On DAZN" when a listing names it, or "Usually on Sky Sports or TNT Sports" when it only knows who has the competition. On the Sports page and on Home.
+- **Your services** (Sports, top right): turn on the ones you have, and what they show gets a tick and is named first.
+- OK on something that isn't in your TV guide now tells you who's showing it and when.
+- Fixed: some UFC cards were shown as starting at midnight, nearly a day early, because their time was missing. The right time now comes from ESPN, and anything still without one says TBC.
+
 ## 0.99.125
 
 - **Sports says who's showing it.** Upcoming and live matches and fights name the UK service they're on, next to when they start: "On DAZN" when a listing names it, or "Usually on Sky Sports or TNT Sports" when it only knows who has the competition. On the Sports page and on Home.

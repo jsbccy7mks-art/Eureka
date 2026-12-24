@@ -87,6 +87,32 @@ class EspnScores(private val http: OkHttpClient) {
         }
     }
 
+    private val fightDays = ConcurrentHashMap<String, Pair<Long, List<Pair<String, Long>>>>()
+
+    /** UFC cards TheSportsDB has no time for, with ESPN's (when the first fight starts). The others are returned as they are. */
+    suspend fun withTimes(fights: List<SportEvent>, now: Long = System.currentTimeMillis()): List<SportEvent> = withContext(Dispatchers.IO) {
+        var left = 8
+        fights.map { e ->
+            if (e.timed || e.league != "UFC" || e.finished || e.start > now + 60 * DAY) return@map e
+            val d = day.format(e.start)
+            val known = fightDays[d]?.takeIf { now - it.first < 6 * 3_600_000L }?.second
+            val cards = known ?: if (left-- > 0) ufcCards(d)?.also { fightDays[d] = now to it } else null
+            timeFor(e.title, cards.orEmpty())?.let { e.copy(start = it, timed = true) } ?: e
+        }
+    }
+
+    private fun ufcCards(date: String): List<Pair<String, Long>>? {
+        val url = "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard?dates=$date"
+        val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        return runCatching {
+            http.newCall(Request.Builder().url(url).build()).execute().use { r -> if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()) else null }
+                ?.optJSONArray("events").objects().mapNotNull { ev ->
+                    val at = ev.s("date")?.let { runCatching { iso.parse(it)?.time }.getOrNull() } ?: return@mapNotNull null
+                    ev.optString("name") to at
+                }
+        }.getOrNull()
+    }
+
     private fun hourUtc(t: Long): Int = ((t / 3_600_000L) % 24).toInt()
 
     private fun games(slug: String, date: String): List<Game>? {
@@ -155,7 +181,17 @@ class EspnScores(private val http: OkHttpClient) {
 
     private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
-    private companion object {
-        const val DAY = 86_400_000L
+    companion object {
+        private const val DAY = 86_400_000L
+
+        private fun plain(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+
+        /** The time of the card with both fighters in its name, or of the day's only card when either side doesn't name them. */
+        fun timeFor(title: String, cards: List<Pair<String, Long>>): Long? {
+            val names = Sports.fighters(title)?.toList()?.mapNotNull { Sports.surname(it) }?.map { plain(it) }.orEmpty()
+            if (names.size == 2) cards.firstOrNull { (n, _) -> names.all { it in plain(n) } }?.let { return it.second }
+            val only = cards.singleOrNull() ?: return null
+            return only.second.takeIf { names.size < 2 || Sports.fighters(only.first) == null }
+        }
     }
 }
