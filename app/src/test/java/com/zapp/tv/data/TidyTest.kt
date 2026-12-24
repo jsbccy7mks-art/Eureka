@@ -57,6 +57,8 @@ class TidyTest {
         assertEquals("DAZN PPV 12", read("UK: DAZN PPV 12 ᴿᴬᵂ")!!.name)
         assertFalse(read("UK: DAZN PPV 12")!!.look == read("UK: DAZN PPV 13")!!.look)
         assertEquals(Tidy.Genre.Adult, read("ADULT: SOMETHING ᴿᴬᵂ")!!.genre)
+        for (g in listOf("ᴬᴰᵁᴸᵀ", "FOR ADULTS (18+)", "+18 | VIP", "XXX", "FR| ADULTE")) assertEquals(g, Tidy.Genre.Adult, read("SOME CHANNEL HD", g)!!.genre)
+        assertFalse(read("SOME CHANNEL HD", "UK| KIDS")!!.genre == Tidy.Genre.Adult)
         assertFalse(read("US: ADULT SWIM HD")!!.genre == Tidy.Genre.Adult)
     }
 

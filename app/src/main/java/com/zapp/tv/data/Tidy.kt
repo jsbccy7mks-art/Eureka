@@ -10,7 +10,7 @@ import java.text.Normalizer
  */
 object Tidy {
     /** Raised whenever the rules change, so the list is made again. */
-    const val VERSION = 2
+    const val VERSION = 3
 
     /** What a channel is about, in the order the lists come. */
     enum class Genre(val label: String) {
@@ -111,7 +111,9 @@ object Tidy {
     private val divider = Regex("#{2,}|={3,}|\\*{3,}|_{3,}|-{4,}|[▬━─═]{2,}|[★☆✦]{3,}")
     private val over = Regex("(?i)^\\s*(?:ended|end)\\s*\\|")
     private val noEvent = Regex("(?i)\\s*-?\\s*no event(?: streaming)?(?: now)?\\s*-?\\s*")
-    private val adult = Regex("(?i)\\b(?:adults?(?!\\s*swim)|xxx|porn|18\\+|playboy|hustler|brazzers|redlight)\\b|^\\s*xx\\s*[:|]")
+    private val adult = Regex("(?i)\\b(?:adults?(?!\\s*swim)|xxx+|x-rated|porn\\w*|playboy|hustler|brazzers|redlight|dorcel|penthouse)\\b|(?<!\\d)18\\s?\\+|\\+\\s?18(?!\\d)|^\\s*xx\\s*[:|]")
+    // What a provider calls the group they're in, in a few more languages.
+    private val adultGroup = Regex("(?i)\\badult(?:s|e|es|o|os|i)?\\b|\\bx{2,}\\b|\\berot\\w*|\\bsex\\w*|for men\\b")
     // A slot named only by its number, with no word on what's in it: "DAZN PPV 12", "MONO MAX EVENT 3".
     private val slot = Regex("(?i)^[^|]*\\b(?:ppv|events?|game pass|match)\\b\\s*(?:\\|\\s*match\\s*)?\\d*\\s*-?\\s*$|^[^|]*\\b(?:dazn|amazon|espn plus)\\s*\\d+\\s*ppv\\s*$")
     private val ppv = Regex("(?i)\\bppv\\b|no event|\\bevents?\\s*\\d+|\\bgame ?pass\\b|\\bflo\\s?college|\\bflsp\\b|\\bnfhs\\b|\\bespn ?(?:\\+|plus)\\s*\\d|\\bv(?:s|\\.)\\s|\\d{2}:\\d{2}|^\\s*(?:next|uefa|setanta)\\s*\\|")
@@ -244,10 +246,13 @@ object Tidy {
     fun read(name: String, group: String?, country: String?): Parsed? {
         val whole = Normalizer.normalize(name, Normalizer.Form.NFKC)
         if (divider.containsMatchIn(whole) || over.containsMatchIn(whole)) return null
-        if (adult.containsMatchIn(whole) || (group != null && adult.containsMatchIn(group))) {
+        // (Group titles are often in small capitals, which only read as letters once made ordinary.)
+        val section = group?.let { Normalizer.normalize(it, Normalizer.Form.NFKC) }
+        if (adult.containsMatchIn(whole) || (section != null && (adult.containsMatchIn(section) || adultGroup.containsMatchIn(section)))) {
             val bare = GuideMatch.plain(whole.replace(Regex("(?i)^[^A-Za-z0-9]*(?:adults?|xxx?|18\\+)\\s*[:|]\\s*"), ""))
-            val key = GuideMatch.key(bare).ifEmpty { return null }
-            return Parsed("$ADULT|$key", nicer(bare).ifBlank { bare }, Genre.Adult, UNKNOWN, qualityOf(whole), null)
+            // Only the same name in another quality is the same channel here: nothing else is known about them.
+            val key = GuideMatch.unmarked(whole).lowercase().filter { it.isLetterOrDigit() }.ifEmpty { return null }
+            return Parsed("$ADULT|$key", nicer(bare).ifBlank { whole.trim() }, Genre.Adult, UNKNOWN, qualityOf(whole), null)
         }
         val said = if (country == null) name else mine.replace(whole, "")
         val plain = GuideMatch.plain(said)
@@ -300,7 +305,7 @@ object Tidy {
             always.containsMatchIn(whole) || prefix == "24/7" -> Genre.Always
             events.containsMatchIn(whole) || club.containsMatchIn(plain) -> Genre.Events
             else -> rules.firstOrNull { it.first.containsMatchIn(plain) }?.second
-                ?: group?.let { g -> groupRules.firstOrNull { it.first.containsMatchIn(g) }?.second }
+                ?: section?.let { g -> groupRules.firstOrNull { it.first.containsMatchIn(g) }?.second }
                 ?: Genre.Other
         }
         val shown = nicer(plain).replace(Regex("\\s*\\+\\s*\\d$"), "").replace(Regex("^24/7:? (?=\\S)"), "")

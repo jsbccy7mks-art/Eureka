@@ -21,7 +21,7 @@ object Backstage {
     /** A film or episode is starting or playing (its sources screen included). */
     var film by mutableStateOf(false)
 
-    /** Anything is playing: a film, or a channel (the one in the corner too). */
+    /** A film or a channel is on full screen, or Live TV is open with one in the corner. */
     var playing by mutableStateOf(false)
 
     /**

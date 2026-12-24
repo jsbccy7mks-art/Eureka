@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.124
+
+- Fixed: many adult channels were missing from the Tidy list's Adult section (groups called 18+, +18 or written in small capitals weren't recognised), and some were put together that shouldn't be.
+- Fixed: the daily playlist refresh could be held up all evening by the small preview on Home.
+
 ## 0.99.123
 
 - **Playlists refresh by themselves once a day**, so PPV and event channels have the latest names. Only while Axon is open, nothing is playing and you're not moving around. The guide follows. Turn it off in Settings, Live TV, Refresh playlists every day.
