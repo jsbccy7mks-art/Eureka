@@ -1029,7 +1029,7 @@ class PlaylistRepository(
             val empty = channels.filterTo(ArrayList()) { c ->
                 if (byHand.containsKey(c.streamUrl)) return@filterTo false
                 val h = (own(c) ?: namedHere[c.id])?.let { health[it] }
-                h == null || h.last < now + HOUR / 2 || (h.titles < 2 && GuideMatch.saysNothing(h.title, c.name))
+                h == null || h.ends < now + HOUR / 2 || (h.titles < 2 && GuideMatch.saysNothing(h.title, c.name))
             }
 
             // 3. The backup guides, one after another, each for what is still empty.

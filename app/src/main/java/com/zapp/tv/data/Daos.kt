@@ -19,7 +19,7 @@ data class GuideRow(val id: Long, val name: String, val streamUrl: String, val e
 data class GuideCoverage(val country: String?, val total: Int, val filled: Int)
 
 /** What a guide id has in store: how many different titles, one of them, and when the last one ends. */
-data class GuideHealth(val id: String, val titles: Int, val title: String, val last: Long)
+data class GuideHealth(val id: String, val titles: Int, val title: String, val ends: Long)
 
 /** A search result from the TV guide, with the channel it's on. */
 data class ProgrammeHit(
@@ -387,7 +387,7 @@ interface ProgrammeDao {
     @Query("DELETE FROM programmes_staging WHERE playlistId = :playlistId")
     suspend fun clearStaging(playlistId: Long)
 
-    @Query("SELECT channelEpgId AS id, COUNT(DISTINCT title) AS titles, MIN(title) AS title, MAX(stop) AS last FROM programmes_staging WHERE playlistId = :playlistId GROUP BY channelEpgId")
+    @Query("SELECT channelEpgId AS id, COUNT(DISTINCT title) AS titles, MIN(title) AS title, MAX(stop) AS ends FROM programmes_staging WHERE playlistId = :playlistId GROUP BY channelEpgId")
     suspend fun stagedHealth(playlistId: Long): List<GuideHealth>
 
     /** A guide that didn't answer this time: what it said last time stays. [like] picks its rows ("g|uk|%"). */
