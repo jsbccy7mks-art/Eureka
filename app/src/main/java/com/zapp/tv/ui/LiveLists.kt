@@ -89,6 +89,21 @@ fun CategoryList(
     val shown = categories.filter { !it.hidden || showHidden }
     LaunchedEffect(moving) { onMoving(moving != null) }
 
+    // Opening a country closes the one before it, and the lines above it going can take the one you're on out of
+    // view: it's brought back near the top, with its subjects showing under it.
+    val openCountry = categories.firstOrNull { it.open == true }?.id
+    val openBefore = remember { arrayOf(openCountry) }
+    LaunchedEffect(openCountry) {
+        if (openBefore[0] == openCountry) return@LaunchedEffect
+        openBefore[0] = openCountry
+        val i = shown.indexOfFirst { it.key() == on[0]?.key() && it.open != null }
+        if (i < 0) return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        val view = state.layoutInfo
+        val line = view.visibleItemsInfo.firstOrNull { it.index == i }
+        if (line == null || line.offset < 0 || (openCountry != null && line.offset > view.viewportEndOffset / 2)) state.scrollToItem((i - 1).coerceAtLeast(0))
+    }
+
     // While a category is being moved, the list keeps it in view.
     LaunchedEffect(shown, moving) {
         val m = moving ?: return@LaunchedEffect

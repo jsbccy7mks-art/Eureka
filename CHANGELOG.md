@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.99.121
+
+- Tidy list: opening a country keeps it in view, with its subjects under it.
+
 ## 0.99.120
 
 - **Tidy channel list.** Live TV shows each channel once, with a clean name, by country and then subject: Entertainment, Films, Sport, News, Kids, Documentaries, Music and so on, with the UK's own channels in their usual order. OK on a country opens it, Back closes it. The first time, it takes a moment to make.
