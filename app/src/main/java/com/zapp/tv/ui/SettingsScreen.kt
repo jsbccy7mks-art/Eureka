@@ -477,6 +477,12 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                 onClick = { vm.refreshGuideAll() },
             )
             SettingRow(
+                title = "Refresh playlists every day",
+                body = "Loads your channel lists again once a day while Axon is open and nothing is playing, so PPV and event channels have the latest names.",
+                value = SettingValue.Toggle(vm.settings.dailyPlaylists),
+                onClick = { vm.settings.dailyPlaylists = !vm.settings.dailyPlaylists },
+            )
+            SettingRow(
                 title = "Refresh playlists",
                 body = "Reloads channel lists from your providers. Favourites, history, hidden channels and your order are kept.",
                 value = SettingValue.Action,

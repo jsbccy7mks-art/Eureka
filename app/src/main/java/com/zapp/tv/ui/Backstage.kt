@@ -21,6 +21,9 @@ object Backstage {
     /** A film or episode is starting or playing (its sources screen included). */
     var film by mutableStateOf(false)
 
+    /** Anything is playing: a film, or a channel (the one in the corner too). */
+    var playing by mutableStateOf(false)
+
     /**
      * Returns straight away when no film is on; otherwise once it's over, plus [settleMs] so the page
      * you come back to settles first (and a film started straight after keeps it waiting).

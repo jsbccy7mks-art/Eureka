@@ -143,6 +143,15 @@ class BackupGuideTest {
         repo.edit(id, "", null, null, null, "$base/two.m3u")
         assertEquals(2, repo.channelCount(id))
         assertEquals("Renamed", db.playlistDao().get(id)!!.name)
+        // Loaded again by itself, a list that has lost most of its channels is turned down; asked for, it's taken.
+        pages["/two.m3u"] = "#EXTM3U\n" + (1..10).joinToString("") { "#EXTINF:-1,Channel $it\nhttp://x/$it\n" }
+        repo.refresh(id, byItself = true)
+        assertEquals(10, repo.channelCount(id))
+        pages["/two.m3u"] = "#EXTM3U\n#EXTINF:-1,Channel 1\nhttp://x/1\n"
+        assertTrue(runCatching { repo.refresh(id, byItself = true) }.isFailure)
+        assertEquals(10, repo.channelCount(id))
+        repo.refresh(id)
+        assertEquals(1, repo.channelCount(id))
         repo.setGuideUrl(id, "https://guide.test/a.xml?key=secret")
         assertEquals("guide.test", repo.guideHost(db.playlistDao().get(id)!!))
         db.close()

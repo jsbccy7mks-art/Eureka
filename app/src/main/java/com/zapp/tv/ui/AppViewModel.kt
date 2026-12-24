@@ -684,6 +684,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 }
             }
         }
+        // Channel lists again once a day, so event channels have today's names: only while nothing is playing and you've
+        // stopped moving around, one playlist after another, each followed by its guide.
+        viewModelScope.launch {
+            val tried = HashMap<Long, Long>()
+            delay(40_000)
+            while (true) {
+                if (settings.dailyPlaylists && !Backstage.playing) Backstage.quietly {
+                    val now = System.currentTimeMillis()
+                    // A little under a day, or it would come later every evening. One that failed waits three hours.
+                    val due = repo.playlistsOnce().filter { it.lastUpdated in 1..(now - 22 * 3_600_000L) && now - (tried[it.id] ?: 0) > 3 * 3_600_000L }
+                    for (p in due) {
+                        if (Backstage.playing || busy != null) break
+                        tried[p.id] = now
+                        try {
+                            repo.refresh(p.id, byItself = true)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            continue // The list there was stays.
+                        }
+                        refreshGuide(listOf(p.id), manual = false)?.join()
+                    }
+                }
+                delay(5 * 60_000L)
+            }
+        }
         // Automatic guide updates, checked at start and every 30 minutes while the app is open.
         viewModelScope.launch {
             delay(20_000)

@@ -219,6 +219,8 @@ fun ZappRoot(vm: AppViewModel) {
     // A film or episode starting or on: the background jobs wait till it's over (Backstage).
     val filmOn = playRequest != null || vodOpen
     androidx.compose.runtime.SideEffect { Backstage.film = filmOn }
+    val somethingOn = filmOn || playback.channel != null || playback.media != null
+    androidx.compose.runtime.SideEffect { Backstage.playing = somethingOn }
     // "Back when you stop" (and resolution matching): the TV goes back to how it was once you've
     // left the player for the menus. Not between episodes or films (a moment's gap there doesn't
     // count), so going straight on never blanks the screen twice.

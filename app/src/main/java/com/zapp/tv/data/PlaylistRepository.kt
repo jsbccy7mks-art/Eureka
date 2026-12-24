@@ -773,10 +773,15 @@ class PlaylistRepository(
     fun guideHost(p: Playlist): String? =
         Secrets.decrypt(p.epgUrl)?.takeIf { it.isNotBlank() }?.let { BackupGuides.linkName(it) }
 
-    suspend fun refresh(playlistId: Long) {
+    /**
+     * Loads a playlist's channels again. [byItself]: nobody asked for it just now, so a list that has suddenly lost most
+     * of its channels (the provider having a bad moment) is turned down rather than put in place of a good one.
+     */
+    suspend fun refresh(playlistId: Long, byItself: Boolean = false) {
         withContext(Dispatchers.IO) {
             val p = db.playlistDao().get(playlistId) ?: return@withContext
-            if (p.type == TYPE_XTREAM) importXtream(p) else importM3u(p)
+            val least = if (byItself) db.channelDao().count(playlistId) / 2 else 0
+            if (p.type == TYPE_XTREAM) importXtream(p, least) else importM3u(p, least)
         }
     }
 
@@ -805,7 +810,7 @@ class PlaylistRepository(
 
     // ------------------------------------------------------------------ importing channels
 
-    private suspend fun importXtream(p: Playlist) {
+    private suspend fun importXtream(p: Playlist, least: Int = 0) {
         val server = p.url
         val user = Secrets.decrypt(p.username).orEmpty()
         val pass = Secrets.decrypt(p.password).orEmpty()
@@ -817,6 +822,7 @@ class PlaylistRepository(
         val cats = xtream.liveCategories(server, user, pass)
         val streams = xtream.liveStreams(server, user, pass)
         if (streams.isEmpty()) error("This account has no live channels.")
+        if (streams.size < least) error("The provider sent only part of its channels.")
 
         val categoryEntities = cats.mapIndexed { i, c ->
             Category(playlistId = p.id, remoteId = c.id, name = c.name.ifBlank { "Other" }, sortOrder = i)
@@ -856,7 +862,7 @@ class PlaylistRepository(
         tidy.done()
     }
 
-    private suspend fun importM3u(p: Playlist) {
+    private suspend fun importM3u(p: Playlist, least: Int = 0) {
         val link = Secrets.decrypt(p.url).orEmpty()
         if (link.isEmpty()) error("The saved playlist link can't be read. Remove this playlist and add it again.")
         val request = Request.Builder().url(link).header("User-Agent", USER_AGENT).build()
@@ -866,6 +872,7 @@ class PlaylistRepository(
             body.charStream().buffered().use { M3uParser.parse(it) }
         }
         if (result.channels.isEmpty()) error("No channels found. Check that the link is an M3U playlist.")
+        if (result.channels.size < least) error("The provider sent only part of its channels.")
 
         val guides = db.guideMapDao().all(p.id).associateBy { it.streamUrl }
 

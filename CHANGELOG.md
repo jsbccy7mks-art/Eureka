@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.123
+
+- **Playlists refresh by themselves once a day**, so PPV and event channels have the latest names. Only while Axon is open, nothing is playing and you're not moving around. The guide follows. Turn it off in Settings, Live TV, Refresh playlists every day.
+- If your provider doesn't answer, or suddenly sends less than half of its channels, the list you have stays.
+
 ## 0.99.122
 
 - Tidy list: **PPV and events** has its own section in each country, with the slots that have something on first and the empty ones after them. Replays are a section of their own.

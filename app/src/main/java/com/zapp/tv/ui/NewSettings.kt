@@ -18,6 +18,8 @@ object NewSettings {
     private data class Entry(val key: String, val section: String, val group: String? = null)
 
     private val entries = listOf<Entry>(
+        // 0.99.123
+        Entry("Refresh playlists every day", "Live", "Guide and playlists"),
         // 0.99.120
         Entry("Channel list", "Live", "Channel lists"),
         Entry("Your region", "Live", "Channel lists"),

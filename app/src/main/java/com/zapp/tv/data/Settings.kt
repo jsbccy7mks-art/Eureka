@@ -56,6 +56,15 @@ class Settings(context: Context) {
         get() = prefs.getInt("guideRules", 0)
         set(value) = prefs.edit().putInt("guideRules", value).apply()
 
+    /** Channel lists are loaded again once a day by themselves (event channels change their names daily). */
+    private val dailyPlaylistsState = mutableStateOf(prefs.getBoolean("dailyPlaylists", true))
+    var dailyPlaylists: Boolean
+        get() = dailyPlaylistsState.value
+        set(value) {
+            dailyPlaylistsState.value = value
+            prefs.edit().putBoolean("dailyPlaylists", value).apply()
+        }
+
     /** Guide grid: show only programmes on right now (used from Stage 2). */
     private val showLiveNowOnlyState = mutableStateOf(prefs.getBoolean("guideLiveOnly", false))
     var guideLiveOnly: Boolean
