@@ -1044,7 +1044,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     override suspend fun playlistsForPhone(): JSONArray {
         val array = JSONArray()
         repo.playlistsOnce().forEach {
-            array.put(JSONObject().put("name", it.name).put("type", it.type))
+            // Enough to edit it there. Logins and links stay on the TV: only where they go to is told.
+            array.put(
+                JSONObject().put("id", it.id).put("name", it.name).put("type", it.type)
+                    .put("server", if (it.type == TYPE_XTREAM) it.url else "").put("guide", repo.guideHost(it).orEmpty()),
+            )
         }
         zapp.media.installedAddons().forEach {
             array.put(JSONObject().put("name", it.manifest.name).put("type", "addon"))
@@ -1108,8 +1112,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         "Restored. Your TV is restarting Axon with the backup."
     }
 
+    /** A playlist already on the TV, changed on the phone: its name, address or login, and its guide. */
+    private suspend fun editFromPhone(body: JSONObject): String {
+        val id = body.optLong("id", -1)
+        val guide = body.optString("epg").trim().let { if (it.isEmpty() || it.startsWith("http://", true) || it.startsWith("https://", true)) it else "http://$it" }
+        if (guide.isNotEmpty() && !Regex("^https?://[^\\s/]+\\S*$", RegexOption.IGNORE_CASE).matches(guide)) fail("That guide link doesn't look right. Copy the whole link again.")
+        busy = "Saving the changes from your phone…"
+        try {
+            repo.edit(id, body.optString("name"), body.optString("server"), body.optString("username"), body.optString("password"), body.optString("url"))
+        } finally {
+            busy = null
+        }
+        val name = repo.playlistsOnce().firstOrNull { it.id == id }?.name ?: "The playlist"
+        val said = when {
+            guide.isNotEmpty() && body.optString("guideUse") == "instead" -> {
+                repo.setGuideUrl(id, guide)
+                refreshGuide(listOf(id), manual = true)
+                "$name now uses this guide. Your TV is fetching it."
+            }
+            guide.isNotEmpty() -> {
+                if (guide in settings.guideLinks) refreshGuide(listOf(id), manual = true)
+                else setBackupGuides(settings.guideCountries, settings.guideLinks + guide)
+                "Guide added. Your TV is fetching it, and fills in the channels that have none."
+            }
+            body.optBoolean("ownGuide") -> {
+                repo.setGuideUrl(id, "")
+                // An M3U playlist's own guide link is inside it: read again.
+                if (repo.playlistsOnce().firstOrNull { it.id == id }?.type != TYPE_XTREAM) runCatching { repo.refresh(id) }
+                refreshGuide(listOf(id), manual = true)
+                "$name is back to its own guide."
+            }
+            else -> {
+                refreshGuide(listOf(id), manual = false)
+                "$name is saved."
+            }
+        }
+        showToast("$name changed from your phone")
+        return said
+    }
+
     override suspend fun addFromPhone(body: JSONObject): String = withContext(Dispatchers.Main) {
         if (busy != null) fail("Your TV is busy right now. Try again in a moment.")
+        if (body.optString("type") == "edit") return@withContext editFromPhone(body)
         busy = "Adding a playlist from your phone…"
         try {
             val name = body.optString("name")

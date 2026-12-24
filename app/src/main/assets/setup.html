@@ -77,6 +77,13 @@
   section.list h3 { font-size: 13px; color: var(--faint); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 10px; }
   .pl { background: var(--panel); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 10px; }
   .pl small { color: var(--faint); white-space: nowrap; }
+  .pl.can { cursor: pointer; align-items: center; }
+  .pl.can small::after { content: 'Edit'; color: var(--text); font-weight: 600; border: 1px solid var(--line); border-radius: 9px; padding: 6px 11px; margin-left: 12px; }
+  .pl.open { border-radius: 12px 12px 0 0; margin-bottom: 0; }
+  .pl.open small::after { content: 'Close'; }
+  .edit { border-radius: 0 0 16px 16px; border-top: 0; margin-bottom: 14px; }
+  .edit h4 { font-size: 15px; margin: 22px 0 10px; }
+  .edit h4:first-child { margin-top: 0; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -109,6 +116,7 @@
     <button type="button" data-tab="help" aria-pressed="false">Help</button>
   </nav>
 
+  <a class="ghost" id="toList" href="#list" hidden style="margin:0 0 16px">Edit a playlist you already have</a>
   <div class="subs" data-subs="playlist">
     <button type="button" data-type="xtream" aria-pressed="true">Xtream login</button>
     <button type="button" data-type="m3u" aria-pressed="false">M3U link</button>
@@ -514,6 +522,7 @@
   let tab = 'playlist';
   let type = 'xtream';
   let format = 'ts';
+  let havePlaylist = false;
   let debridService = 'pm';
   const remembered = { playlist: 'xtream', accounts: 'stremio', addon: 'addon' };
   const buttonText = { xtream: 'Add playlist', m3u: 'Add playlist', addon: 'Install add-on', music: 'Install add-on', stremio: 'Sign in', axon: 'Sign in', nuvio: 'Connect', simkl: 'Save', debrid: 'Connect', tmdb: 'Connect', mdblist: 'Connect', ai: 'Connect', seekr: 'Connect', football: 'Connect', trakt: 'Connect', youtube: 'Save', sportsdb: 'Save', posters: 'Save' };
@@ -532,6 +541,7 @@
     $('backup').hidden = tab !== 'backup';
     $('top10').hidden = tab !== 'top10';
     if (tab === 'top10') loadTop10();
+    $('toList').hidden = !(havePlaylist && tab === 'playlist');
     $('submit').textContent = buttonText[type] || 'Add to TV';
     $('epgHint').textContent = type === 'xtream'
       ? "Leave empty to use your provider's own guide."
@@ -595,6 +605,86 @@
     s.textContent = text;
   }
 
+  // ---- Changing a playlist that's on the TV already
+  function closeEdit() {
+    document.querySelectorAll('.edit').forEach((x) => x.remove());
+    document.querySelectorAll('.pl.open').forEach((x) => x.classList.remove('open'));
+  }
+  function openEdit(row, p) {
+    const was = row.classList.contains('open');
+    closeEdit();
+    if (was) return;
+    row.classList.add('open');
+    const box = document.createElement('form');
+    box.className = 'card edit';
+    box.autocomplete = 'off';
+    const field = (id, label, hint, more = '') => `<div class="field"><label for="${id}">${label}</label><input id="${id}" autocapitalize="off" spellcheck="false" ${more}>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+    const x = p.type === 'xtream';
+    box.innerHTML = `<h4>TV guide</h4>
+      ${field('edEpg', 'Guide link', '', 'inputmode="url" placeholder="https://example.com/guide.xml.gz"')}
+      <div class="field"><label>Use it to</label><div class="row"><button type="button" class="chip" data-use="fill" aria-pressed="true">Fill the gaps</button><button type="button" class="chip" data-use="instead" aria-pressed="false">Replace the guide</button></div><div class="hint" id="edUse"></div></div>
+      <div id="edOwnBox" hidden><div class="hint" style="margin-bottom:14px"></div></div>
+      <h4>Playlist</h4>
+      ${field('edName', 'Name', '')}
+      ${x ? field('edServer', 'Server address', '', 'inputmode="url"') + field('edUser', 'Username', '', 'placeholder="Leave empty to keep it"') + field('edPass', 'Password', '', 'placeholder="Leave empty to keep it"')
+        : field('edUrl', 'Playlist link', '', 'inputmode="url" placeholder="Leave empty to keep it"')}
+      <button class="primary" type="submit">Save on TV</button>
+      <div class="status" id="edStatus"></div>`;
+    row.after(box);
+    $('edName').value = p.name;
+    if (x) $('edServer').value = p.server;
+    let use = 'fill';
+    let own = false;
+    const say = () => {
+      $('edUse').textContent = use === 'fill'
+        ? "Your provider's guide stays, and this one fills in the channels it leaves empty."
+        : "Only this guide is used for this playlist, instead of your provider's.";
+    };
+    say();
+    box.querySelectorAll('[data-use]').forEach((c) => c.addEventListener('click', () => {
+      use = c.dataset.use;
+      box.querySelectorAll('[data-use]').forEach((y) => y.setAttribute('aria-pressed', y === c));
+      say();
+    }));
+    if (p.guide) {
+      $('edOwnBox').hidden = false;
+      $('edOwnBox').firstElementChild.textContent = 'This playlist has a guide link now, from ' + p.guide + '.';
+      if (x) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'ghost'; b.style.cssText = 'margin:0 0 14px;background:none;font:inherit;font-weight:600'; b.textContent = "Go back to my provider's guide";
+        b.addEventListener('click', () => { own = true; save(); });
+        $('edOwnBox').append(b);
+      }
+    }
+    async function save() {
+      const t = currentToken();
+      if (!t) { boxStatus('edStatus', 'err', 'Enter the code shown on your TV.'); return; }
+      const body = {
+        type: 'edit', id: p.id, name: $('edName').value, epg: own ? '' : $('edEpg').value, guideUse: use, ownGuide: own,
+        server: x ? $('edServer').value : '', username: x ? $('edUser').value : '', password: x ? $('edPass').value : '', url: x ? '' : $('edUrl').value,
+      };
+      own = false;
+      const buttons = box.querySelectorAll('button');
+      buttons.forEach((b) => { b.disabled = true; });
+      boxStatus('edStatus', 'work', 'Saving. A new address or login can take a minute…');
+      try {
+        const r = await fetch('/api/playlists?t=' + encodeURIComponent(t), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const data = await r.json();
+        boxStatus('edStatus', data.ok ? 'ok' : 'err', data.ok ? data.message : data.error);
+        if (data.ok) {
+          ['edEpg', 'edUser', 'edPass', 'edUrl'].forEach((i) => { if ($(i)) $(i).value = ''; });
+          if (body.name.trim()) { p.name = body.name.trim(); row.firstElementChild.textContent = p.name; }
+        }
+      } catch (e) {
+        boxStatus('edStatus', 'err', "Couldn't reach your TV. Keep your phone on the same Wi-Fi and try again.");
+      } finally {
+        buttons.forEach((b) => { b.disabled = false; });
+      }
+    }
+    box.addEventListener('submit', (e) => { e.preventDefault(); save(); });
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
   async function loadList() {
     const t = currentToken();
     if (!t) return;
@@ -613,7 +703,10 @@
         small.textContent = p.type === 'xtream' ? 'Xtream login' : (p.type === 'addon' ? 'Add-on' : 'M3U link');
         div.append(b, small);
         items.append(div);
+        if (p.id) { div.classList.add('can'); div.addEventListener('click', () => openEdit(div, p)); }
       });
+      havePlaylist = data.playlists.some((p) => p.id);
+      $('toList').hidden = !(havePlaylist && tab === 'playlist');
       $('list').hidden = data.playlists.length === 0;
     } catch (e) { /* TV unreachable; ignore */ }
   }

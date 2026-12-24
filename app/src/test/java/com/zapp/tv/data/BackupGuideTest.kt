@@ -127,6 +127,27 @@ class BackupGuideTest {
         db.close()
     }
 
+    @Test
+    fun editsAPlaylist() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
+        val repo = PlaylistRepository(db, OkHttpClient())
+        pages["/one.m3u"] = "#EXTM3U\n#EXTINF:-1,BBC One\nhttp://x/1\n"
+        pages["/two.m3u"] = "#EXTM3U\n#EXTINF:-1,BBC One\nhttp://x/1\n#EXTINF:-1,BBC Two\nhttp://x/2\n"
+        val id = repo.addM3u("Mine", "$base/one.m3u", null)
+        repo.edit(id, "Renamed", null, null, null, "")
+        assertEquals("Renamed", db.playlistDao().get(id)!!.name)
+        assertEquals(1, repo.channelCount(id))
+        assertTrue(runCatching { repo.edit(id, "Broken", null, null, null, "$base/none.m3u") }.isFailure)
+        assertEquals("Renamed", db.playlistDao().get(id)!!.name) // a wrong link changes nothing
+        assertEquals(1, repo.channelCount(id))
+        repo.edit(id, "", null, null, null, "$base/two.m3u")
+        assertEquals(2, repo.channelCount(id))
+        assertEquals("Renamed", db.playlistDao().get(id)!!.name)
+        repo.setGuideUrl(id, "https://guide.test/a.xml?key=secret")
+        assertEquals("guide.test", repo.guideHost(db.playlistDao().get(id)!!))
+        db.close()
+    }
+
     /** An Axon from before backup guides, updated: Room itself checks the tables come out as it expects. */
     @Test
     fun updatesTheDatabase() = runBlocking {

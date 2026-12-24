@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.118
+
+- **Edit a playlist from your phone.** The phone page lists the playlists already on the TV: tap Edit to paste in a guide link, or change the name, server, login or playlist link. Open it in Live TV, Playlists, Add or edit on my phone.
+- A guide link can fill the gaps in your provider's guide, or replace it.
+- A new address or login is tried first, so a typing mistake leaves the playlist as it was. Favourites, hidden channels and chosen guides are kept. Passwords and links already saved are never sent to the phone.
+
 ## 0.99.117
 
 - **Backup guides fill the gaps in your provider's TV guide.** Your provider's guide still comes first. Channels it leaves empty (or only calls "No information") get theirs from a free, ready-made guide instead. UK is on from the start; turn on other countries, or add links of your own, in Live TV, Playlists, Backup guides.

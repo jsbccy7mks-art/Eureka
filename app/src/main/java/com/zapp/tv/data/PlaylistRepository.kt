@@ -710,6 +710,46 @@ class PlaylistRepository(
         id
     }
 
+    /**
+     * Changes a playlist you already have; anything null or blank stays as it is. A new address or login is tried
+     * first, and the channels fetched with it, so a mistake leaves the playlist working as before. Favourites, hidden
+     * channels and chosen guides stay with it.
+     */
+    suspend fun edit(playlistId: Long, name: String?, server: String?, user: String?, pass: String?, link: String?) = withContext(Dispatchers.IO) {
+        fun String?.given() = this?.trim()?.takeIf { it.isNotEmpty() }
+        val p = db.playlistDao().get(playlistId) ?: error("That playlist isn't on the TV any more.")
+        val named = p.copy(name = name.given() ?: p.name)
+        if (p.type == TYPE_XTREAM) {
+            val oldUser = Secrets.decrypt(p.username).orEmpty()
+            val oldPass = Secrets.decrypt(p.password).orEmpty()
+            val newServer = server.given()?.let { xtream.normalizeServer(it) } ?: p.url
+            val newUser = user.given() ?: oldUser
+            val newPass = pass.given() ?: oldPass
+            if (newServer != p.url || newUser != oldUser || newPass != oldPass) {
+                xtream.authenticate(newServer, newUser, newPass)
+                try {
+                    importXtream(named.copy(url = newServer, username = Secrets.encrypt(newUser), password = Secrets.encrypt(newPass)))
+                } catch (e: Exception) {
+                    // The channels still on the TV play with the login they came with.
+                    logins[p.id] = XtreamLogin(p.url, oldUser, oldPass)
+                    throw e
+                }
+                return@withContext
+            }
+        } else {
+            val newLink = link.given()?.let { withScheme(it) }
+            if (newLink != null && newLink != Secrets.decrypt(p.url)) {
+                importM3u(named.copy(url = Secrets.encrypt(newLink) ?: newLink))
+                return@withContext
+            }
+        }
+        if (named.name != p.name) db.playlistDao().update(named)
+    }
+
+    /** Where a playlist's guide link of your own goes to ("example.com"), never the link itself. Null when there is none. */
+    fun guideHost(p: Playlist): String? =
+        Secrets.decrypt(p.epgUrl)?.takeIf { it.isNotBlank() }?.let { BackupGuides.linkName(it) }
+
     suspend fun refresh(playlistId: Long) {
         withContext(Dispatchers.IO) {
             val p = db.playlistDao().get(playlistId) ?: return@withContext

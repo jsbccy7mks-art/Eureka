@@ -203,7 +203,7 @@ fun SourcesPane(
     ) {
         item(key = "add") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ZButton("Add on my phone", onPhone, style = ButtonStyle.Primary)
+                ZButton("Add or edit on my phone", onPhone, style = ButtonStyle.Primary)
                 ZButton("Xtream login", { onForm(true) })
                 ZButton("M3U link", { onForm(false) })
                 ZButton("Backup guides", { backups = true })
