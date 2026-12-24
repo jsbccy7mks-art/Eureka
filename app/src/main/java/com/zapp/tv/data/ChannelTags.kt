@@ -107,6 +107,9 @@ object ChannelTags {
     /** The country a short word stands for ("uk", "usa"), or null. */
     internal fun codeFor(word: String): String? = codeOf[word.lowercase()]
 
+    /** The country a name is marked with at its start ("UK: BBC One"), and only that. */
+    internal fun prefixCountry(name: String): String? = fromPrefix(name)
+
     internal fun isCode(word: String): Boolean = word.length <= 4 && codeFor(word) != null
 
     /** What to call a country in a list. */

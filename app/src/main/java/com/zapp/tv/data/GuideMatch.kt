@@ -93,39 +93,73 @@ object GuideMatch {
     private fun idName(id: String): String = id.replace(idCountry, "").replace('.', ' ').replace('_', ' ')
     private val idCountry = Regex("\\.[a-z]{2}\\d?$", RegexOption.IGNORE_CASE)
 
-    /** The country at the end of a guide id (".uk", ".us2"), if it has one. */
-    fun idCountryOf(id: String): String? = idCountry.find(id)?.value?.drop(1)?.take(2)?.let { ChannelTags.codeFor(it) }
+    // At the end of an id "ar" is Argentina (in a channel's name it's Arabic), and these are countries there's no name for here.
+    private val arabic = setOf("sa", "ae", "eg", "qa", "kw", "lb", "jo", "iq", "ma", "dz", "tn")
+    private val elsewhere = setOf("ar", "co", "ve", "cl", "pe", "uy", "ec", "bo", "py", "cr", "gt", "hn", "do", "pr", "bq", "th", "my", "sg", "vn", "id", "hk", "tw", "ua", "sk", "si", "ba", "mk", "ng", "ke", "gh")
+
+    /** The country at the end of a guide id (".uk", ".us2"), if it has one ("other" for one Axon has no name for). */
+    fun idCountryOf(id: String): String? = idCountry.find(id)?.value?.drop(1)?.take(2)?.lowercase()?.let {
+        when (it) {
+            in arabic -> "AR"
+            in elsewhere -> "other"
+            else -> ChannelTags.codeFor(it)
+        }
+    }
+
+    /** A name as it's written, whatever the case and marks: some guides list the provider's very own names. */
+    private fun asWritten(name: String): String =
+        Normalizer.normalize(name, Normalizer.Form.NFKC).lowercase().filter { it.isLetterOrDigit() || it == '+' || it == '&' }
 
     /** A guide's channels, ready to look names up in. */
     class Index(private val country: String?) {
+        /** A guide channel, and the countries its id and names say it's for (none: they don't say). */
+        private class Entry(val id: String, val countries: Set<String>)
+
         private val ids = HashMap<String, String>()
-        private val full = HashMap<String, String>()
-        private val general = HashMap<String, String>()
+        private val written = HashMap<String, MutableList<Entry>>()
+        private val full = HashMap<String, MutableList<Entry>>()
+        private val general = HashMap<String, MutableList<Entry>>()
+
+        private fun HashMap<String, MutableList<Entry>>.note(key: String, e: Entry) {
+            val l = getOrPut(key) { ArrayList(1) }
+            if (l.none { it.id == e.id }) l.add(e)
+        }
+
+        /**
+         * The one for the wanted country, or else one that doesn't say. A guide for the whole world has a Discovery in
+         * many countries, and another country's is worse than none.
+         */
+        private fun List<Entry>.pick(want: String?): String? {
+            if (country != null || want == null) return first().id
+            return (firstOrNull { want in it.countries } ?: firstOrNull { it.countries.isEmpty() })?.id
+        }
 
         private fun at(key: String, shift: Int) = if (shift == 0) key else "$key+$shift"
 
         /** The first channel to have a name keeps it. */
         fun add(id: String, names: List<String>) {
             ids.putIfAbsent(id.lowercase(), id)
+            val e = Entry(id, if (country != null) emptySet() else (listOf(idCountryOf(id)) + names.map { ChannelTags.prefixCountry(it) }).filterNotNull().toSet())
+            for (n in names) asWritten(n).let { if (it.length > 2) written.note(it, e) }
             for (n in names + idName(id)) {
                 val r = read(n)
                 val k = r.key
                 if (k.isEmpty()) continue
-                full.putIfAbsent(at(k, r.shift), id)
-                if (r.words.lastOrNull() == "london") general.putIfAbsent(at(finish(r.words.dropLast(1)), r.shift), id)
-                if (country == "US") general.putIfAbsent(at(finish(r.words.filter { it !in americanFeeds }), r.shift), id)
+                full.note(at(k, r.shift), e)
+                if (r.words.lastOrNull() == "london") general.note(at(finish(r.words.dropLast(1)), r.shift), e)
+                if (country == "US" || "US" in e.countries) general.note(at(finish(r.words.filter { it !in americanFeeds }), r.shift), e)
             }
         }
 
-        private fun look(words: List<String>, shift: Int, loose: Boolean): Found? {
+        private fun look(words: List<String>, shift: Int, loose: Boolean, want: String?): Found? {
             val k = finish(words)
             if (k.isEmpty()) return null
-            full[at(k, shift)]?.let { return Found(it) }
-            if (loose) general[at(k, shift)]?.let { return Found(it) }
+            full[at(k, shift)]?.pick(want)?.let { return Found(it) }
+            if (loose) general[at(k, shift)]?.pick(want)?.let { return Found(it) }
             // The guide has the channel but not its "+1": the same programmes, that much later.
             if (shift > 0) {
-                full[k]?.let { return Found(it, shift) }
-                if (loose) general[k]?.let { return Found(it, shift) }
+                full[k]?.pick(want)?.let { return Found(it, shift) }
+                if (loose) general[k]?.pick(want)?.let { return Found(it, shift) }
             }
             return null
         }
@@ -133,11 +167,16 @@ object GuideMatch {
         /**
          * The guide's channel for a playlist's [name] (whose own guide id is [ownId]). [sure]: the playlist says the
          * channel is from this guide's country; without that only a full match on a name of some length counts.
+         * [from] is the channel's country, for a guide that has every country in it.
          */
-        fun find(name: String, ownId: String?, sure: Boolean): Found? {
+        fun find(name: String, ownId: String?, sure: Boolean, from: String? = null): Found? {
+            val country = this.country ?: from
             ownId?.lowercase()?.let { own -> ids[own]?.let { return Found(it) } }
+            written[asWritten(name)]?.pick(from)?.let { return Found(it) }
             val r = read(name)
-            if (!sure) return if (r.key.length >= 5) look(r.words, r.shift, loose = false) else null
+            if (r.words.isEmpty()) return null
+            if (!sure) return if (r.key.length >= 5) look(r.words, r.shift, loose = false, want = from) else null
+            fun look(words: List<String>, shift: Int, loose: Boolean) = look(words, shift, loose, from)
             look(r.words, r.shift, loose = true)?.let { return it }
             // "UK BBC One", with nothing between the country and the name.
             if (r.words.size > 1 && ChannelTags.codeFor(r.words[0]) == country && country != null) look(r.words.drop(1), r.shift, true)?.let { return it }

@@ -50,6 +50,24 @@ class GuideMatchTest {
         check("UK| Anything", "POP.uk", own = "pop.uk")
     }
 
+    /** One guide for the whole world: the right country's channel, or none. */
+    @Test
+    fun everyCountryInOneGuide() {
+        val world = GuideMatch.Index(null).apply {
+            add("DiscoveryTurbo.ar", listOf("Discovery Turbo"))
+            add("DiscoveryTurbo(DITURBO).uk", listOf("Discovery Turbo", "UK: DISCOVERY TURBO HD"))
+            add("History.mx", listOf("History"))
+            add("p3.c1", listOf("UK: SKY SPORTS RACING HD"))
+            add("SkySportF1.it", listOf("IT - Sky Sport F1"))
+        }
+        fun find(name: String, from: String?) = world.find(name, null, sure = true, from = from)?.id
+        assertEquals("DiscoveryTurbo(DITURBO).uk", find("UK: DISCOVERY TURBO FHD", "UK"))
+        assertEquals("p3.c1", find("UK: SKY SPORTS RACING HD", "UK"))
+        assertEquals("p3.c1", find("UK| SKY SPORTS RACING 4K", "UK"))
+        assertNull(find("UK: HISTORY HD", "UK"))
+        assertNull(find("UK: SKY SPORTS F1 HD", "UK"))
+    }
+
     @Test
     fun emptyTitles() {
         assertTrue(GuideMatch.saysNothing("No Information", "BBC One"))

@@ -1103,8 +1103,7 @@ class PlaylistRepository(
                         }
                         for (c in here) {
                             // A link of yours can be for anywhere: the channel's name decides, unless the guide says another country.
-                            val f = index.find(c.name, own(c), sure = source.country == null || c.tagCountry != null) ?: continue
-                            if (source.country == null && c.tagCountry != null && GuideMatch.idCountryOf(f.id).let { it != null && it != c.tagCountry }) continue
+                            val f = index.find(c.name, own(c), sure = source.country == null || c.tagCountry != null, from = c.tagCountry) ?: continue
                             found[c.id] = GuideMap(playlistId, c.streamUrl, source.key, f.id, f.shift, byHand = false).also(::want)
                         }
                         picked.forEach(::want)

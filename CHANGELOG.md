@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.119
+
+- **Fixed: a guide link that covers many countries could give a channel another country's guide** (Argentina's Discovery Turbo for the UK one). Axon now takes the one for the channel's own country, or leaves it empty.
+- Guides made for your provider, which list its channels under their exact names, are matched by those names first.
+
 ## 0.99.118
 
 - **Edit a playlist from your phone.** The phone page lists the playlists already on the TV: tap Edit to paste in a guide link, or change the name, server, login or playlist link. Open it in Live TV, Playlists, Add or edit on my phone.
