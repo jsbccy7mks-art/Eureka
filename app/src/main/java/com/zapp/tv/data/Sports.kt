@@ -174,6 +174,57 @@ class Sports(private val http: OkHttpClient, private val settings: Settings) {
         settings.sportsFights = FIGHT_SPORTS.map { it.id }.filter { it in ids }.joinToString(",")
     }
 
+    // ---- who's showing it
+    fun services(): List<String> = settings.sportsServices.split(',').map { it.trim() }.filter { n -> UkServices.ALL.any { it.first == n } }
+
+    fun setServices(names: List<String>) {
+        settings.sportsServices = UkServices.ALL.map { it.first }.filter { it in names }.joinToString(",")
+    }
+
+    /** Listings already asked for: by event id, or by day for football. */
+    private val listings = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<TvListing>>>()
+
+    /** True when the answer is there (kept six hours); false when TheSportsDB didn't answer. */
+    private fun ask(key: String, path: String, params: Map<String, String>): Boolean {
+        val o = get(path, params) ?: return false
+        val rows = (o.optJSONArray("tvevent") ?: o.optJSONArray("tvevents")).objects()
+        listings[key] = System.currentTimeMillis() to rows.map {
+            TvListing(it.optString("strEvent"), it.optString("strChannel"), it.optString("strCountry"), time(it))
+        }
+        return true
+    }
+
+    /**
+     * The UK channels listed for these events, by event id, for those that have any. Looks at what's on
+     * now and the week ahead, soonest first. The free key allows few calls a minute, so it asks about a
+     * handful at a time and the rest follow on later refreshes.
+     */
+    suspend fun listed(events: List<SportEvent>): Map<String, WhereOn> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val soon = events.filter { !it.finished && !it.off && it.start < now + 8 * 24 * 3_600_000L }.sortedBy { it.start }
+        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        fun football(e: SportEvent) = e.id.startsWith("fd:")
+        fun keyOf(e: SportEvent) = if (football(e)) "day:" + day.format(e.start) else e.id.removePrefix("fight:")
+        // football-data.org's matches have other ids, so they're found in the day's listing. The free key
+        // gives one line of that, which isn't worth a call.
+        var left = if (hasOwnKey) 40 else 8
+        for (e in soon) {
+            if (football(e) && !hasOwnKey) continue
+            val k = keyOf(e)
+            if (listings[k]?.let { now - it.first < 6 * 3_600_000L } == true) continue
+            if (left-- <= 0) break
+            val ok = if (football(e)) ask(k, "eventstv.php", mapOf("d" to day.format(e.start), "a" to "United_Kingdom", "s" to "Soccer"))
+            else ask(k, "lookuptv.php", mapOf("id" to k))
+            if (!ok) break
+        }
+        buildMap {
+            for (e in soon) {
+                val rows = listings[keyOf(e)]?.second ?: continue
+                UkServices.listed(if (football(e)) UkServices.forMatch(rows, e.home, e.away, e.start) else rows)?.let { put(e.id, it) }
+            }
+        }
+    }
+
     /** Every upcoming fight (and the latest results) for the fight sports you follow, soonest first. */
     suspend fun fights(ids: List<String>): List<SportEvent> = withContext(Dispatchers.IO) {
         coroutineScope {

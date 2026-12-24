@@ -744,6 +744,11 @@ class Settings(context: Context) {
         get() = prefs.getString(acct("sportsFights"), "") ?: ""
         set(value) { prefs.edit().putString(acct("sportsFights"), value).apply(); accountTick.intValue++ }
 
+    /** The sports services this profile has (names from [UkServices.ALL], comma separated). */
+    var sportsServices: String
+        get() = prefs.getString(acct("sportsServices"), "") ?: ""
+        set(value) { prefs.edit().putString(acct("sportsServices"), value).apply(); accountTick.intValue++ }
+
     var sportsTeamsJson: String
         get() = prefs.getString(acct("sportsTeams"), "") ?: ""
         set(value) { prefs.edit().putString(acct("sportsTeams"), value).apply(); accountTick.intValue++ }

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.zapp.tv.data.Channel
 import com.zapp.tv.data.ProgrammeHit
+import com.zapp.tv.data.WhereOn
 import com.zapp.tv.data.SportEvent
 import com.zapp.tv.data.SportTeam
 import kotlinx.coroutines.launch
@@ -82,6 +83,7 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
     }
 
     var leagues by remember { mutableStateOf(false) }
+    var services by remember { mutableStateOf(false) }
     // Which sport's tab is picked (kept while you look at Leagues or Your teams and come back).
     var sport by remember { mutableStateOf("all") }
     var fullTable by remember { mutableStateOf<com.zapp.tv.data.LeagueTable?>(null) }
@@ -102,7 +104,7 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
     fun watch(e: SportEvent) = scope.launch {
         val hits = vm.channelsFor(e)
         when {
-            hits.isEmpty() -> vm.showToast(if (e.start > now) "${e.title} isn't in your TV guide yet" else "Couldn't find ${e.title} in your TV guide")
+            hits.isEmpty() -> vm.showToast(whereToast(e, vm.whereOn(e), now, timeFormat) ?: if (e.start > now) "${e.title} isn't in your TV guide yet" else "Couldn't find ${e.title} in your TV guide")
             hits.size == 1 -> playHit(vm, hits[0], now, onPlay)
             else -> choose = e to hits
         }
@@ -114,6 +116,10 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
     }
     if (leagues) {
         ManageLeagues(vm) { leagues = false }
+        return
+    }
+    if (services) {
+        ManageServices(vm) { services = false }
         return
     }
     fullTable?.let { t ->
@@ -191,6 +197,10 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                 ZButton("Leagues", { leagues = true }, style = if (nothingFollowed) ButtonStyle.Primary else ButtonStyle.Secondary, focusRequester = if (firstId == null && slides.isEmpty()) first else null)
                 Spacer(Modifier.width(10.dp))
                 ZButton(if (teams.isEmpty()) "Follow a team" else "Your teams", { managing = true }, style = ButtonStyle.Secondary)
+                if (!nothingFollowed) {
+                    Spacer(Modifier.width(10.dp))
+                    ZButton("Your services", { services = true }, style = ButtonStyle.Secondary)
+                }
             }
         }
         val problem = when {
@@ -228,6 +238,8 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                                 e, now, timeFormat, SportsCardWidth,
                                 live = e.liveAt(now),
                                 hit = rememberGuideHit(vm, e),
+                                where = vm.whereOn(e),
+                                services = vm.sportsServices,
                                 modifier = Modifier.rememberFocus(memory, e.id),
                                 requester = if (e.id == firstId) first else null,
                             ) { watch(e) }
@@ -260,6 +272,8 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                             HomeFightCard(
                                 e, now, timeFormat, SportsCardWidth,
                                 hit = rememberGuideHit(vm, e),
+                                where = vm.whereOn(e),
+                                services = vm.sportsServices,
                                 modifier = Modifier.rememberFocus(memory, e.id),
                                 requester = if (e.id == firstId) first else null,
                             ) { watch(e) }
@@ -436,6 +450,80 @@ private fun ManageLeagues(vm: AppViewModel, onDone: () -> Unit) {
     }
 }
 
+/** The sports services you have: the ones that show a match or fight are then named first, with a tick. */
+@Composable
+private fun ManageServices(vm: AppViewModel, onDone: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onDone)
+    val done = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(150)
+        done.tryRequest()
+    }
+    Column(Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, top = 28.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Your services", fontSize = TextSize.Page, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Turn on the ones you have. Matches and fights they show get a tick. This is who shows what in the UK.",
+                    color = ZappColors.Dim,
+                    fontSize = TextSize.Small,
+                )
+            }
+            ZButton("Done", onDone, style = ButtonStyle.Primary, focusRequester = done)
+        }
+        Spacer(Modifier.height(14.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
+            items(com.zapp.tv.data.UkServices.ALL, key = { it.first }) { (name, about) ->
+                val on = name in vm.sportsServices
+                SettingRow(
+                    title = name,
+                    body = about,
+                    value = SettingValue.Toggle(on),
+                    onClick = { vm.setSportsService(name, !on) },
+                )
+            }
+        }
+    }
+}
+
+/** What OK says when a match isn't in your guide but who shows it is known: "Paul v X: on DAZN, today at 7:00 pm". */
+internal fun whereToast(e: SportEvent, where: WhereOn?, now: Long, timeFormat: java.text.DateFormat): String? {
+    if (where == null) return null
+    val at = if (e.liveAt(now)) "on now" else "${dayLabel(e.start, now)} at ${timeFormat.format(e.start)}"
+    return "${e.title}  ·  ${where.text}  ·  $at"
+}
+
+/** The last line of a card: your guide's channel, with the service in front when a listing names another one. */
+private fun cardWhere(hit: ProgrammeHit?, where: WhereOn?, services: Set<String>): String {
+    val tick = if (where?.onYours(services) == true) "✓ " else ""
+    if (hit == null) return tick + where?.text.orEmpty()
+    if (where == null) return (if (com.zapp.tv.data.UkServices.of(hit.channelName) in services) "✓ " else "") + hit.channelName
+    val same = !where.confirmed || com.zapp.tv.data.UkServices.of(hit.channelName) in where.services
+    if (same) return (if (com.zapp.tv.data.UkServices.of(hit.channelName) in services) "✓ " else "") + hit.channelName
+    return "$tick${where.names.first()}  ·  ${hit.channelName}"
+}
+
+/** Who shows it, at the bottom of the big panel, after the channel in your guide if there is one. */
+@Composable
+private fun HeroWhere(e: SportEvent, hit: ProgrammeHit?, where: WhereOn?, services: Set<String>) {
+    if (e.finished) return
+    if (where == null) {
+        if (hit == null) Text("Not in your TV guide yet", color = ZappColors.Faint, fontSize = TextSize.Small)
+        return
+    }
+    // The guide's channel already says it: no need to repeat who usually has it.
+    if (hit != null && (!where.confirmed || com.zapp.tv.data.UkServices.of(hit.channelName) in where.services)) return
+    val yours = where.onYours(services)
+    Text(
+        (if (hit != null) "   ·   " else "") + (if (yours) "✓ " else "") + where.text,
+        color = if (yours || (where.confirmed && hit == null)) ZappColors.Text else ZappColors.Dim,
+        fontSize = if (hit == null) TextSize.Body else TextSize.Small,
+        fontWeight = if (yours) FontWeight.SemiBold else FontWeight.Normal,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
 @Composable
 private fun SectionLabel(text: String) {
     Text(text, color = ZappColors.Brand2, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, modifier = Modifier.padding(bottom = 10.dp))
@@ -578,7 +666,7 @@ private fun HeroSlider(vm: AppViewModel, slides: List<SportEvent>, now: Long, ti
         androidx.compose.animation.Crossfade(targetState = e.id, animationSpec = androidx.compose.animation.core.tween(220), label = "slide") { id ->
             val shown = slides.firstOrNull { it.id == id } ?: e
             Box(Modifier.fillMaxSize()) {
-                if (shown.fight) FightHeroBody(shown, now, timeFormat, rememberGuideHit(vm, shown))
+                if (shown.fight) FightHeroBody(shown, now, timeFormat, rememberGuideHit(vm, shown), vm.whereOn(shown), vm.sportsServices)
                 else MatchHeroBody(vm, shown, now, timeFormat, vm.matchGoals[shown.id].orEmpty())
             }
         }
@@ -664,9 +752,8 @@ private fun androidx.compose.foundation.layout.BoxScope.MatchHeroBody(vm: AppVie
                     fontSize = TextSize.Body,
                     fontWeight = FontWeight.SemiBold,
                 )
-            } else {
-                Text(if (e.finished) "" else "Not in your TV guide yet", color = ZappColors.Faint, fontSize = TextSize.Small)
             }
+            HeroWhere(e, hit, vm.whereOn(e), vm.sportsServices)
         }
     }
     ColourStrip(hc, ac, Modifier.align(Alignment.BottomCenter))
@@ -726,7 +813,7 @@ private fun fightLabel(e: SportEvent): String {
 
 /** The big panel for a fight night that's on: the fighters, and where to watch it. */
 @Composable
-fun FightHero(e: SportEvent, now: Long, timeFormat: java.text.DateFormat, requester: FocusRequester, hit: ProgrammeHit?, onClick: () -> Unit) {
+fun FightHero(e: SportEvent, now: Long, timeFormat: java.text.DateFormat, requester: FocusRequester, hit: ProgrammeHit?, where: WhereOn? = null, services: Set<String> = emptySet(), onClick: () -> Unit) {
     FocusSurface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().height(184.dp),
@@ -738,13 +825,13 @@ fun FightHero(e: SportEvent, now: Long, timeFormat: java.text.DateFormat, reques
         ring = true,
         ringCorner = 18.dp,
     ) {
-        FightHeroBody(e, now, timeFormat, hit)
+        FightHeroBody(e, now, timeFormat, hit, where, services)
     }
 }
 
 /** A fight night's panel in the Sports hero. */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.FightHeroBody(e: SportEvent, now: Long, timeFormat: java.text.DateFormat, hit: ProgrammeHit?) {
+private fun androidx.compose.foundation.layout.BoxScope.FightHeroBody(e: SportEvent, now: Long, timeFormat: java.text.DateFormat, hit: ProgrammeHit?, where: WhereOn? = null, services: Set<String> = emptySet()) {
     val live = e.liveAt(now)
     if (e.thumb != null) {
         AsyncImage(model = e.thumb, contentDescription = null, contentScale = ContentScale.Crop, alpha = 0.45f, modifier = Modifier.fillMaxSize())
@@ -786,9 +873,8 @@ private fun androidx.compose.foundation.layout.BoxScope.FightHeroBody(e: SportEv
                     fontSize = TextSize.Body,
                     fontWeight = FontWeight.SemiBold,
                 )
-            } else {
-                Text("Not in your TV guide yet", color = ZappColors.Faint, fontSize = TextSize.Small)
             }
+            HeroWhere(e, hit, where, services)
         }
     }
 }
@@ -851,6 +937,8 @@ fun HomeMatchCard(
     width: androidx.compose.ui.unit.Dp,
     live: Boolean = false,
     hit: ProgrammeHit? = null,
+    where: WhereOn? = null,
+    services: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
     onClick: () -> Unit,
@@ -909,11 +997,11 @@ fun HomeMatchCard(
             Spacer(Modifier.weight(1f))
             Text(
                 when {
-                    hit != null && !e.finished -> hit.channelName
+                    !e.finished && (hit != null || where != null) -> cardWhere(hit, where, services)
                     e.finished -> "Full time  ·  ${dayLabel(e.start, now)}"
                     else -> "Not in your guide yet"
                 },
-                color = Color.White.copy(alpha = if (hit != null && !e.finished) 0.85f else 0.55f),
+                color = Color.White.copy(alpha = if (!e.finished && (hit != null || where?.confirmed == true || where?.onYours(services) == true)) 0.85f else 0.55f),
                 fontSize = TextSize.Tag,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -946,6 +1034,8 @@ fun HomeFightCard(
     timeFormat: java.text.DateFormat,
     width: androidx.compose.ui.unit.Dp,
     hit: ProgrammeHit? = null,
+    where: WhereOn? = null,
+    services: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
     onClick: () -> Unit,
@@ -1000,11 +1090,11 @@ fun HomeFightCard(
             Text(
                 when {
                     e.finished -> e.result?.takeIf { it.isNotBlank() } ?: "Result to follow  ·  ${dayLabel(e.start, now)}"
-                    hit != null -> hit.channelName
+                    hit != null || where != null -> cardWhere(hit, where, services)
                     live -> "On now  ·  not in your guide"
                     else -> "Not in your guide yet"
                 },
-                color = Color.White.copy(alpha = if (hit != null && !e.finished) 0.85f else 0.55f),
+                color = Color.White.copy(alpha = if (!e.finished && (hit != null || where?.confirmed == true || where?.onYours(services) == true)) 0.85f else 0.55f),
                 fontSize = TextSize.Tag,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

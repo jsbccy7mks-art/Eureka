@@ -410,12 +410,12 @@ fun HomeScreen(
                         items(sportsSoon, key = { it.id }) { e ->
                             // A match isn't a title: the header lets go of the last title (and its trailer).
                             Box(Modifier.onFocusChanged { if (it.hasFocus) { lastFocus = HomeFocus(row.id, e.id); focused = null; moves++ } }) {
-                                HomeMatchCard(e, now, tf, cardWidth(row.size, true), live = e.liveAt(now), hit = rememberGuideHit(vm, e)) {
+                                HomeMatchCard(e, now, tf, cardWidth(row.size, true), live = e.liveAt(now), hit = rememberGuideHit(vm, e), where = vm.whereOn(e), services = vm.sportsServices) {
                                     sportsScope.launch {
                                         val hits = vm.channelsFor(e)
                                         val h = hits.firstOrNull()
                                         when {
-                                            h == null -> vm.showToast("Couldn't find ${e.title} in your TV guide")
+                                            h == null -> vm.showToast(whereToast(e, vm.whereOn(e), now, tf) ?: "Couldn't find ${e.title} in your TV guide")
                                             h.start > now + 15 * 60_000L -> vm.showToast("${e.title} starts at ${tf.format(h.start)} on ${h.channelName}")
                                             else -> vm.channelById(h.channelId)?.let(onPlayChannel)
                                         }
@@ -437,11 +437,11 @@ fun HomeScreen(
                     ) {
                         items(fightsSoon, key = { it.id }) { e ->
                             Box(Modifier.onFocusChanged { if (it.hasFocus) { lastFocus = HomeFocus(row.id, e.id); focused = null; moves++ } }) {
-                                HomeFightCard(e, now, tf, cardWidth(row.size, true), hit = rememberGuideHit(vm, e)) {
+                                HomeFightCard(e, now, tf, cardWidth(row.size, true), hit = rememberGuideHit(vm, e), where = vm.whereOn(e), services = vm.sportsServices) {
                                     sportsScope.launch {
                                         val h = vm.channelsFor(e).firstOrNull()
                                         when {
-                                            h == null -> vm.showToast("Couldn't find ${e.title} in your TV guide")
+                                            h == null -> vm.showToast(whereToast(e, vm.whereOn(e), now, tf) ?: "Couldn't find ${e.title} in your TV guide")
                                             h.start > now + 15 * 60_000L -> vm.showToast("${e.title} starts at ${tf.format(h.start)} on ${h.channelName}")
                                             else -> vm.channelById(h.channelId)?.let(onPlayChannel)
                                         }

@@ -388,6 +388,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         }
     }
 
+    /** The sports services this profile has. */
+    var sportsServices by mutableStateOf<Set<String>>(emptySet())
+        private set
+    private var listedOn by mutableStateOf<Map<String, com.zapp.tv.data.WhereOn>>(emptyMap())
+    private var listedJob: kotlinx.coroutines.Job? = null
+    private var listedAt = 0L
+
+    /** Looks up who's showing what's coming up (at most every ten minutes). */
+    private fun refreshListed(force: Boolean) {
+        val now = System.currentTimeMillis()
+        if (listedJob?.isActive == true || (!force && now - listedAt < 10 * 60_000L)) return
+        val list = fights + fixtures
+        if (list.isEmpty()) return
+        listedAt = now
+        listedJob = viewModelScope.launch {
+            val found = runCatching { sports.listed(list) }.getOrDefault(emptyMap())
+            if (found.isNotEmpty()) listedOn = listedOn + found
+        }
+    }
+
+    /** Who shows this in the UK: from its listing, or who usually has the competition. Null when it's over or not known. */
+    fun whereOn(e: com.zapp.tv.data.SportEvent): com.zapp.tv.data.WhereOn? {
+        if (e.finished || e.off) return null
+        val zuffa = e.fight && e.title.startsWith("Zuffa Boxing", ignoreCase = true)
+        val w = listedOn[e.id]
+            ?: if (zuffa) com.zapp.tv.data.WhereOn(listOf(com.zapp.tv.data.UkServices.SKY), false) else com.zapp.tv.data.UkServices.usual(e.league, e.start)
+        return w?.yoursFirst(sportsServices)
+    }
+
+    fun setSportsService(name: String, on: Boolean) {
+        sports.setServices(sports.services().filter { it != name } + if (on) listOf(name) else emptyList())
+        sportsServices = sports.services().toSet()
+    }
+
     /** Why league matches couldn't be shown, if they couldn't. */
     var leagueProblem by mutableStateOf<String?>(null)
         private set
@@ -400,6 +434,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         followedTeams = sports.followed()
         followedLeagues = football.followed()
         followedFights = sports.followedFights()
+        sportsServices = sports.services().toSet()
         if (followedTeams.isEmpty()) teamFixtures = emptyList()
         if (followedLeagues.isEmpty() || !football.hasKey) leagueFixtures = emptyList()
         if (followedFights.isEmpty()) fightEvents = emptyList()
@@ -426,6 +461,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 }
                 refreshTables()
                 refreshGoals()
+                refreshListed(force)
             } finally {
                 fixturesLoading = false
             }
