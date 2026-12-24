@@ -100,7 +100,7 @@ private val ZapDown = setOf(Key.DirectionDown, Key.ChannelUp)
 private val SelectKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
 private val LiveNavKeys = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight) + SelectKeys
 
-private enum class PlayerPanel { None, Controls, Channels, Audio, Subtitles, Details, MiniGuide }
+private enum class PlayerPanel { None, Controls, Channels, Audio, Subtitles, Details, MiniGuide, Versions }
 
 /**
  * Fullscreen player.
@@ -153,7 +153,7 @@ fun PlayerOverlay(
 
     BackHandler {
         panel = when (panel) {
-            PlayerPanel.Audio, PlayerPanel.Subtitles, PlayerPanel.Details -> PlayerPanel.Controls
+            PlayerPanel.Audio, PlayerPanel.Subtitles, PlayerPanel.Details, PlayerPanel.Versions -> PlayerPanel.Controls
             PlayerPanel.Controls, PlayerPanel.Channels, PlayerPanel.MiniGuide -> PlayerPanel.None
             PlayerPanel.None -> {
                 onClose()
@@ -198,6 +198,18 @@ fun PlayerOverlay(
     }
     val favorite by produceState(false, channel.streamUrl, favTick) {
         value = vm.isFavorite(channel)
+    }
+
+    // The other versions of this channel (Tidy list), for the Versions button.
+    val versions by produceState(emptyList<com.zapp.tv.data.TidyList.Version>(), channel.streamUrl) {
+        value = emptyList()
+        value = vm.versions(channel)
+    }
+    // What its picture really is, once it has settled: the Tidy list goes by that rather than the name.
+    LaunchedEffect(channel.streamUrl) {
+        delay(15_000)
+        val h = playback.player.videoSize.height
+        if (h > 0 && playback.error == null && playback.channel?.streamUrl == channel.streamUrl && playback.replay == null) vm.sawPicture(channel, h)
     }
 
     fun toggleFavorite(c: Channel) {
@@ -345,7 +357,7 @@ fun PlayerOverlay(
 
         var controlsTop by remember { mutableIntStateOf(0) }
         AnimatedVisibility(
-            visible = panel == PlayerPanel.Controls || panel == PlayerPanel.Audio || panel == PlayerPanel.Subtitles || panel == PlayerPanel.Details,
+            visible = panel == PlayerPanel.Controls || panel == PlayerPanel.Audio || panel == PlayerPanel.Subtitles || panel == PlayerPanel.Details || panel == PlayerPanel.Versions,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(androidx.compose.animation.core.tween(110)),
             exit = fadeOut(androidx.compose.animation.core.tween(160)),
@@ -367,6 +379,8 @@ fun PlayerOverlay(
                     onAudio = { panel = PlayerPanel.Audio },
                     onSubtitles = { panel = PlayerPanel.Subtitles },
                     onDetails = { panel = PlayerPanel.Details },
+                    onVersions = if (versions.size > 1) ({ panel = PlayerPanel.Versions }) else null,
+                    version = versions.firstOrNull { it.channel.streamUrl == channel.streamUrl }?.label,
                     onFavorite = { toggleFavorite(channel) },
                     onNextChannel = { zap(true) },
                     onLastChannel = previous?.let { p ->
@@ -426,7 +440,7 @@ fun PlayerOverlay(
         }
 
         // Keeps showing the panel that was open while it slides out (it used to flash Stream info).
-        val sidePanelOpen = panel == PlayerPanel.Audio || panel == PlayerPanel.Subtitles || panel == PlayerPanel.Details
+        val sidePanelOpen = panel == PlayerPanel.Audio || panel == PlayerPanel.Subtitles || panel == PlayerPanel.Details || panel == PlayerPanel.Versions
         val lastSidePanel = remember { arrayOf(PlayerPanel.Details) }
         if (sidePanelOpen) lastSidePanel[0] = panel
         val sidePanel = lastSidePanel[0]
@@ -459,8 +473,33 @@ fun PlayerOverlay(
                         panel = PlayerPanel.Controls
                     },
                 )
+                PlayerPanel.Versions -> VersionsPanel(versions, channel.streamUrl) { v ->
+                    vm.pickVersion(v.channel)
+                    vm.lastChannelUrl = v.channel.streamUrl
+                    playback.play(v.channel)
+                    panel = PlayerPanel.None
+                    infoTick++
+                }
                 else -> DetailsPanel(playback)
             } }
+        }
+    }
+}
+
+/** The versions of a channel ("4K · HEVC", "RAW"), each with the provider's own name for it. */
+@Composable
+private fun VersionsPanel(versions: List<com.zapp.tv.data.TidyList.Version>, current: String, onPick: (com.zapp.tv.data.TidyList.Version) -> Unit) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.tryRequest() }
+    SidePanel("Versions") {
+        Text("The one you choose is used from now on.", color = ZappColors.Dim, fontSize = TextSize.Small)
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = PanelFade)) {
+            items(versions.size) { i ->
+                val v = versions[i]
+                val on = v.channel.streamUrl == current
+                TrackRow(v.label, v.detail, on, if (on || (i == 0 && versions.none { it.channel.streamUrl == current })) first else null) { onPick(v) }
+            }
         }
     }
 }
@@ -493,6 +532,8 @@ private fun ControlsPanel(
     onAudio: () -> Unit,
     onSubtitles: () -> Unit,
     onDetails: () -> Unit,
+    onVersions: (() -> Unit)? = null,
+    version: String? = null,
     onFavorite: () -> Unit,
     onNextChannel: () -> Unit,
     onLastChannel: (() -> Unit)? = null,
@@ -592,6 +633,7 @@ private fun ControlsPanel(
                 }
             }
             Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                onVersions?.let { opt(PlayerIcon.Sources, "Versions", version, onClick = it) }
                 opt(PlayerIcon.Audio, "Audio", audio.firstOrNull { it.selected }?.label ?: if (audio.size > 1) "${audio.size} tracks" else null, onClick = onAudio)
                 opt(PlayerIcon.Subtitles, "Subtitles", when {
                     subtitles.isEmpty() -> "None"

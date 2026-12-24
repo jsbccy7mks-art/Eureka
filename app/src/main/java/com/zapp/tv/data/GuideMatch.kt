@@ -17,8 +17,8 @@ object GuideMatch {
     private val brackets = Regex("\\[[^\\]]*]|\\([^)]*\\)|\\{[^}]*\\}")
     private val lead = Regex("^[\\s\\[(|*•·#_~▎▏█┃│║✦★-]*([A-Za-z0-9]{2,6})\\s*(?:[\\])|:/»►▎▏█┃│║✦★]+|\\s[-–—]\\s)\\s*")
     private val tags = setOf("vip", "4k", "8k", "uhd", "fhd", "hd", "sd", "hevc", "raw", "ppv", "ent", "tv", "new", "low", "lq", "hq", "plus")
-    private val quality = Regex("(?i)(?<![a-z0-9])(?:uhd|fhd|qhd|hd|sd|hq|lq|4k|8k|hevc|[hx]\\.?26[45]|av1|raw|hdr(?:10)?|dolby|atmos|vip|backup|bkup|alt|(?:2160|1440|1080|720|576|480)[pi]?|\\d{2}\\s?fps)(?![a-z0-9])")
-    private val later = Regex("(?i)(?:\\+\\s*|(?<![a-z])plus\\s+)(\\d)(?![0-9a-z])(?:\\s*h(?:our|r)?s?\\b)?")
+    private val quality = Regex("(?i)(?<![a-z0-9])(?:uhd|fhd|qhd|hd|sd|hq|lq|4k|8k|hevc|[hx]\\.?26[45]|av1|raw|hdr(?:10)?|dolby|atmos|vip|backup|bkup|alt|(?:4320|3840|2160|1440|1080|720|576|480)[pi]?|\\d{2}\\s?fps)(?![a-z0-9])")
+    private val later = Regex("(?i)(?:\\+\\s*|(?<![a-z])plus\\s+(?=[12](?!\\d)))(\\d)(?![0-9a-z])(?:\\s*h(?:our|r)?s?\\b)?")
     private val ownPlus = Regex("\\+(?=\\s*(?:hd|$))", RegexOption.IGNORE_CASE)
     private val camel = Regex("(?<=[a-z])(?=[A-Z])")
 
@@ -70,7 +70,7 @@ object GuideMatch {
         var shift = 0
         later.find(n)?.let { m ->
             // "+1" at the end is an hour later; in the middle it's part of the name.
-            if (n.substring(m.range.last + 1).isBlank()) {
+            if (n.substring(m.range.last + 1).none { it.isLetterOrDigit() }) {
                 shift = m.groupValues[1].toInt() * 60
                 n = n.substring(0, m.range.first)
             }
@@ -85,6 +85,12 @@ object GuideMatch {
         if (words.size == 3 && words[0] == "sky" && words[1] == "sports" && words[2] == "pl") words = listOf("sky", "sports", "premier", "league")
         return Name(words, shift)
     }
+
+    /** A name's words and how many minutes later it is ("+1"), for putting the versions of a channel together (see [Tidy]). */
+    internal fun wordsOf(name: String): Pair<List<String>, Int> = read(name).let { it.words to it.shift }
+
+    /** What some words come down to, with the names that mean another swapped. */
+    internal fun keyOf(words: List<String>): String = finish(words)
 
     /** What a name comes down to, for looking through a guide's channels by name. */
     fun key(name: String): String = read(name).key

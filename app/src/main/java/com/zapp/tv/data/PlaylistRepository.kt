@@ -50,7 +50,19 @@ data class CategoryView(val category: Category, val hidden: Boolean)
  * [playlistId] is [ALL_PLAYLISTS] for every playlist at once. [country] keeps only channels of one country
  * ("UK"); favourites and recently watched are your own lists and always show everything.
  */
-data class Scope(val playlistId: Long, val categoryId: Long?, val country: String? = null) {
+data class Scope(
+    val playlistId: Long,
+    val categoryId: Long?,
+    val country: String? = null,
+    /** The Tidy list: [country] (empty for channels that don't say) and [genre] (null for all of it) instead of a category. */
+    val tidy: Boolean = false,
+    val genre: Tidy.Genre? = null,
+) {
+    /** The line in the category list this is. */
+    val listId: Long? get() = if (tidy && !special) Tidy.id(country.orEmpty(), genre) else categoryId
+    /** The country as a filter (none for channels that don't say). */
+    val onlyCountry: String? get() = country?.ifEmpty { null }
+
     val favorites: Boolean get() = categoryId == FAVORITES
     val recent: Boolean get() = categoryId == RECENT
     val catchup: Boolean get() = categoryId == CATCHUP
@@ -61,7 +73,7 @@ data class Scope(val playlistId: Long, val categoryId: Long?, val country: Strin
     val fromPlaylist: Long get() = firstPlaylistOf(playlistId)
     val toPlaylist: Long get() = lastPlaylistOf(playlistId)
     /** Moving channels about only makes sense inside one playlist's own list. */
-    val canReorder: Boolean get() = !special && !all
+    val canReorder: Boolean get() = !special && !all && !tidy
 }
 
 /** Channels in number order in one playlist come straight from an index; the other orders are sorted. */
@@ -88,6 +100,9 @@ class PlaylistRepository(
     /** What went wrong with a guide in the last update, in a sentence; null when all was well. */
     @Volatile var guideProblem: String? = null
         private set
+
+    /** Each channel once, by country and subject. */
+    val tidy = TidyList(db)
 
     private val xtream = XtreamClient(http)
     private val guideLock = Mutex()
@@ -150,7 +165,8 @@ class PlaylistRepository(
             val source = when {
                 scope.favorites -> dao.pagedFavoriteRows(scope.fromPlaylist, scope.toPlaylist, now)
                 scope.recent -> dao.pagedRecentRows(scope.fromPlaylist, scope.toPlaylist, now)
-                scope.catchup -> dao.pagedCatchupRows(scope.fromPlaylist, scope.toPlaylist, scope.country, now)
+                scope.catchup -> dao.pagedCatchupRows(scope.fromPlaylist, scope.toPlaylist, scope.onlyCountry, now)
+                scope.tidy -> tidy.paged(scope, sort, onNow = false)
                 scope.byNumber(sort) -> dao.pagedRowsByNumber(scope.playlistId, scope.categoryId, scope.country, now)
                 else -> dao.pagedRows(scope.fromPlaylist, scope.toPlaylist, scope.categoryId, scope.country, now, sort)
             }
@@ -170,13 +186,14 @@ class PlaylistRepository(
             val list = when {
                 scope.favorites -> dao.favoriteChannels(scope.fromPlaylist, scope.toPlaylist)
                 scope.recent -> dao.recentChannels(scope.fromPlaylist, scope.toPlaylist)
-                else -> dao.catchupChannels(scope.fromPlaylist, scope.toPlaylist, scope.country)
+                else -> dao.catchupChannels(scope.fromPlaylist, scope.toPlaylist, scope.onlyCountry)
             }
             if (list.isEmpty()) return null
             val i = list.indexOfFirst { it.streamUrl == current.streamUrl }
             if (i < 0) return list.first()
             return list[(i + step + list.size) % list.size]
         }
+        if (scope.tidy) return tidy.neighbor(scope, current, step, sort)
         // In the order the list shows, without hidden channels; a hidden channel you're on moves to the first.
         val order = orderOf(scope, sort)
         if (order.isEmpty()) return null
@@ -199,7 +216,8 @@ class PlaylistRepository(
         val dao = db.channelDao()
         if (scope.favorites) return dao.favoriteChannels(scope.fromPlaylist, scope.toPlaylist).indexOfFirst { it.streamUrl == streamUrl }
         if (scope.recent) return dao.recentChannels(scope.fromPlaylist, scope.toPlaylist).indexOfFirst { it.streamUrl == streamUrl }
-        if (scope.catchup) return dao.catchupChannels(scope.fromPlaylist, scope.toPlaylist, scope.country).indexOfFirst { it.streamUrl == streamUrl }
+        if (scope.catchup) return dao.catchupChannels(scope.fromPlaylist, scope.toPlaylist, scope.onlyCountry).indexOfFirst { it.streamUrl == streamUrl }
+        if (scope.tidy) return tidy.indexOf(scope, streamUrl, sort)
         return dao.orderIn(scope, sort).indexOfFirst { it.streamUrl == streamUrl }
     }
 
@@ -276,7 +294,7 @@ class PlaylistRepository(
         db.channelDao().recentChannels(firstPlaylistOf(playlistId), lastPlaylistOf(playlistId)).firstOrNull()
 
     /** Finds a channel again after a refresh gave it a new id: same playlist, same name. */
-    suspend fun channelNamed(playlistId: Long, name: String): Channel? = db.channelDao().named(playlistId, name)
+    suspend fun channelNamed(playlistId: Long, name: String): Channel? = db.channelDao().named(playlistId, name) ?: tidy.named(playlistId, name)
 
     /** Moves a channel up or down one place in your own order, within the list it's in. */
     suspend fun moveChannel(scope: Scope, channel: Channel, by: Int): Boolean {
@@ -365,6 +383,11 @@ class PlaylistRepository(
     /** Guide channels: everything in the list, or only channels with a programme on now. */
     fun guideChannels(scope: Scope, liveOnly: Boolean, sort: Int = ChannelSort.NUMBER): Flow<PagingData<ChannelRow>> {
         if (!liveOnly || scope.special) return channels(scope, sort)
+        if (scope.tidy) {
+            return Pager(PagingConfig(pageSize = 50, prefetchDistance = 50, initialLoadSize = 100, enablePlaceholders = true, jumpThreshold = 150)) {
+                tidy.paged(scope, sort, onNow = true)
+            }.flow
+        }
         return Pager(
             PagingConfig(pageSize = 50, prefetchDistance = 50, initialLoadSize = 100, enablePlaceholders = true, jumpThreshold = 150),
         ) {
@@ -771,6 +794,7 @@ class PlaylistRepository(
                 db.playlistDao().delete(playlistId) // categories and channels cascade
             }
         }
+        tidy.build()
     }
 
     private fun withScheme(s: String): String =
@@ -798,6 +822,7 @@ class PlaylistRepository(
             Category(playlistId = p.id, remoteId = c.id, name = c.name.ifBlank { "Other" }, sortOrder = i)
         }
         val groupByRemote = cats.associate { it.id to it.name }
+        tidy.prepare(streams.map { s -> s.name.ifBlank { "Channel ${s.id}" } to s.categoryId?.let { groupByRemote[it] } }, p.id)
         val guides = db.guideMapDao().all(p.id).associateBy { it.streamUrl }
 
         db.withTransaction {
@@ -826,7 +851,9 @@ class PlaylistRepository(
             }
 
             db.playlistDao().update(p.copy(lastUpdated = System.currentTimeMillis()))
+            tidy.store()
         }
+        tidy.done()
     }
 
     private suspend fun importM3u(p: Playlist) {
@@ -844,6 +871,7 @@ class PlaylistRepository(
 
         fun ParsedChannel.groupName(): String = group ?: "Uncategorized"
 
+        tidy.prepare(result.channels.map { it.name to it.groupName() }, p.id)
         val groups = result.channels.map { it.groupName() }.distinct()
         val categoryEntities = groups.mapIndexed { i, g ->
             Category(playlistId = p.id, remoteId = g, name = g, sortOrder = i)
@@ -881,7 +909,9 @@ class PlaylistRepository(
                     lastUpdated = System.currentTimeMillis(),
                 ),
             )
+            tidy.store()
         }
+        tidy.done()
     }
 
     // ------------------------------------------------------------------ TV guide

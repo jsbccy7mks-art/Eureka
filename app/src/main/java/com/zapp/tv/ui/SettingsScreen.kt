@@ -329,7 +329,23 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                 onClick = { vm.settings.startLastChannel = !vm.settings.startLastChannel },
             )
         }
-        SettingsGroup("Channel lists", "Sorting, categories and hidden channels") {
+        SettingsGroup("Channel lists", if (vm.settings.liveTidy) "Tidy, ${vm.settings.liveRegion}" else "Provider's list") {
+            SettingRow(
+                title = "Channel list",
+                body = "Tidy shows each channel once, by country and then subject, and plays the best version of it (trying the next if one won't play). The provider's list is everything, as it comes.",
+                value = SettingValue.Choice(if (vm.settings.liveTidy) "Tidy" else "Provider's list"),
+                options = listOf("Tidy", "Provider's list"),
+                onSelect = { vm.setTidy(it == 0) },
+            )
+            if (vm.settings.liveTidy) {
+                SettingRow(
+                    title = "Your region",
+                    body = "Which BBC One, ITV1 and so on the Tidy list shows. The others are under Versions in the player.",
+                    value = SettingValue.Choice(vm.settings.liveRegion),
+                    options = com.zapp.tv.data.Tidy.regions,
+                    onSelect = { vm.setRegion(com.zapp.tv.data.Tidy.regions[it]) },
+                )
+            }
             SettingRow(
                 title = "Sort channels",
                 body = "How channels are listed in Live TV and the guide, and the order you zap through. For your own order, hold OK on a channel and choose Move up or down (or Move to top or bottom).",

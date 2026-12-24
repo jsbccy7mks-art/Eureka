@@ -1376,6 +1376,37 @@ class Settings(context: Context) {
             prefs.edit().putString("reminders", value).apply()
         }
 
+    /** Live TV shows the Tidy list (each channel once, by country and subject) rather than the provider's own. */
+    private val liveTidyState = mutableStateOf(prefs.getBoolean("liveTidy", true))
+    var liveTidy: Boolean
+        get() = liveTidyState.value
+        set(value) {
+            liveTidyState.value = value
+            prefs.edit().putBoolean("liveTidy", value).apply()
+        }
+
+    /** Which part of the UK BBC One, ITV1 and the like are shown for. */
+    private val liveRegionState = mutableStateOf(prefs.getString("liveRegion", null) ?: "London")
+    var liveRegion: String
+        get() = liveRegionState.value
+        set(value) {
+            liveRegionState.value = value
+            prefs.edit().putString("liveRegion", value).apply()
+        }
+
+    /** Where you last were in the Tidy list: a country, and a subject in it (empty: all of it). */
+    var tidyCountry: String
+        get() = prefs.getString("tidyCountry", null) ?: "UK"
+        set(value) = prefs.edit().putString("tidyCountry", value).apply()
+    var tidyGenre: String
+        get() = prefs.getString("tidyGenre", null) ?: "Entertainment"
+        set(value) = prefs.edit().putString("tidyGenre", value).apply()
+
+    /** The rules the Tidy list was last made with (0: it has to be made again). */
+    var tidyMade: Int
+        get() = prefs.getInt("tidyMade", 0)
+        set(value) = prefs.edit().putInt("tidyMade", value).apply()
+
     /** Live TV's Country filter ("UK"), or null to show every country. */
     private val liveCountryState = mutableStateOf(prefs.getString("liveCountry", null))
     var liveCountry: String?

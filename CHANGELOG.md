@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.99.120
+
+- **Tidy channel list.** Live TV shows each channel once, with a clean name, by country and then subject: Entertainment, Films, Sport, News, Kids, Documentaries, Music and so on, with the UK's own channels in their usual order. OK on a country opens it, Back closes it. The first time, it takes a moment to make.
+- **The best version plays**: 4K before RAW before HD, going by the name at first and by the real picture once you've watched it. If one won't start, Axon tries the next by itself.
+- **Versions** in the live player lists the others (and the other regions of BBC One and ITV1). The one you choose is used from then on.
+- **Your region** (Settings, Live TV, Channel lists) sets which BBC One and ITV1 you see. London to start with.
+- Headings, empty event slots and adult channels are left out. Event and replay channels, 24/7 channels and radio have their own lists.
+- Hiding a channel hides all its versions. Favourites stay as they were.
+- **The provider's own list is still there**: Channel list, above the categories, switches between them. The guide, zapping and the player's channel list follow the one you choose.
+- "+1" is recognised in a few more spellings, also for the TV guide.
+- Not tried on a real TV. The sorting was tested on the names in a real playlist's guide.
+
 ## 0.99.119
 
 - **Fixed: a guide link that covers many countries could give a channel another country's guide** (Argentina's Discovery Turbo for the UK one). Axon now takes the one for the channel's own country, or leaves it empty.

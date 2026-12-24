@@ -61,7 +61,7 @@ private const val NOW_FILTER =
 private const val NEXT_FILTER =
     "p.playlistId = c.playlistId AND p.channelEpgId = c.epgId AND p.start > :now ORDER BY p.start LIMIT 1"
 
-private const val NOW_COLUMNS =
+internal const val NOW_COLUMNS =
     "(SELECT p.title FROM programmes p WHERE " + NOW_FILTER + ") AS nowTitle, " +
         "(SELECT p.start FROM programmes p WHERE " + NOW_FILTER + ") AS nowStart, " +
         "(SELECT p.stop FROM programmes p WHERE " + NOW_FILTER + ") AS nowStop, " +
@@ -677,6 +677,9 @@ interface LivePrefDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(items: List<LivePref>)
+
+    @Query("DELETE FROM live_prefs WHERE playlistId = :playlistId AND kind = :kind AND ref = :ref")
+    suspend fun remove(playlistId: Long, kind: String, ref: String)
 
     @Query("DELETE FROM live_prefs WHERE playlistId = :playlistId AND kind = :kind")
     suspend fun clear(playlistId: Long, kind: String)

@@ -858,6 +858,18 @@ class Playback(
     private var retryJob: Job? = null
     private var pendingPercent: Double? = null
 
+    /** The channel playing has shown a picture since it was opened. */
+    private var started = false
+
+    /** A channel won't start: the app can take over with another version (true), or false to go on trying. */
+    var onWontStart: ((Channel) -> Boolean)? = null
+
+    /** The app had no other version: tried again as usual. */
+    fun keepTrying() {
+        started = true
+        retry()
+    }
+
     private val listener = object : Player.Listener {
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
             if (boost) applyBoost()
@@ -883,6 +895,7 @@ class Playback(
                     anchorBehind = 0L
                 }
                 retries = 0
+                started = true
                 error = null
                 val pct = pendingPercent
                 val d = player.duration
@@ -939,6 +952,9 @@ class Playback(
                 player.prepare()
                 return
             }
+            // A live channel that never started: another version of it, after one more try, if there is one.
+            val live = channel
+            if (retries >= 1 && live != null && m == null && replay == null && !started && onWontStart?.invoke(live) == true) return
             if (retries < 3) {
                 retries += 1
                 val attempt = retries
@@ -1102,6 +1118,7 @@ class Playback(
             return
         }
         previewOnly = preview
+        started = false
         retryJob?.cancel()
         replayJob?.cancel()
         replay = null

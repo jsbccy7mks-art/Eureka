@@ -580,6 +580,25 @@ fun ZappRoot(vm: AppViewModel) {
         }
     }
 
+    // A channel that won't start: the next version of it (Tidy list), without asking.
+    playback.onWontStart = { channel ->
+        if (!vm.settings.liveTidy) false
+        else {
+            coroutineScope.launch {
+                val next = vm.nextVersion(channel)
+                if (playback.channel?.streamUrl != channel.streamUrl) return@launch
+                if (next == null) {
+                    playback.keepTrying()
+                } else {
+                    vm.showToast("Trying another version of ${next.name}")
+                    vm.lastChannelUrl = next.streamUrl
+                    playback.play(next, preview = !playback.fullscreen)
+                }
+            }
+            true
+        }
+    }
+
     fun playCatchUp(row: ChannelRow, p: com.zapp.tv.data.Programme) = playCatchUpOn(row.channel, p)
 
 

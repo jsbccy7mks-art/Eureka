@@ -136,7 +136,7 @@ fun LiveScreen(
      * to land on; an empty one says so rather than doing nothing.
      */
     fun openCategory(id: Long?) {
-        val changed = id != scope.categoryId
+        val changed = id != scope.listId
         vm.selectCategory(id)
         coroutines.launch {
             if (changed) {
@@ -160,7 +160,7 @@ fun LiveScreen(
     }
 
     // A new list starts at its first channel.
-    LaunchedEffect(scope.playlistId, scope.categoryId, scope.country) {
+    LaunchedEffect(scope.playlistId, scope.listId, scope.country) {
         listState.scrollToItem(0)
         channelMemory.last = 0
     }
@@ -169,7 +169,10 @@ fun LiveScreen(
     LaunchedEffect(categoryFocusWanted, wide) {
         if (!categoryFocusWanted || wide) return@LaunchedEffect
         val shown = categories.filter { !it.hidden }
-        val i = shown.indexOfFirst { it.id == scope.categoryId }
+        val i = shown.indexOfFirst { it.id == scope.listId }.let { at ->
+            // In a country that's closed: on the country.
+            if (at >= 0 || !scope.tidy) at else shown.indexOfFirst { it.id == com.zapp.tv.data.Tidy.headingId(scope.country.orEmpty()) }
+        }
         if (i >= 0 && categoryState.layoutInfo.visibleItemsInfo.none { it.index == i }) categoryState.scrollToItem((i - 3).coerceAtLeast(0))
         // Asked again if the column wasn't ready the first time.
         repeat(4) {
@@ -264,7 +267,7 @@ fun LiveScreen(
     // No picture behind the page (it was a lot for the box to draw beside the video): the theme's own glow only.
     Box(Modifier.fillMaxSize()) {
 
-    val title = categories.firstOrNull { it.id == scope.categoryId }?.name ?: "All channels"
+    val title = scope.title(categories)
 
     Row(
         Modifier
@@ -300,13 +303,13 @@ fun LiveScreen(
                     CategoryList(
                         vm = vm,
                         categories = categories,
-                        selectedId = scope.categoryId,
+                        selectedId = scope.listId,
                         playlistId = scope.playlistId,
                         state = categoryState,
                         selectedRequester = categoryFocus,
                         modifier = Modifier.weight(1f),
                         // The Hidden categories line isn't a list of its own: resting on it changes nothing.
-                        onFocus = { focusedCategory = if (it.id == HIDDEN_CATEGORIES) null else CategoryKey(it.id) },
+                        onFocus = { focusedCategory = if (it.id == HIDDEN_CATEGORIES || it.open != null) null else CategoryKey(it.id) },
                         onMoving = { categoryMoving = it },
                         // OK opens the category: the list takes over the screen.
                         onPick = { item -> openCategory(item.id) },
@@ -452,7 +455,7 @@ fun LiveScreen(
                             FAVORITES -> "No favourites yet. Hold OK on any channel and choose Add to favourites."
                             RECENT -> "Channels you watch will appear here."
                             com.zapp.tv.data.CATCHUP -> "None of this playlist's channels have catch-up."
-                            else -> scope.country?.let { "No ${com.zapp.tv.data.ChannelTags.countryShort(it)} channels here. Choose All countries to see everything." }
+                            else -> if (scope.tidy) (if (vm.tidyBusy) "Sorting your channels. This takes a moment the first time." else "No channels here.") else scope.country?.let { "No ${com.zapp.tv.data.ChannelTags.countryShort(it)} channels here. Choose All countries to see everything." }
                                 ?: "No channels here."
                         },
                         color = ZappColors.Dim,
@@ -512,6 +515,11 @@ fun LiveScreen(
         )
     }
 }
+
+/** What the list being shown is called: "United Kingdom  ·  Sport", or the category's name. */
+internal fun com.zapp.tv.data.Scope.title(categories: List<CategoryItem>): String =
+    if (tidy && !special) listOf(country.orEmpty().let { if (it.isEmpty()) "Other countries" else com.zapp.tv.data.ChannelTags.countryName(it) }, genre?.label ?: "All").joinToString("  ·  ")
+    else categories.firstOrNull { it.id == categoryId }?.name ?: "All channels"
 
 @Composable
 private fun ChannelItem(

@@ -55,7 +55,7 @@ import org.json.JSONObject
 data class PlaylistItem(val playlist: Playlist, val channelCount: Int, val catchupCount: Int = 0)
 
 /** A line in the category list. [ref] is the category's own id (for hiding and moving it). */
-data class CategoryItem(val id: Long?, val name: String, val count: Int, val ref: String? = null, val hidden: Boolean = false)
+data class CategoryItem(val id: Long?, val name: String, val count: Int, val ref: String? = null, val hidden: Boolean = false, /** A country in the Tidy list: whether its subjects are showing. */ val open: Boolean? = null, /** Inside a country. */ val inside: Boolean = false)
 
 /** The "Hidden categories" line at the bottom of the category list. */
 const val HIDDEN_CATEGORIES = -4L
@@ -113,7 +113,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         countryFlow.value = code
         val s = scopeFlow.value ?: return
         // A category may have none of the country's channels, so it goes back to All channels (your own lists stay).
-        if (s.country != code) scopeFlow.value = s.copy(country = code, categoryId = if (s.special) s.categoryId else null)
+        if (!s.tidy && s.country != code) scopeFlow.value = s.copy(country = code, categoryId = if (s.special) s.categoryId else null)
     }
 
     /** The countries found in the channels being browsed (the UK first, then the biggest), for the Country list. */
@@ -130,6 +130,76 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             if (found.isEmpty()) emptyList<CountryOption>() else listOf(CountryOption(null, "All countries", total)) + found
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    // ---- the Tidy list (each channel once, by country and subject) or the provider's own
+
+    /** The country that's open in the category list, or null when they're all closed. */
+    private val openCountryFlow = MutableStateFlow<String?>(null)
+
+    /** The list is being made for the first time. */
+    var tidyBusy by mutableStateOf(false)
+        private set
+
+    /** A list to start from: where you last were in the Tidy one, or all of the provider's. */
+    private fun startScope(playlistId: Long, categoryId: Long? = null): Scope =
+        if (!settings.liveTidy) Scope(playlistId, categoryId, countryFlow.value)
+        else Scope(playlistId, categoryId, settings.tidyCountry, tidy = true, genre = com.zapp.tv.data.Tidy.Genre.entries.firstOrNull { it.name == settings.tidyGenre })
+
+    fun setTidy(on: Boolean) {
+        if (settings.liveTidy == on) return
+        settings.liveTidy = on
+        val s = scopeFlow.value ?: return
+        scopeFlow.value = startScope(s.playlistId)
+        if (on) openCountryFlow.value = settings.tidyCountry
+    }
+
+    fun setRegion(region: String) {
+        if (settings.liveRegion == region) return
+        settings.liveRegion = region
+        remakeTidy(0)
+        showToast("BBC One, ITV1 and the like are now for $region")
+    }
+
+    /** OK on a country: its subjects open under it, or close again. */
+    fun toggleCountry(code: String) {
+        openCountryFlow.value = if (openCountryFlow.value == code) null else code
+    }
+
+    private var tidyJob: kotlinx.coroutines.Job? = null
+
+    /** Makes the Tidy list again in a moment (several changes in a row are one). */
+    private fun remakeTidy(wait: Long = 2_000) {
+        tidyJob?.cancel()
+        tidyJob = viewModelScope.launch {
+            delay(wait)
+            try {
+                repo.tidy.build()
+                settings.tidyMade = com.zapp.tv.data.Tidy.VERSION
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The one there was stays; it's tried again the next time Axon opens.
+                settings.tidyMade = 0
+            }
+        }
+    }
+
+    /** Every version of [channel], for the player's Versions. */
+    suspend fun versions(channel: Channel): List<com.zapp.tv.data.TidyList.Version> = repo.tidy.versions(channel, scopeFlow.value?.all == true)
+
+    /** A version chosen in the player: used from now on. */
+    fun pickVersion(channel: Channel) {
+        viewModelScope.launch { repo.tidy.pick(channel) }
+    }
+
+    /** [channel] won't play: the next version of it, if there's another to try (only in the Tidy list). */
+    suspend fun nextVersion(channel: Channel): Channel? =
+        if (!settings.liveTidy) null else repo.tidy.nextAfterFailure(channel, scopeFlow.value?.all == true)
+
+    /** What a channel's picture turned out to be. The Tidy list uses it from the next time Axon opens, so nothing moves about now. */
+    fun sawPicture(channel: Channel, height: Int) {
+        viewModelScope.launch { if (repo.tidy.sawPicture(channel, height)) settings.tidyMade = 0 }
+    }
 
     /** How channel lists are ordered (Settings, Live TV): number, name or your own order. */
     private val sortFlow = MutableStateFlow(settings.channelSort)
@@ -459,11 +529,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
      * empty categories are left out.
      */
     val categories: StateFlow<List<CategoryItem>> = scopeFlow
-        .map { it?.playlistId to it?.country }
+        .map { Triple(it?.playlistId, it?.country?.takeIf { _ -> !it.tidy }, it?.tidy == true) }
         .distinctUntilChanged()
-        .flatMapLatest { (pid, country) ->
+        .flatMapLatest { (pid, country, tidy) ->
             if (pid == null) {
                 flowOf(emptyList<CategoryItem>())
+            } else if (tidy) {
+                combine(repo.tidy.counts(pid), repo.favoriteCount(pid), openCountryFlow) { counts, favs, open ->
+                    val countries = counts.groupBy { it.country }.mapValues { (_, l) -> l.sumOf { it.total } }.toList()
+                        .sortedWith(compareBy<Pair<String, Int>>({ if (it.first == "UK") 0 else if (it.first.isEmpty()) 2 else 1 }, { -it.second }))
+                    buildList {
+                        add(CategoryItem(RECENT, "Recently watched", -1))
+                        add(CategoryItem(FAVORITES, "Favourites", favs))
+                        for ((code, total) in countries) {
+                            val name = if (code.isEmpty()) "Other countries" else ChannelTags.countryName(code)
+                            add(CategoryItem(com.zapp.tv.data.Tidy.headingId(code), name, total, open = open == code))
+                            if (open != code) continue
+                            add(CategoryItem(com.zapp.tv.data.Tidy.id(code, null), "All", total, inside = true))
+                            val byGenre = counts.filter { it.country == code }.associate { it.category to it.total }
+                            for (g in com.zapp.tv.data.Tidy.Genre.entries) byGenre[g.ordinal]?.let { add(CategoryItem(com.zapp.tv.data.Tidy.id(code, g), g.label, it, inside = true)) }
+                        }
+                    }
+                }
             } else if (pid == ALL_PLAYLISTS) {
                 combine(repo.shownCount(pid, country), repo.favoriteCount(pid), repo.catchupCount(pid, country)) { shown, favs, catchups ->
                     buildList {
@@ -547,12 +634,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
+        repo.tidy.region = { settings.liveRegion }
+        openCountryFlow.value = settings.tidyCountry
         repo.backupGuides = { com.zapp.tv.data.BackupGuides.sources(settings.guideCountries, settings.guideLinks) }
         viewModelScope.launch {
             // Bring older data up to date (encrypt logins) before anything reads it.
             repo.upgradeStoredData()
             // Channels stored before the tags existed are read once, in the background.
-            launch { runCatching { repo.tagChannels() } }
+            launch {
+                runCatching { repo.tagChannels() }
+                // The Tidy list, when there's none yet, its rules changed, or it's learned something about the pictures.
+                val none = repo.tidy.isEmpty()
+                if (none || settings.tidyMade != com.zapp.tv.data.Tidy.VERSION) {
+                    tidyBusy = none
+                    if (!none) delay(8_000)
+                    remakeTidy(0)
+                    tidyJob?.join()
+                    tidyBusy = false
+                }
+            }
+            launch { settleCountry() }
             repo.playlists.collect { list ->
                 repo.cacheLogins(list)
                 loaded = true
@@ -609,6 +710,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         }
     }
 
+    /** The country you were in may have no channels (another playlist): the first one there is, then. */
+    private suspend fun settleCountry() {
+        categories.collect { list ->
+            val s = scopeFlow.value ?: return@collect
+            if (!s.tidy || s.special) return@collect
+            val headings = list.filter { it.open != null }
+            if (headings.isEmpty() || headings.any { com.zapp.tv.data.Tidy.countryOf(it.id!!) == s.country.orEmpty() }) return@collect
+            val first = com.zapp.tv.data.Tidy.countryOf(headings.first().id!!)
+            openCountryFlow.value = first
+            scopeFlow.value = s.copy(country = first, genre = null)
+        }
+    }
+
     private fun ensureScope(list: List<Playlist>) {
         if (list.isEmpty()) {
             scopeFlow.value = null
@@ -620,14 +734,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         if (!stillThere) {
             val saved = settings.currentPlaylistId
             val pid = if (saved == ALL_PLAYLISTS && list.size > 1) ALL_PLAYLISTS else list.firstOrNull { it.id == saved }?.id ?: list.first().id
-            scopeFlow.value = Scope(pid, null, countryFlow.value)
+            scopeFlow.value = startScope(pid)
         }
     }
 
     /** One playlist, or [ALL_PLAYLISTS] to browse every playlist's channels together. */
     fun selectPlaylist(id: Long) {
         settings.currentPlaylistId = id
-        if (scopeFlow.value?.playlistId != id) scopeFlow.value = Scope(id, null, countryFlow.value)
+        if (scopeFlow.value?.playlistId != id) scopeFlow.value = startScope(id)
     }
 
     fun nextPlaylist() {
@@ -642,7 +756,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     /** Jump straight to a list, e.g. from the Home screen, so zapping follows that list. */
     fun setScope(playlistId: Long, categoryId: Long?) {
         if (settings.currentPlaylistId != playlistId) settings.currentPlaylistId = playlistId
-        scopeFlow.value = com.zapp.tv.data.Scope(playlistId, categoryId, countryFlow.value)
+        scopeFlow.value = startScope(playlistId, categoryId)
     }
 
     fun resolveUrl(channel: Channel): String = repo.playableUrl(channel)
@@ -662,6 +776,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
 
     fun selectCategory(categoryId: Long?) {
         val s = scopeFlow.value ?: return
+        if (com.zapp.tv.data.Tidy.isHeading(categoryId)) return
+        if (s.tidy && categoryId != null && com.zapp.tv.data.Tidy.isId(categoryId)) {
+            if (s.listId == categoryId) return
+            val country = com.zapp.tv.data.Tidy.countryOf(categoryId)
+            val genre = com.zapp.tv.data.Tidy.genreOf(categoryId)
+            settings.tidyCountry = country
+            settings.tidyGenre = genre?.name.orEmpty()
+            scopeFlow.value = s.copy(categoryId = null, country = country, genre = genre)
+            return
+        }
         if (s.categoryId != categoryId) scopeFlow.value = s.copy(categoryId = categoryId)
     }
 
@@ -684,6 +808,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     fun setCategoryHidden(playlistId: Long, ref: String, name: String, hidden: Boolean, quiet: Boolean = false) {
         viewModelScope.launch {
             repo.setCategoryHidden(playlistId, ref, hidden)
+            remakeTidy()
             if (!quiet) showToast(if (hidden) "$name hidden. It's under Hidden categories." else "$name shown again")
         }
     }
@@ -714,7 +839,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
 
     fun setChannelHidden(channel: Channel, hidden: Boolean) {
         viewModelScope.launch {
-            repo.setChannelHidden(channel, hidden)
+            // In the Tidy list a channel is all its versions.
+            if (settings.liveTidy) repo.tidy.setHidden(channel, hidden) else repo.setChannelHidden(channel, hidden)
+            if (!hidden || !settings.liveTidy) remakeTidy(if (hidden) 2_000 else 300)
             showToast(if (hidden) "${channel.name} hidden. Show it again in Settings, Live TV." else "${channel.name} shown again")
         }
     }

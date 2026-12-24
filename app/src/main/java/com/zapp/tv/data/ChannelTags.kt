@@ -9,7 +9,7 @@ package com.zapp.tv.data
  */
 object ChannelTags {
     /** Raised whenever the rules change, so channels already stored are looked at again. */
-    const val VERSION = 1
+    const val VERSION = 2
 
     // ------------------------------------------------------------------ text helpers
 
@@ -128,6 +128,9 @@ object ChannelTags {
         "gb news", "talksport", "talk tv", "talking pictures", "really", "yesterday", "dave",
     ).map { padded(it) }
 
+    private val anyMark = Regex("^[^A-Za-z0-9]*([A-Za-z0-9&+-]{1,10}(?: [A-Za-z0-9]{1,4})?)\\s*[:|]")
+    private val britishMarks = setOf("vip", "now", "sky", "4k", "8k", "uhd", "fhd", "hd", "sport", "sports", "bt", "tnt", "new", "ppv")
+
     private fun fromPrefix(text: String): String? {
         val m = prefixMark.find(text) ?: return null
         return codeOf[m.groupValues[1].lowercase()]
@@ -158,6 +161,9 @@ object ChannelTags {
     fun country(name: String, group: String?): String? {
         countryOfName(name)?.let { return it }
         group?.takeIf { it.isNotBlank() }?.let { g -> countryOfGroup(g)?.let { return it } }
+        // "AZ: BBC News" is another country's copy of it, whichever country that is.
+        val marked = anyMark.find(name)?.groupValues?.get(1)?.lowercase()
+        if (marked != null && marked !in britishMarks) return null
         val p = padded(name)
         return if (hasAny(p, ukBrands)) "UK" else null
     }

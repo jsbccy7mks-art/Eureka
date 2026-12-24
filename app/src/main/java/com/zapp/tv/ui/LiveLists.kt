@@ -45,6 +45,7 @@ import com.zapp.tv.data.ChannelRow
 import com.zapp.tv.data.FAVORITES
 import com.zapp.tv.data.RECENT
 import com.zapp.tv.data.Scope
+import com.zapp.tv.data.Tidy
 import kotlinx.coroutines.delay
 
 private val OkKeys = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
@@ -83,6 +84,8 @@ fun CategoryList(
     var menuFor by remember { mutableStateOf<CategoryItem?>(null) }
     var moving by remember { mutableStateOf<Long?>(null) }
     var refocus by remember { mutableStateOf<Long?>(null) }
+    // The line the remote is on (not state: nothing is drawn from it).
+    val on = remember { arrayOfNulls<CategoryItem>(1) }
     val shown = categories.filter { !it.hidden || showHidden }
     LaunchedEffect(moving) { onMoving(moving != null) }
 
@@ -103,6 +106,16 @@ fun CategoryList(
         modifier = modifier
             .restoreFocus(memory)
             .onPreviewKeyEvent { e ->
+                // Back inside a country (Tidy) closes it, on the country; Back again goes on as usual.
+                val inside = on[0]?.takeIf { it.inside }
+                if (moving == null && e.key == Key.Back && inside != null) {
+                    if (e.type == KeyEventType.KeyUp) {
+                        val code = Tidy.countryOf(inside.id!!)
+                        refocus = Tidy.headingId(code)
+                        vm.toggleCountry(code)
+                    }
+                    return@onPreviewKeyEvent true
+                }
                 val m = moving ?: return@onPreviewKeyEvent false
                 val item = categories.firstOrNull { it.key() == m }
                 val ref = item?.ref
@@ -130,7 +143,7 @@ fun CategoryList(
             if (refocus == item.key()) {
                 LaunchedEffect(Unit) {
                     // After the menu closes and the hidden category has left the list.
-                    delay(220)
+                    delay(if (item.open != null) 40 else 220)
                     requester.tryRequest()
                     refocus = null
                 }
@@ -143,12 +156,17 @@ fun CategoryList(
                 selected = item.id == selectedId,
                 moving = moving == item.key(),
                 open = showHidden,
-                focusRequester = if (item.id == selectedId) selectedRequester else null,
-                onFocus = { onFocus(item) },
+                // A closed country stands in for the subject of it you're in.
+                focusRequester = if (item.id == selectedId || (item.open == false && Tidy.isId(selectedId) && Tidy.countryOf(selectedId!!) == Tidy.countryOf(item.id!!))) selectedRequester else null,
+                onFocus = {
+                    on[0] = item
+                    onFocus(item)
+                },
                 onClick = {
                     when {
                         moving == item.key() -> moving = null
                         item.id == HIDDEN_CATEGORIES -> showHidden = !showHidden
+                        item.open != null -> vm.toggleCountry(Tidy.countryOf(item.id!!))
                         else -> onPick(item)
                     }
                 },
@@ -198,7 +216,7 @@ private fun CategoryItemRow(
         onLongClick = onLongClick,
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = if (header) 10.dp else 0.dp),
+            .padding(top = if (header) 10.dp else 0.dp, start = if (item.inside) 14.dp else 0.dp),
         selected = false,
         focusRequester = focusRequester,
         onFocusChange = { if (it) onFocus() },
@@ -237,7 +255,7 @@ private fun CategoryItemRow(
                 text = item.name,
                 color = when {
                     focused -> ZappColors.OnFocus
-                    selected -> ZappColors.Text
+                    selected || item.open != null -> ZappColors.Text
                     item.hidden || header -> ZappColors.Faint
                     else -> ZappColors.Dim
                 },
@@ -252,6 +270,13 @@ private fun CategoryItemRow(
             } else if (header) {
                 Text(
                     formatCount(item.count) + if (open) "  ▴" else "  ▾",
+                    color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint,
+                    fontSize = TextSize.Small,
+                )
+            } else if (item.open != null) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    formatCount(item.count) + if (item.open) "  ▴" else "  ▾",
                     color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint,
                     fontSize = TextSize.Small,
                 )
@@ -430,8 +455,24 @@ fun ReminderPopup(reminder: Reminder, onWatch: () -> Unit, onDismiss: () -> Unit
 @Composable
 internal fun LiveSelectors(vm: AppViewModel, scope: Scope, playlists: List<PlaylistItem>, onFocused: () -> Unit) {
     val countries by vm.countryOptions.collectAsState()
-    // 0 nothing open, 1 the playlists, 2 the countries.
+    // 0 nothing open, 1 the playlists, 2 the countries, 3 which kind of list.
     var open by remember { mutableIntStateOf(0) }
+
+    Box {
+        SelectorButton("Channel list", if (scope.tidy) "Tidy" else "Provider's list", onFocused) { open = 3 }
+        if (open == 3) {
+            ChoiceDropdown(
+                options = listOf("Tidy  ·  each channel once", "Provider's list"),
+                selected = if (scope.tidy) 0 else 1,
+                onSelect = { i ->
+                    open = 0
+                    vm.setTidy(i == 0)
+                },
+                onClose = { open = 0 },
+            )
+        }
+    }
+    Spacer(Modifier.height(6.dp))
 
     if (playlists.size > 1) {
         val names = listOf("All playlists  ·  ${formatCount(playlists.sumOf { it.channelCount })}") +
@@ -455,7 +496,7 @@ internal fun LiveSelectors(vm: AppViewModel, scope: Scope, playlists: List<Playl
         Spacer(Modifier.height(6.dp))
     }
 
-    if (countries.isNotEmpty()) {
+    if (countries.isNotEmpty() && !scope.tidy) {
         val names = countries.map { if (it.code == null) it.label else "${it.label} only  ·  ${formatCount(it.count)}" }
         val at = countries.indexOfFirst { it.code == scope.country }.coerceAtLeast(0)
         val value = countries.getOrNull(at)?.let { if (it.code == null) "All countries" else "${it.label} only" } ?: "All countries"

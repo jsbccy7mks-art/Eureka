@@ -68,7 +68,7 @@ class Backup(private val context: Context, private val db: AppDatabase) {
         private val THIS_TV_ONLY = setOf("installId", "lastUpdateCheck", "axonAccess", "axonRefresh", "axonExpires", "axonUser", "axonUserId", "axonVaultKey", "axonVaultSalt")
         /** Your own data in the database; channels, categories and guides come back from the provider. */
         private val TABLES = listOf("profiles", "playlists", "addons", "watch_progress", "library", "favorites", "live_prefs", "recent_channels", "guide_map")
-        private val PLAYLIST_DATA = listOf("categories", "channels", "programmes", "programmes_staging")
+        private val PLAYLIST_DATA = listOf("categories", "channels", "programmes", "programmes_staging", "tidy_channels")
 
         /** Added to the file name of a copy made for someone else. */
         const val SHARE_TAG = "-share"

@@ -116,12 +116,12 @@ fun GuideScreen(
     var menuFor by remember { mutableStateOf<ChannelRow?>(null) }
     val coroutines = androidx.compose.runtime.rememberCoroutineScope()
 
-    LaunchedEffect(scope.playlistId, scope.categoryId, scope.country) { listState.scrollToItem(0) }
+    LaunchedEffect(scope.playlistId, scope.listId, scope.country) { listState.scrollToItem(0) }
 
     var panelHasFocus by remember { mutableStateOf(false) }
     LaunchedEffect(panelOpen) {
         if (!panelOpen) return@LaunchedEffect
-        val i = categories.filter { !it.hidden }.indexOfFirst { it.id == scope.categoryId }
+        val i = categories.filter { !it.hidden }.indexOfFirst { it.id == scope.listId }
         if (i >= 0) panelState.scrollToItem((i - 3).coerceAtLeast(0))
         // Into the panel, on the category you're in (asked again if the list wasn't ready the first time).
         repeat(4) {
@@ -155,7 +155,7 @@ fun GuideScreen(
         pending = GuideFocus(row.channel.id, t)
     }
 
-    val categoryName = categories.firstOrNull { it.id == scope.categoryId }?.name ?: "All channels"
+    val categoryName = scope.title(categories)
 
     // Resting on a channel plays it in the picture at the top (Channel previews setting).
     LaunchedEffect(selection?.row?.channel?.streamUrl, vm.settings.preview) {
@@ -338,7 +338,7 @@ fun GuideScreen(
                 CategoryList(
                     vm = vm,
                     categories = categories,
-                    selectedId = scope.categoryId,
+                    selectedId = scope.listId,
                     playlistId = scope.playlistId,
                     state = panelState,
                     selectedRequester = panelSelected,
