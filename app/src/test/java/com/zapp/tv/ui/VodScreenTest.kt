@@ -136,9 +136,11 @@ class VodScreenTest {
         val wanted = names(VodShelf.Of(VodNames.Genre.Action), VodSort.Popular)
         val cards = texts().filter { it.first in wanted && it.second.left > 330 }.sortedWith(compareBy({ it.second.top }, { it.second.left }))
         println("LAYOUT cards=${cards.take(12)}")
-        val chip = texts().first { it.first.startsWith("Popular") }.second
-        val title = texts().last { it.first == "Action and adventure" }.second
-        assertTrue("$title $chip", title.right <= chip.left && kotlin.math.abs(title.center.y - chip.center.y) < 4)
+        val sort = texts().first { it.first.startsWith("Popular") }.second
+        val title = texts().first { it.first == "Action and adventure" && it.second.left > 330 }.second
+        assertTrue("$title $sort", title.right <= sort.left && kotlin.math.abs(title.center.y - sort.center.y) < 4)
+        // In sight with the first posters selected (the page is hidden above the header's foot, 41% and 40 dp down).
+        assertTrue("$sort", sort.top >= 540 * 0.41f + 40)
         assertTrue(cards.all { it.second.right <= 960 - 20 })
     }
 

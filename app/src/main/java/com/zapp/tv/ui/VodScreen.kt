@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -601,34 +602,50 @@ private fun LazyListScope.posterWall(
     val room = width - RowInset - 28.dp
     val across = ((room + gap) / (cardWidth(1, false) + gap)).roundToInt().coerceIn(3, 8)
     val card = (room - gap * (across - 1)) / across
-    item(key = "sort") {
-        Row(Modifier.padding(start = RowInset, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.width(14.dp))
-            Box(Modifier.onFocusChanged { if (it.hasFocus) onSortFocused() }) { Chip(sort.label + "  ▾", chosen = true, onClick = onSort) }
-        }
-    }
     items(count = ceil(items.size / across.toFloat()).toInt(), key = { it }) { r ->
-        Row(Modifier.padding(start = RowInset, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            for (i in r * across until minOf((r + 1) * across, items.size)) {
-                val m = items[i]
-                androidx.compose.runtime.key(m.id) {
-                    val focus = remember { FocusRequester() }
-                    val wanted = pendingId == m.id
-                    LaunchedEffect(wanted) {
-                        if (wanted) {
-                            focus.tryRequest()
-                            onPendingDone()
-                        }
-                    }
-                    PosterCard(
-                        meta = m,
-                        modifier = Modifier.trackedFocusRequester(focus),
-                        onFocus = { onFocus(m, i % across == 0, i >= items.size - across * 4) },
-                        onClick = { onOpen(m) },
-                        width = card,
-                        showTitle = false,
+        Column {
+            // The name and the sorting, as high as a row's title on Home, so the first posters sit where a row's do.
+            if (r == 0) Row(Modifier.padding(start = RowInset).height(26.dp).padding(bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.width(12.dp))
+                FocusSurface(
+                    onClick = onSort,
+                    onFocusChange = { if (it) onSortFocused() },
+                    shape = RoundedCornerShape(50),
+                    focusScale = 1f,
+                    restColor = ZappColors.Glass,
+                ) { focused ->
+                    Text(
+                        sort.label + "  ▾",
+                        color = if (focused) ZappColors.OnFocus else ZappColors.Dim,
+                        fontSize = TextSize.Small,
+                        fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
                     )
+                }
+            }
+            Row(Modifier.padding(start = RowInset, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                for (i in r * across until minOf((r + 1) * across, items.size)) {
+                    val m = items[i]
+                    androidx.compose.runtime.key(m.id) {
+                        val focus = remember { FocusRequester() }
+                        val wanted = pendingId == m.id
+                        LaunchedEffect(wanted) {
+                            if (wanted) {
+                                focus.tryRequest()
+                                onPendingDone()
+                            }
+                        }
+                        PosterCard(
+                            meta = m,
+                            modifier = Modifier.trackedFocusRequester(focus),
+                            onFocus = { onFocus(m, i % across == 0, i >= items.size - across * 4) },
+                            onClick = { onOpen(m) },
+                            width = card,
+                            showTitle = false,
+                        )
+                    }
                 }
             }
         }
