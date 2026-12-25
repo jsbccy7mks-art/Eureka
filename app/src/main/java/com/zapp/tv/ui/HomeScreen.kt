@@ -195,7 +195,15 @@ fun HomeScreen(
     // No taste yet (nothing rated or watched through): the nudge to rate a few instead.
     val noRatings = hasTaste == false && ratedCount < 5
     val queued = continueAll.filter { (it.percent ?: 0.0) < 0 }
-    val upNext by retrying(emptyList<MediaViewModel.UpNextItem>(), libraryItems.map { it.metaId }, queued.map { it.videoId }, mvm.upNextVersion, mvm.settings.upNextSoonDays, enough = { true }) { mvm.upNext(libraryItems, queued) }
+    val finishedEpisodes by mvm.finishedEpisodes.collectAsState()
+    // Worked out again every half hour too, so "Tomorrow" becomes "New" with Home left open.
+    val halfHour by produceState(System.currentTimeMillis() / 1_800_000L) {
+        while (true) {
+            delay(60_000L)
+            value = System.currentTimeMillis() / 1_800_000L
+        }
+    }
+    val upNext by retrying(emptyList<MediaViewModel.UpNextItem>(), libraryItems.map { it.metaId }, queued.map { it.videoId }, finishedEpisodes, halfHour, mvm.upNextVersion, mvm.settings.upNextSoonDays, enough = { true }) { mvm.upNext(libraryItems, queued) }
     // Watch later: what you saved and haven't played in Axon yet, the one waiting longest first.
     val playedBefore by mvm.lastWatched.collectAsState()
     val libraryPreviews = libraryItems.filter { it.metaId !in playedBefore }.sortedBy { it.addedAt }

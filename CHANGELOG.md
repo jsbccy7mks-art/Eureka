@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.127
+
+- **Up next catches up as soon as you finish an episode**, even when the next one isn't out yet: it then says Tomorrow, In 5 days or the date. Before, it could stay as it was until Home was loaded again.
+- **Double bills:** when two episodes come out together and you've watched the first, the second shows as ready, even if its listed date is a day behind (Harry Potter on Christmas Day).
+- Release dates are checked again every few hours, so Tomorrow turns into New by itself with Axon left open.
+
 ## 0.99.126
 
 - **Sports says who's showing it.** Upcoming and live matches and fights name the UK service they're on, next to when they start: "On DAZN" when a listing names it, or "Usually on Sky Sports or TNT Sports" when it only knows who has the competition. On the Sports page and on Home.

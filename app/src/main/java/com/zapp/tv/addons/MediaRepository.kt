@@ -10,7 +10,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -50,6 +53,7 @@ class MediaRepository(private val db: AppDatabase, http: OkHttpClient, private v
     private val dao = db.mediaDao()
     private val catalogCache = ConcurrentHashMap<String, Pair<Long, List<MetaPreview>>>()
     private val metaCache = ConcurrentHashMap<String, MetaDetail>()
+    private val metaAt = ConcurrentHashMap<String, Long>()
 
     val addons: Flow<List<InstalledAddon>> = dao.observeAddons().map { list -> list.mapNotNull { installed(it) } }
 
@@ -262,9 +266,10 @@ class MediaRepository(private val db: AppDatabase, http: OkHttpClient, private v
         }
     }
 
-    /** Full details from the first add-on (in your order) that knows this title. */
-    suspend fun meta(type: String, id: String): MetaDetail? {
-        metaCache["$type|$id"]?.let { return it }
+    /** Full details from the first add-on (in your order) that knows this title; asked for again when older than [maxAge]. */
+    suspend fun meta(type: String, id: String, maxAge: Long = Long.MAX_VALUE): MetaDetail? {
+        val had = metaCache["$type|$id"]
+        if (had != null && System.currentTimeMillis() - (metaAt["$type|$id"] ?: 0L) < maxAge) return had
         for (a in enabledAddons()) {
             if (!a.manifest.supports("meta", type, id)) continue
             val m = withTimeoutOrNull(15_000) {
@@ -276,10 +281,12 @@ class MediaRepository(private val db: AppDatabase, http: OkHttpClient, private v
             }
             if (m != null) {
                 metaCache["$type|$id"] = m
+                metaAt["$type|$id"] = System.currentTimeMillis()
                 return m
             }
         }
-        return null
+        // Nobody answered: what was there before is better than nothing.
+        return had
     }
 
     /** Asks every add-on that offers streams for this title; each answer arrives as its own batch. */
@@ -356,6 +363,11 @@ class MediaRepository(private val db: AppDatabase, http: OkHttpClient, private v
     suspend fun updateLibraryItem(item: LibraryItem) = dao.addToLibrary(item)
 
     val allProgress: Flow<List<WatchProgress>> = perProfile { dao.observeAllProgress(it) }
+
+    val finishedEpisodes: Flow<Set<String>> = allProgress.map { l ->
+        l.filter { it.type == "series" && it.videoId != it.metaId && (it.watched || (it.duration > 0 && it.position >= it.duration * 0.9) || (it.percent ?: 0.0) >= 90.0) }
+            .mapTo(HashSet<String>()) { it.videoId } as Set<String>
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     val watchedTitles: Flow<Set<String>> = perProfile { dao.observeWatchedTitles(it) }.map { it.toSet() }
 

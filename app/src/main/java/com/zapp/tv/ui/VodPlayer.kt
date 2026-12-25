@@ -147,7 +147,7 @@ fun VodPlayer(
         val d = player.duration
         if (d > 0 && d != C.TIME_UNSET) {
             mvm.saveProgress(currentInfo, player.currentPosition, d)
-            if (player.currentPosition >= d * 0.9) next?.let { mvm.markUpNext(currentInfo, it) }
+            if (player.currentPosition >= d * 0.9) next?.let { mvm.markUpNext(currentInfo, it, request.video) }
         }
     }
 
