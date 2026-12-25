@@ -2094,11 +2094,12 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     /** Only franchises have theme tunes. */
     suspend fun collectionTheme(id: Long): String? = if (settings.themeMusic && id > 0) runCatching { zapp.themes.collectionTheme(id) }.getOrNull() else null
 
-    /** Episode ratings for one season (TMDB), by episode number. */
-    suspend fun episodeRatings(seriesId: String, season: Int): Map<Int, Double> {
-        if (!tmdb.enabled || !seriesId.startsWith("tt")) return emptyMap()
-        val id = runCatching { tmdb.details(seriesId, "series")?.tmdbId }.getOrNull() ?: return emptyMap()
-        return runCatching { tmdb.seasonRatings(id, season) }.getOrDefault(emptyMap())
+    /** Episode ratings and pictures for one season (TMDB), by episode number. */
+    suspend fun seasonInfo(seriesId: String, season: Int): com.zapp.tv.data.Tmdb.SeasonInfo {
+        val none = com.zapp.tv.data.Tmdb.SeasonInfo()
+        if (!tmdb.enabled || !seriesId.startsWith("tt")) return none
+        val id = runCatching { tmdb.details(seriesId, "series")?.tmdbId }.getOrNull() ?: return none
+        return runCatching { tmdb.season(id, season) }.getOrDefault(none)
     }
 
     /** Something to watch next, with why it's suggested. */

@@ -1098,6 +1098,7 @@ fun VodPlayer(
             LaunchedEffect(Unit) { playNow.tryRequest() }
             UpNextCard(
                 thumbnail = next.thumbnail ?: request.meta.background,
+                backup = request.meta.background,
                 fallback = shortLabel(next),
                 title = episodeLabel(next),
                 countdown = countdown,
@@ -1143,6 +1144,8 @@ internal fun UpNextCard(
     thumbnail: String?,
     fallback: String,
     title: String,
+    /** The show's own picture, for when the episode's won't load. */
+    backup: String? = null,
     countdown: Int,
     /** How much of the count is left (1 to 0), read as it runs so the line moves smoothly. */
     progress: () -> Float = { countdown / 10f },
@@ -1168,7 +1171,7 @@ internal fun UpNextCard(
                 .clip(lookShape(RoundedCornerShape(10.dp)))
                 .background(ZappColors.Glass),
         ) {
-            Artwork(thumbnail, fallback)
+            Artwork(thumbnail, fallback, fallback = backup)
             if (countdown > 0) {
                 ProgressLine(
                     progress().coerceIn(0f, 1f),

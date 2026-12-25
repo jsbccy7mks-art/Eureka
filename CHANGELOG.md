@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.129
+
+- **Episodes without a picture use another one.** When an add-on's picture isn't there yet, as with brand-new shows, Axon uses TMDB's (with your TMDB key), and otherwise the show's own artwork, instead of a blank card.
+- **Sports finds your channels ahead of time.** After each guide update, Axon looks up every match and fight you follow for the next two weeks and keeps the answers, so the channel is already on the card and OK doesn't make you wait.
+- **Up next catches up as soon as you finish an episode**, even when the next one isn't out yet, and the second half of a double bill shows as ready.
+
 ## 0.99.128
 
 - **Sports finds your channels ahead of time.** After each guide update, Axon looks up every match and fight you follow for the next two weeks and keeps the answers, so the channel is already on the card and OK doesn't make you wait. Each one is checked again in the hour before it starts.

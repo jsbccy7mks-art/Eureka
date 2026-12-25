@@ -351,18 +351,25 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
         )?.optJSONArray("results").objects().filter { it.optString("poster_path").isNotBlank() }.map { item(it, kind) }
     }
 
-    private val seasonRatingsCache = ConcurrentHashMap<String, Map<Int, Double>>()
+    /** What TMDB has for a season's episodes, by episode number: ratings (out of 10) and pictures. */
+    data class SeasonInfo(val ratings: Map<Int, Double> = emptyMap(), val stills: Map<Int, String> = emptyMap())
 
-    /** Each episode's TMDB rating (out of 10) in one season, by episode number. */
-    suspend fun seasonRatings(tvId: Long, season: Int): Map<Int, Double> = withContext(Dispatchers.IO) {
+    // Kept six hours: a new episode's picture and rating often arrive after it's out.
+    private val seasonCache = ConcurrentHashMap<String, Pair<Long, SeasonInfo>>()
+
+    suspend fun season(tvId: Long, season: Int): SeasonInfo = withContext(Dispatchers.IO) {
         val k = "$tvId|$season"
-        seasonRatingsCache[k]?.let { return@withContext it }
-        val o = get("tv/$tvId/season/$season") ?: return@withContext emptyMap()
-        val m = o.optJSONArray("episodes").objects()
-            .filter { it.optInt("vote_count") >= 3 && it.optDouble("vote_average") > 0 }
-            .associate { it.optInt("episode_number") to it.optDouble("vote_average") }
-        seasonRatingsCache[k] = m
-        m
+        val had = seasonCache[k]
+        if (had != null && System.currentTimeMillis() - had.first < 6 * 3_600_000L) return@withContext had.second
+        val o = get("tv/$tvId/season/$season") ?: return@withContext had?.second ?: SeasonInfo()
+        val eps = o.optJSONArray("episodes").objects()
+        val info = SeasonInfo(
+            ratings = eps.filter { it.optInt("vote_count") >= 3 && it.optDouble("vote_average") > 0 }
+                .associate { it.optInt("episode_number") to it.optDouble("vote_average") },
+            stills = eps.mapNotNull { e -> img(e.str("still_path"), "w780")?.let { e.optInt("episode_number") to it } }.toMap(),
+        )
+        seasonCache[k] = System.currentTimeMillis() to info
+        info
     }
 
     /** The film or series with this name (and year, if known), or null: for checking that a suggested title is real. */

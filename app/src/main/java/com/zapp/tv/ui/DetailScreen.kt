@@ -358,6 +358,9 @@ fun DetailScreen(
     val seasons = remember(videos) { seasonsOf(videos) }
     var season by remember(request.id, nextUp.first?.season) { mutableStateOf(nextUp.first?.season ?: seasons.firstOrNull()) }
     var focusedEpisode by remember(request.id) { mutableStateOf<Video?>(null) }
+    // TMDB's picture for the focused episode, and pictures that wouldn't load.
+    var focusedStill by remember(request.id) { mutableStateOf<String?>(null) }
+    val missingArt = remember(request.id) { androidx.compose.runtime.mutableStateListOf<String>() }
     var section by remember(request.id) { mutableIntStateOf(0) } // 0 title, 1 episodes or story, 2 cast, 3 more
     var episodeMenu by remember(request.id) { mutableStateOf<Video?>(null) }
     // Spoiler shield: episodes whose story you've chosen to see anyway.
@@ -415,9 +418,12 @@ fun DetailScreen(
         // How the page is laid out: Classic (today's), a centred cinema screen, a billboard or a poster stage.
         val style = LookState.detail
         // ---- the picture behind everything: the title, or the episode you're on
-        val backdrop = when {
-            section == 1 && focusedEpisode?.thumbnail != null -> focusedEpisode?.thumbnail
-            else -> meta?.background ?: meta?.poster
+        val titleArt = meta?.background ?: meta?.poster
+        // The add-on may link a picture that isn't there yet (new shows): then TMDB's, then the title's own.
+        val backdrop = if (section == 1 && focusedEpisode != null) {
+            listOfNotNull(focusedEpisode?.thumbnail, focusedStill, titleArt).firstOrNull { it !in missingArt }
+        } else {
+            titleArt
         }
         Box(
             Modifier
@@ -463,7 +469,7 @@ fun DetailScreen(
             // Not drawn while the trailer completely covers it.
             androidx.compose.animation.Crossfade(targetState = backdrop, animationSpec = androidx.compose.animation.core.tween(600), label = "detailArt", modifier = Modifier.fillMaxSize().drawWithContent { if (!covered.value) drawContent() }) { u ->
                 if (u != null) {
-                    AsyncImage(model = u, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize().drift())
+                    AsyncImage(model = u, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, onError = { if (u != titleArt && u !in missingArt) missingArt.add(u) }, modifier = Modifier.fillMaxSize().drift())
                 }
             }
             if (section == 0) androidx.compose.runtime.CompositionLocalProvider(LocalTrailerCover provides covered) {
@@ -790,8 +796,13 @@ fun DetailScreen(
                     if (isSeries) {
                         val episodes = videos.filter { season == null || it.season == season }.sortedBy { it.episode ?: 0 }
                         // Each episode's rating (TMDB), shown small on its card.
-                        val epRatings by produceState(emptyMap<Int, Double>(), request.id, season) {
-                            value = season?.takeIf { it > 0 }?.let { mvm.episodeRatings(request.id, it) } ?: emptyMap()
+                        val seasonInfo by produceState(com.zapp.tv.data.Tmdb.SeasonInfo(), request.id, season) {
+                            value = com.zapp.tv.data.Tmdb.SeasonInfo()
+                            season?.let { value = mvm.seasonInfo(request.id, it) }
+                        }
+                        val epRatings = if ((season ?: 0) > 0) seasonInfo.ratings else emptyMap()
+                        LaunchedEffect(seasonInfo, focusedEpisode) {
+                            focusedStill = focusedEpisode?.takeIf { it.season == season }?.episode?.let { seasonInfo.stills[it] }
                         }
                         val shown = focusedEpisode?.takeIf { it.season == season } ?: nextUp.first?.takeIf { it.season == season } ?: episodes.firstOrNull()
                         Box(
@@ -858,7 +869,7 @@ fun DetailScreen(
                                                     focusColor = ZappColors.Glass,
                                                     ring = true,
                                                 ) { focused ->
-                                                    Artwork(still, "")
+                                                    Artwork(still, "", fallback = meta.background)
                                                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (sn == season || focused) 0.35f else 0.62f)))
                                                     Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 9.dp, vertical = 6.dp)) {
                                                         Text(seasonName(sn), fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = if (sn == season || focused) 1f else 0.75f), maxLines = 1)
@@ -934,6 +945,8 @@ fun DetailScreen(
                                                 upNext = v.id == nextUp.first?.id,
                                                 onFocus = { focusedEpisode = v },
                                                 rating = v.episode?.let { epRatings[it] },
+                                                still = v.episode?.let { seasonInfo.stills[it] },
+                                                showArt = meta.background,
                                                 shield = shielded(v),
                                                 onLongClick = { episodeMenu = v },
                                             ) { playEpisode(v) }
@@ -1919,7 +1932,7 @@ private val EpisodeCardWidth = 248.dp
  * tick when watched).
  */
 @Composable
-private fun EpisodeCard(v: Video, p: WatchProgress?, modifier: Modifier, upNext: Boolean = false, onFocus: () -> Unit = {}, rating: Double? = null, shield: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun EpisodeCard(v: Video, p: WatchProgress?, modifier: Modifier, upNext: Boolean = false, onFocus: () -> Unit = {}, rating: Double? = null, still: String? = null, showArt: String? = null, shield: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Column(Modifier.width(EpisodeCardWidth)) {
         FocusSurface(
             onClick = onClick,
@@ -1936,10 +1949,10 @@ private fun EpisodeCard(v: Video, p: WatchProgress?, modifier: Modifier, upNext:
         ) {
             if (shield) {
                 // Spoiler shield: a blur (on newer TVs) under a soft veil, so nothing gives the episode away.
-                Box(Modifier.fillMaxSize().then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(22.dp) else Modifier)) { Artwork(v.thumbnail, shortLabel(v)) }
+                Box(Modifier.fillMaxSize().then(if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(22.dp) else Modifier)) { Artwork(v.thumbnail, shortLabel(v), fallback = still, lastResort = showArt) }
                 Box(Modifier.fillMaxSize().background(if (android.os.Build.VERSION.SDK_INT >= 31) Color(0x55000000) else Color(0xD9101018)))
             } else {
-                Artwork(v.thumbnail, shortLabel(v))
+                Artwork(v.thumbnail, shortLabel(v), fallback = still, lastResort = showArt)
             }
             val fraction = p?.takeIf { !it.watched && it.duration > 0 && it.position > 30_000 }?.let { (it.position.toFloat() / it.duration).coerceIn(0f, 1f) }
             if (fraction != null) {

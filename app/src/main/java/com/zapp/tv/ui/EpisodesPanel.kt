@@ -65,6 +65,10 @@ internal fun EpisodesPanel(
     val seasons = remember(videos) { seasonsOf(videos) }
     val playing = request.video?.id
     var season by remember { mutableStateOf(request.video?.season ?: seasons.firstOrNull()) }
+    val stills by androidx.compose.runtime.produceState(emptyMap<Int, String>(), season) {
+        value = emptyMap()
+        season?.let { value = mvm.seasonInfo(request.meta.id, it).stills }
+    }
     val today = remember { runCatching { java.time.LocalDate.now().toString() }.getOrDefault("9999") }
 
     fun turn(by: Int) {
@@ -122,6 +126,8 @@ internal fun EpisodesPanel(
                             p = p,
                             playing = v.id == playing,
                             airs = airs,
+                            still = v.episode?.let { stills[it] },
+                            showArt = request.meta.background,
                             // Spoiler shield (Settings): as on the details page, the picture stays blurred until you've started it.
                             shield = mvm.settings.spoilerShield && v.id != playing && (p == null || (!p.watched && p.position < 60_000)),
                             requester = if (episodes.getOrNull(start)?.id == v.id) first else null,
@@ -144,6 +150,8 @@ private fun EpisodeRow(
     p: WatchProgress?,
     playing: Boolean,
     airs: String?,
+    still: String?,
+    showArt: String?,
     shield: Boolean,
     requester: FocusRequester?,
     onClick: () -> Unit,
@@ -159,7 +167,7 @@ private fun EpisodeRow(
         Row(Modifier.padding(8.dp).alpha(if (airs != null) 0.55f else 1f), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(112.dp, 63.dp).clip(RoundedCornerShape(7.dp)).background(ZappColors.Glass)) {
                 val blurs = android.os.Build.VERSION.SDK_INT >= 31
-                Box(Modifier.fillMaxSize().then(if (shield && blurs) Modifier.blur(16.dp) else Modifier)) { Artwork(v.thumbnail, shortLabel(v)) }
+                Box(Modifier.fillMaxSize().then(if (shield && blurs) Modifier.blur(16.dp) else Modifier)) { Artwork(v.thumbnail, shortLabel(v), fallback = still, lastResort = showArt) }
                 if (shield) Box(Modifier.fillMaxSize().background(if (blurs) Color(0x55000000) else Color(0xD9101018)))
                 val fraction = p?.takeIf { !it.watched && it.duration > 0 && it.position > 30_000 }?.let { (it.position.toFloat() / it.duration).coerceIn(0.04f, 1f) }
                 if (fraction != null) ProgressLine(fraction, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp), track = Color(0x55FFFFFF))
