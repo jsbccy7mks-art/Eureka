@@ -81,7 +81,8 @@ fun SourcesOverlay(
     val finished = pre.finished.value
     var autoPlay by remember(request.videoId) { mutableStateOf(request.autoPlay) }
     val firstFocus = remember { FocusRequester() }
-    val expected = addons.count { it.addon.enabled && it.manifest.supports("stream", request.meta.type, request.videoId) }
+    val askedNames = remember(request.videoId, addons) { mvm.askedAddons(request.meta.type, request.videoId) }
+    val expected = askedNames.size
 
 
     // The version played last time for this film or episode (marked "Last used" when none is playing now).
@@ -145,8 +146,7 @@ fun SourcesOverlay(
     LaunchedEffect(counts) { if (only != null && (counts[only] ?: 0) == 0) only = null }
     val shown = remember(all, only) { only?.let { o -> all.filter { it.addonName == o } } ?: all }
     val addonNames = remember(order, sorted) {
-        val asked = addons.filter { it.addon.enabled && it.manifest.supports("stream", request.meta.type, request.videoId) }.map { it.manifest.name }
-        asked + sorted.map { it.addonName }.filter { it.isNotBlank() && it !in asked }.distinct()
+        askedNames + sorted.map { it.addonName }.filter { it.isNotBlank() && it !in askedNames }.distinct()
     }
     val listMemory = remember(request.videoId) { FocusMemory() }
     val listState = rememberLazyListState()
@@ -295,6 +295,7 @@ fun SourcesOverlay(
                     when {
                         !finished && waiting > 0 -> "Asking ${if (waiting == 1) "1 add-on" else "$waiting add-ons"}…"
                         all.isEmpty() -> "No sources found."
+                        mvm.fromProvider(request.meta.id) -> if (all.size == 1) "1 version" else "${all.size} versions"
                         else -> "${all.size} sources from ${sorted.count { it.streams.isNotEmpty() }} add-ons"
                     },
                     color = ZappColors.Faint,

@@ -94,6 +94,12 @@ fun ImmersiveLayout(
     /** Bumping this scrolls back to the first row (Back from further down). */
     topTick: Int = 0,
     topRight: (@Composable () -> Unit)? = null,
+    /** Extra height for the header, where something else is across the top of it (Live TV's tabs). */
+    extraTop: androidx.compose.ui.unit.Dp = 0.dp,
+    /** Trailers behind the header. */
+    trailers: Boolean = true,
+    /** Where Up from the top row goes (null: it stays). */
+    onUp: (() -> androidx.compose.ui.focus.FocusRequester?)? = null,
     rows: LazyListScope.() -> Unit,
 ) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -138,7 +144,7 @@ fun ImmersiveLayout(
             HeroStyle.Billboard -> 0.46f
             HeroStyle.PosterStage -> 0.45f
             HeroStyle.Minimal -> 0.2f
-        }
+        } + extraTop
         val backdropUrl = hero?.meta?.let { it.background ?: detail?.preview?.background ?: it.poster }
         // The details stay put while the trailer plays (it sits top right, clear of them).
         var trailerOn by remember { mutableStateOf(false) }
@@ -150,7 +156,7 @@ fun ImmersiveLayout(
         if (style != HeroStyle.Minimal) {
             Backdrop(
                 backdropUrl,
-                trailer = detail?.takeIf { it.preview.id == hero?.meta?.id }?.trailerYoutube,
+                trailer = if (trailers) detail?.takeIf { it.preview.id == hero?.meta?.id }?.trailerYoutube else null,
                 trailerKey = hero?.meta?.id,
                 // The trailer stays where the picture is; it no longer grows.
                 grow = 0f,
@@ -174,7 +180,7 @@ fun ImmersiveLayout(
                     .fadeAbove(heroHeight)
                     // Down never leaves the rows; Up from the top row goes to the mini player (or the "Your month"
                     // pill) in the top right, and stays put when neither is there.
-                    .trapVerticalTo { if (topRight != null) NavShortcuts.upTarget() else null },
+                    .trapVerticalTo { if (onUp != null) onUp() else if (topRight != null) NavShortcuts.upTarget() else null },
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(top = heroHeight + 4.dp, bottom = screenHeight * 0.5f),
                 content = rows,

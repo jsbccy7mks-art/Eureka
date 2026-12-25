@@ -383,6 +383,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     /** Called by the player: "start", "pause" or "stop" with how far through the video it is. */
     fun scrobble(event: String, info: MediaInfo, percent: Double, durationMs: Long = 0L) {
         if (info.videoId.startsWith("catchup:")) return // TV replays aren't films or series
+        if (com.zapp.tv.data.VodLibrary.isOwn(info.metaId)) return // no service would know what it is
         if (settings.incognito) return // nothing is told to Simkl, Stremio, Nuvio or your Axon account
         // Stremio: send where you got to when you pause or stop.
         if (event != "start") {
@@ -945,10 +946,9 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             prefetches.remove(oldest)?.job?.cancel()
         }
         prefetchSubtitles(type, videoId)
-        val expected = addons.value.count { it.addon.enabled && it.manifest.supports("stream", type, videoId) }.coerceAtLeast(1)
         p.job = viewModelScope.launch {
             kotlinx.coroutines.withTimeoutOrNull(30_000) {
-                repo.streams(type, videoId).take(expected).collect { p.batches.add(it) }
+                streams(type, videoId).collect { p.batches.add(it) }
             }
             p.finished.value = true
         }
@@ -1148,7 +1148,8 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         if (top10Row(ref) != null) (if (skip > 0) emptyList() else top10.chart(top10Row(ref)!!)) else repo.catalogPage(ref, skip).let { list -> if (isKids) list.filter { com.zapp.tv.data.ProfileStore.kidsSafe(it.genres) } else list }
 
     suspend fun meta(type: String, id: String): MetaDetail? {
-        val m = repo.meta(type, id) ?: return null
+        if (com.zapp.tv.data.VodLibrary.isOwn(id)) return ownMeta(type, id)
+        val m = repo.meta(type, id) ?: return if (fromProvider(id)) vod.title(id)?.let { vod.detail(it, id) } else null
         if (!tmdb.enabled || !id.startsWith("tt")) return m
         val t = runCatching { tmdb.details(id, type) }.getOrNull() ?: return m
         // TMDB's official trailer (often 4K) over the add-on's, and its art where the add-on has none.
@@ -1161,7 +1162,118 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    fun streams(type: String, videoId: String): Flow<StreamBatch> = repo.streams(type, videoId)
+    /** The add-ons that will be asked for a title's sources (none for one opened from Live TV's Movies or Series). */
+    fun askedAddons(type: String, videoId: String): List<String> =
+        if (fromProvider(videoId.substringBefore(':'))) emptyList()
+        else addons.value.filter { it.addon.enabled && it.manifest.supports("stream", type, videoId) }.map { it.manifest.name }
+
+    /** Everyone who offers this title, each answer as it comes; ends once they've all answered. */
+    fun streams(type: String, videoId: String): Flow<StreamBatch> {
+        val id = videoId.substringBefore(':')
+        val asked = askedAddons(type, videoId).size
+        val theirs = repo.streams(type, videoId).take(asked.coerceAtLeast(1))
+        return when {
+            fromProvider(id) -> providerSources(type, videoId)
+            // Last played from your provider: still there to carry on with, beside what the add-ons have.
+            lastSource(id)?.key?.startsWith(com.zapp.tv.data.VOD_LINK) == true ->
+                if (asked == 0) providerSources(type, videoId) else kotlinx.coroutines.flow.merge(providerSources(type, videoId), theirs)
+            else -> theirs
+        }
+    }
+
+    // ------------------------------------------------------------ your provider's films and series (Live TV, Movies and Series)
+
+    val vod get() = zapp.vod
+
+    /** Titles opened from Live TV's Movies or Series: they play from your provider. */
+    private val fromVod = HashSet<String>()
+
+    fun fromProvider(id: String): Boolean = com.zapp.tv.data.VodLibrary.isOwn(id) || id in fromVod
+
+    /** Notes where a title was opened from, which decides who's asked for its sources. */
+    fun openedFrom(id: String, provider: Boolean) {
+        if (if (provider) fromVod.add(id) else fromVod.remove(id)) prefetches.keys.filter { it.substringAfter('|').substringBefore(':') == id }.forEach { prefetches.remove(it)?.job?.cancel() }
+    }
+
+    private fun providerSources(type: String, videoId: String): Flow<StreamBatch> = kotlinx.coroutines.flow.flow {
+        val list = try {
+            vod.sources(type, videoId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        emit(StreamBatch(list.firstOrNull()?.addonName.orEmpty(), list, if (list.isEmpty()) "Your provider doesn't have this ${if (type == "series") "episode" else "film"}." else null))
+    }
+
+    /** The link to give the player: your provider's login is only added here, and never kept. */
+    fun playable(url: String): String = zapp.repository.vodUrl(url)
+
+    /** What Axon knows about a title it calls by its own number: the usual page if TMDB knew it, else the provider's word. */
+    private suspend fun ownMeta(type: String, id: String): MetaDetail? {
+        val t = vod.title(id) ?: return null
+        val m = vod.imdb(t)?.let { meta(type, it) } ?: return vod.detail(t, id)
+        return m.copy(preview = m.preview.copy(id = id), videos = m.videos.map { v -> if (v.season != null && v.episode != null) v.copy(id = "$id:${v.season}:${v.episode}") else v })
+    }
+
+    /** The card you chose, as the title to open: by its IMDb id if it has one, so it's the same title everywhere in Axon. */
+    suspend fun openFromProvider(card: MetaPreview): MetaPreview {
+        val t = vod.title(card.id)
+        val id = t?.let { kotlinx.coroutines.withTimeoutOrNull(3_000) { runCatching { vod.imdb(it) }.getOrNull() } } ?: card.id
+        openedFrom(id, provider = true)
+        return card.copy(id = id)
+    }
+
+    private val vodWake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private var vodJob: Job? = null
+
+    /** Movies or Series has been opened: the lists are read if they're old (or never were), and sorted from then on. */
+    fun wantVod() {
+        if (vodJob?.isActive == true) vodWake.trySend(Unit) else vodJob = viewModelScope.launch { keepVod() }
+    }
+
+    private suspend fun keepVod() {
+        while (true) {
+            try {
+                val first = vod.isEmpty()
+                if (vod.due()) {
+                    // The first time someone's waiting for it; after that it's done when the box has nothing better to do.
+                    if (first) vod.refresh() else Backstage.quietly { vod.refresh() }
+                }
+                vod.franchiseIds = { catalogue.filter { it.kind == "franchise" }.map { it.id to it.name } }
+                if (tmdb.enabled && catalogue.isEmpty()) loadCatalogue()
+                // Straight on to what's popular now, so the first page has its posters and order.
+                if (first) repeat(2) { vod.lookUpSome() }
+                var more = tmdb.enabled
+                while (more) {
+                    Backstage.quietly { more = vod.lookUpSome() }
+                    delay(2_500)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Tried again next time round.
+            }
+            kotlinx.coroutines.withTimeoutOrNull(30 * 60_000L) { vodWake.receive() }
+        }
+    }
+
+    init {
+        // Someone who uses Movies and Series finds them up to date.
+        viewModelScope.launch {
+            delay(75_000)
+            if (vodJob?.isActive != true && runCatching { vod.used() }.getOrDefault(false)) wantVod()
+        }
+    }
+
+    /** What you've started and last played from your provider. */
+    fun startedFromProvider(series: Boolean, all: List<WatchProgress>): List<WatchProgress> {
+        val sources = try { JSONObject(settings.lastSourcesJson.ifBlank { "{}" }) } catch (e: Exception) { JSONObject() }
+        return all.filter {
+            (it.type == "series") == series && (it.percent ?: 0.0) >= 0 &&
+                (com.zapp.tv.data.VodLibrary.isOwn(it.metaId) || sources.optJSONObject(it.metaId)?.optString("k").orEmpty().startsWith(com.zapp.tv.data.VOD_LINK))
+        }
+    }
 
     // Subtitles are fetched while the sources load, so they're ready when playback starts.
     private val subtitleJobs = HashMap<String, kotlinx.coroutines.Deferred<List<com.zapp.tv.addons.ExternalSubtitle>>>()
@@ -1285,7 +1397,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     fun progressFor(metaId: String): Flow<List<WatchProgress>> = repo.progressFor(metaId)
 
     fun saveProgress(info: MediaInfo, position: Long, duration: Long) {
-        if (duration <= 0 || info.videoId.startsWith("catchup:") || settings.incognito) return
+        if (duration <= 0 || info.videoId.startsWith("catchup:") || settings.incognito || com.zapp.tv.data.VodLibrary.isAdult(info.metaId)) return
         viewModelScope.launch {
             repo.saveProgress(
                 WatchProgress(
@@ -1316,7 +1428,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
      * ("Up next"). Marked with percent -1 until you start it.
      */
     fun markUpNext(info: MediaInfo, next: Video, finished: Video? = null) = viewModelScope.launch {
-        if (settings.incognito || repo.progress(next.id) != null) return@launch
+        if (settings.incognito || com.zapp.tv.data.VodLibrary.isAdult(info.metaId) || repo.progress(next.id) != null) return@launch
         // Not out yet: Up next shows it as coming (with its date) when it's close, not as ready.
         val out = episodeOut(next, listOfNotNull(finished, next), setOfNotNull(finished?.id), System.currentTimeMillis())
         if (out != true && releasedAt(next.released) != null) return@launch
@@ -1584,13 +1696,13 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private fun releasedAt(text: String?): Long? = releaseTime(text)
 
     /** Intro, recap and credits timings for a film or episode (null when IntroDB doesn't know it). */
-    suspend fun segments(videoId: String, type: String): com.zapp.tv.data.Segments? = zapp.introDb.segments(videoId, type)
+    suspend fun segments(videoId: String, type: String): com.zapp.tv.data.Segments? = if (com.zapp.tv.data.VodLibrary.isOwn(videoId)) null else zapp.introDb.segments(videoId, type)
 
     /** The source last used for a title: its link or torrent, binge group, add-on and quality. */
     data class LastSource(val videoId: String, val key: String?, val binge: String?, val addon: String, val quality: Int)
 
     fun rememberSource(metaId: String, videoId: String, s: com.zapp.tv.addons.StreamItem) {
-        if (settings.incognito) return
+        if (settings.incognito || com.zapp.tv.data.VodLibrary.isAdult(metaId)) return
         val o = try { JSONObject(settings.lastSourcesJson.ifBlank { "{}" }) } catch (e: Exception) { JSONObject() }
         o.put(
             metaId,
@@ -2823,7 +2935,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- TMDB (optional, with your own key)
     val tmdb get() = zapp.tmdb
-    suspend fun tmdbDetails(id: String, type: String): com.zapp.tv.data.TmdbDetails? = if (tmdb.enabled) tmdb.details(id, type) else null
+    suspend fun tmdbDetails(id: String, type: String): com.zapp.tv.data.TmdbDetails? = if (tmdb.enabled && !com.zapp.tv.data.VodLibrary.isOwn(id)) tmdb.details(id, type) else null
     suspend fun tmdbPersonWork(personId: Long, except: Long) = tmdb.personWork(personId, except)
     suspend fun tmdbPerson(personId: Long): com.zapp.tv.data.TmdbPersonPage? = if (tmdb.enabled) tmdb.person(personId) else null
     suspend fun tmdbCompanyTitles(company: com.zapp.tv.data.TmdbCompany, series: Boolean, sort: String, page: Int): com.zapp.tv.data.TmdbCompanyPage? =
@@ -3062,6 +3174,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleLibrary(meta: MetaPreview, currentlyIn: Boolean) = viewModelScope.launch {
         repo.toggleLibrary(meta, currentlyIn)
+        if (com.zapp.tv.data.VodLibrary.isOwn(meta.id)) return@launch
         if (!currentlyIn && simkl.client.signedIn) simkl.addToWatchlist(meta.id, meta.type)
         nuvio.queueLibrary(settings.profileId, meta.id, meta.type, meta.name, meta.poster, !currentlyIn)
         flushNuvio()

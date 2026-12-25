@@ -214,7 +214,7 @@ fun CategoryList(
 }
 
 @Composable
-private fun CategoryItemRow(
+internal fun CategoryItemRow(
     modifier: Modifier,
     item: CategoryItem,
     selected: Boolean,

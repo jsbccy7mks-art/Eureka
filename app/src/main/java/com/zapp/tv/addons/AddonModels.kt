@@ -99,6 +99,8 @@ data class StreamItem(
     val resolveService: String? = null,
     /** The add-on says the service already has it (client-resolve sources). */
     val cachedHint: Boolean? = null,
+    /** Moves it up or down the order: a version in another language than yours comes after every one in yours. */
+    val nudge: Int = 0,
 ) {
     val playable: Boolean get() = !url.isNullOrBlank()
 

@@ -65,6 +65,9 @@ class ZappApp : Application(), coil3.SingletonImageLoader.Factory {
 
     val repository: PlaylistRepository by lazy { PlaylistRepository(database, httpClient, java.io.File(cacheDir, "guides")) }
 
+    /** The films and series that come with your playlists, sorted by Axon. */
+    val vod: com.zapp.tv.data.VodLibrary by lazy { com.zapp.tv.data.VodLibrary(com.zapp.tv.data.VodStore.build(this), repository, tmdb, settings) }
+
     val media: MediaRepository by lazy { MediaRepository(database, httpClient, settings, cacheDir) }
     val stremio: com.zapp.tv.data.StremioSync by lazy { com.zapp.tv.data.StremioSync(database, httpClient, settings) }
     val nuvio: com.zapp.tv.data.NuvioSync by lazy { com.zapp.tv.data.NuvioSync(database, httpClient, settings, tmdb) }

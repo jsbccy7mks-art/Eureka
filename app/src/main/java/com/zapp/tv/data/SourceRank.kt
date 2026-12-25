@@ -10,7 +10,7 @@ import com.zapp.tv.addons.StreamItem
  */
 object SourceRank {
     fun score(context: Context, settings: Settings, stats: SourceStats, s: StreamItem, ready: Boolean, hdrMode: Int): Int =
-        (if (ready) 10_000 else 0) + s.qualityRank + stats.bonus(s) +
+        (if (ready) 10_000 else 0) + s.nudge + s.qualityRank + stats.bonus(s) +
             (if (hdrMode >= 0) PictureFilter.bonus(context, hdrMode, s).let { if (it > 0 && stats.oftenFails(s)) 0 else it } else 0) +
             (if (settings.trustedGroups) ReleaseGroups.bonus(s) else 0) +
             (if (settings.formatAware) FormatCheck.bonus(s) else 0)

@@ -952,7 +952,7 @@ private fun EmptyHero(focus: FocusRequester, onOpenAddons: () -> Unit) {
 }
 
 @Composable
-private fun ContinueRow(
+internal fun ContinueRow(
     title: String,
     art: Map<String, MediaViewModel.ShowArt>,
     items: List<WatchProgress>,

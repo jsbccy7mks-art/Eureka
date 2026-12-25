@@ -517,7 +517,7 @@ private fun DiscoverControls(
 }
 
 @Composable
-private fun Chip(label: String, chosen: Boolean, requester: FocusRequester? = null, quiet: Boolean = false, onClick: () -> Unit) {
+internal fun Chip(label: String, chosen: Boolean, requester: FocusRequester? = null, quiet: Boolean = false, onClick: () -> Unit) {
     FocusSurface(
         onClick = onClick,
         focusRequester = requester,

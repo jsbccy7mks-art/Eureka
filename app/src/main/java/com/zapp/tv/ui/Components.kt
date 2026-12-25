@@ -1161,7 +1161,15 @@ fun TvTextField(
  * edge in the Look's own corners, so the track and the highlight always match.
  */
 @Composable
-fun Segmented(options: List<Pair<String, String>>, value: String, onChange: (String) -> Unit) {
+fun Segmented(
+    options: List<Pair<String, String>>,
+    value: String,
+    /** Room at each side of a label; less where there are many. */
+    side: androidx.compose.ui.unit.Dp = 20.dp,
+    /** The chosen one, for going up to it. */
+    chosenFocus: FocusRequester? = null,
+    onChange: (String) -> Unit,
+) {
     val shape = remember(LookState.look) { lookShape(RoundedCornerShape(50)) }
     val rects = remember { androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
     // Focus anywhere in the row (steady while it moves between tabs), and the tab it was last on.
@@ -1219,6 +1227,7 @@ fun Segmented(options: List<Pair<String, String>>, value: String, onChange: (Str
                         if (rects[key] != r) rects[key] = r
                     },
                     selected = key == value,
+                    focusRequester = if (key == value) chosenFocus else null,
                     onFocusChange = { if (it) lastFocused = key },
                     shape = shape,
                     // The glide is the highlight, so the tab itself neither fills nor grows.
@@ -1231,7 +1240,7 @@ fun Segmented(options: List<Pair<String, String>>, value: String, onChange: (Str
                         color = textColor,
                         fontSize = TextSize.Body,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 9.dp),
+                        modifier = Modifier.padding(horizontal = side, vertical = 9.dp),
                     )
                 }
             }

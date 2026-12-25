@@ -42,6 +42,21 @@ data class TmdbPersonPage(
     val credits: List<TmdbCredit>,
 )
 
+/** A film or series with everything that sorting a big list of them needs. */
+data class TmdbFull(
+    val id: Long,
+    val name: String,
+    val original: String,
+    val year: Int,
+    val poster: String?,
+    val backdrop: String?,
+    val overview: String?,
+    val rating: Double,
+    val votes: Int,
+    val popularity: Double,
+    val genreIds: List<Int>,
+)
+
 /** One page of a network's or studio's titles, and how many there are in all. */
 data class TmdbCompanyPage(val credits: List<TmdbCredit>, val pages: Int, val total: Int)
 
@@ -334,6 +349,34 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
             .filter { it.optString("poster_path").isNotBlank() }
             .map { item(it, kind) }
     }
+
+    // ---- for the provider's films and series ([VodLibrary]): whole pages at a time, with all that sorting them needs
+
+    private fun full(o: JSONObject): TmdbFull {
+        val g = o.optJSONArray("genre_ids")
+        val named = o.optJSONArray("genres")
+        return TmdbFull(
+            id = o.optLong("id"),
+            name = o.str("title").ifBlank { o.str("name") },
+            original = o.str("original_title").ifBlank { o.str("original_name") },
+            year = o.str("release_date").ifBlank { o.str("first_air_date") }.take(4).toIntOrNull() ?: 0,
+            poster = img(o.str("poster_path"), "w342"),
+            backdrop = img(o.str("backdrop_path"), "w780"),
+            overview = o.str("overview").takeIf { it.isNotBlank() },
+            rating = o.optDouble("vote_average").takeIf { !it.isNaN() } ?: 0.0,
+            votes = o.optInt("vote_count"),
+            popularity = o.optDouble("popularity").takeIf { !it.isNaN() } ?: 0.0,
+            genreIds = if (g != null) (0 until g.length()).map { g.optInt(it) } else named.objects().map { it.optInt("id") },
+        )
+    }
+
+    /** One page of a list, and how many pages it has; null when TMDB didn't answer. */
+    suspend fun fullPage(path: String, params: Map<String, String>, page: Int): Pair<List<TmdbFull>, Int>? = withContext(Dispatchers.IO) {
+        val o = get(path, params + ("page" to page.toString())) ?: return@withContext null
+        o.optJSONArray("results").objects().map { full(it) } to o.optInt("total_pages")
+    }
+
+    suspend fun fullTitle(id: Long, tv: Boolean): TmdbFull? = withContext(Dispatchers.IO) { get("${if (tv) "tv" else "movie"}/$id")?.let { full(it) } }
 
     /** Well rated but less famous titles in these genres ("Hidden gems for you"). */
     suspend fun gems(genreIds: List<Int>, tv: Boolean = false): List<TmdbItem> = withContext(Dispatchers.IO) {

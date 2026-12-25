@@ -295,6 +295,8 @@ class MediaRepository(private val db: AppDatabase, http: OkHttpClient, private v
      * language and English), a few of each.
      */
     suspend fun subtitles(type: String, videoId: String, languages: Set<String>, extra: String = ""): List<ExternalSubtitle> = coroutineScope {
+        // A title only your provider knows: no add-on could tell what it is.
+        if (com.zapp.tv.data.VodLibrary.isOwn(videoId)) return@coroutineScope emptyList()
         val sources = enabledAddons().filter { it.manifest.supports("subtitles", type, videoId) }
         sources.map { a ->
             async {

@@ -86,6 +86,9 @@ private suspend fun ChannelDao.orderIn(scope: Scope, sort: Int): List<ChannelOrd
 /** A replay link and the moment it actually starts from (some providers only take whole minutes). */
 data class CatchupLink(val urls: List<String>, val start: Long)
 
+/** How a provider's film or episode is written down (without the login). */
+const val VOD_LINK = "axvod:"
+
 private data class XtreamLogin(val server: String, val user: String, val pass: String)
 
 class PlaylistRepository(
@@ -466,6 +469,31 @@ class PlaylistRepository(
         val login = logins[channel.playlistId] ?: return url
         return xtream.livePrefix(login.server, login.user, login.pass) + url.removePrefix("xt:")
     }
+
+    // ---- films and series (see [VodLibrary]). Their links are kept as "axvod:m:<playlist>:<id>.mp4"; the login is
+    // only added when one is played.
+
+    fun vodUrl(url: String): String {
+        if (!url.startsWith(VOD_LINK)) return url
+        val (kind, playlist, file) = url.removePrefix(VOD_LINK).split(':', limit = 3).takeIf { it.size == 3 } ?: return url
+        val login = playlist.toLongOrNull()?.let { logins[it] } ?: return url
+        return xtream.titlePrefix(login.server, login.user, login.pass, series = kind == "s") + file
+    }
+
+    private suspend fun loginOf(playlistId: Long): XtreamLogin {
+        logins[playlistId]?.let { return it }
+        cacheLogins(playlistsOnce())
+        return logins[playlistId] ?: error("The saved login can't be read.")
+    }
+
+    internal suspend fun vodCategories(playlistId: Long, series: Boolean): List<XtreamClient.XtreamCategory> =
+        loginOf(playlistId).let { xtream.titleCategories(it.server, it.user, it.pass, series) }
+
+    internal suspend fun vodTitles(playlistId: Long, series: Boolean, each: (XtreamClient.XtreamTitle) -> Unit) =
+        loginOf(playlistId).let { xtream.titles(it.server, it.user, it.pass, series, each) }
+
+    internal suspend fun vodInfo(playlistId: Long, series: Boolean, id: Long): org.json.JSONObject? =
+        loginOf(playlistId).let { xtream.titleInfo(it.server, it.user, it.pass, series, id) }
 
     /**
      * Whether this programme can be replayed on its channel: it has started (so the one on now can be

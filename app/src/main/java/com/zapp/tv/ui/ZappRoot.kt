@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -87,6 +88,9 @@ enum class Dest(val label: String, val glyph: Glyph) {
 }
 
 private val RailWidth = 72.dp
+
+/** Live TV's line of tabs. */
+internal val LiveTabsHeight = 64.dp
 private val RailOpenWidth = 220.dp
 
 @Composable
@@ -310,7 +314,17 @@ fun ZappRoot(vm: AppViewModel) {
     }
 
     fun openTitle(meta: com.zapp.tv.addons.MetaPreview) {
+        mvm.openedFrom(meta.id, provider = false)
         detail = DetailRequest(meta.type, meta.id, meta)
+    }
+
+    /** From Live TV's Movies or Series: the same page as any title, but it plays from your provider. */
+    fun openFromProvider(card: com.zapp.tv.addons.MetaPreview) {
+        if (detail != null) return
+        coroutineScope.launch {
+            val m = mvm.openFromProvider(card)
+            if (dest == Dest.Live && detail == null) detail = DetailRequest(m.type, m.id, m)
+        }
     }
 
     var starting by remember { mutableStateOf(false) }
@@ -405,7 +419,7 @@ fun ZappRoot(vm: AppViewModel) {
             episodeLabel = req.episodeLabel,
             poster = req.meta.poster,
             background = req.video?.thumbnail ?: req.meta.background,
-            url = resolvedUrl ?: stream.url.orEmpty(),
+            url = resolvedUrl ?: mvm.playable(stream.url.orEmpty()),
             headers = stream.headers,
         )
         // Add-on subtitles were fetched while the sources loaded; wait a moment for them if needed.
@@ -417,8 +431,10 @@ fun ZappRoot(vm: AppViewModel) {
             // The file's own details (hash, size, name) go to the subtitle add-ons, so they can put the
             // subtitles made for this very release first (others start right and drift). Read from the
             // link's start and end alongside the rest of the start-up.
+            // (Not your provider's files: many providers allow one connection at a time, and the film needs it.)
+            val ownFile = stream.url?.startsWith(com.zapp.tv.data.VOD_LINK) == true
             val fileJob = async {
-                try {
+                if (ownFile) null else try {
                     com.zapp.tv.data.FileFingerprints.read((context.applicationContext as com.zapp.tv.ZappApp).sharedHttp, info.url, info.headers, stream.filename)
                 } catch (e: Exception) {
                     null
@@ -831,6 +847,7 @@ fun ZappRoot(vm: AppViewModel) {
                             mvm = mvm,
                             onOpenTitle = { openTitle(it) },
                             onResume = { p ->
+                                mvm.openedFrom(p.metaId, provider = false)
                                 // Straight to the episode on the card, not whatever the page would guess.
                                 detail = DetailRequest(p.type, p.metaId, null, p.videoId.takeIf { p.type == "series" && it != p.metaId })
                             },
@@ -859,25 +876,47 @@ fun ZappRoot(vm: AppViewModel) {
                             // Always opens on Channels.
                             var liveTab by remember { mutableStateOf("channels") }
                             var liveTick by remember { mutableIntStateOf(0) }
-                            LaunchedEffect(liveTab) { if (liveTab == "sports" || liveTab == "playlists") playback.stop() }
-                            Column(Modifier.fillMaxSize()) {
-                                LiveTabsHeader(liveTab, vm.guideStatus) { liveTab = it; liveTick++ }
+                            LaunchedEffect(liveTab) { if (liveTab != "channels" && liveTab != "guide") playback.stop() }
+                            // Movies and Series come with Xtream playlists.
+                            val lists by vm.playlists.collectAsState()
+                            val films = lists.any { it.playlist.type == com.zapp.tv.data.TYPE_XTREAM }
+                            val onDemand = liveTab == "movies" || liveTab == "series"
+                            LaunchedEffect(films) { if (!films && onDemand) liveTab = "channels" }
+                            val tabFocus = remember { FocusRequester() }
+                            Box(Modifier.fillMaxSize()) {
                                 // Focus goes into the tab's content on arrival and when you switch.
                                 val tick = pageTick + liveTick
-                                when (liveTab) {
-                                    "guide" -> GuideScreen(vm, tick, playback, onCatchUp = { row, p -> playCatchUp(row, p) }) { watch(it) }
-                                    "sports" -> SportsScreen(vm, tick, showHeader = false) { c -> watchChannel(c) }
-                                    "playlists" -> LivePlaylists(
-                                        vm = vm,
-                                        onForm = { form = it },
-                                        onWatch = { id ->
-                                            vm.selectPlaylist(id)
-                                            liveTab = "channels"
-                                            liveTick++
-                                        },
-                                    )
-                                    else -> LiveScreen(vm, playback, tick, onWatchChannel = { watchChannel(it) }) { watch(it) }
+                                // (Movies and Series run their artwork up behind the tabs, as Home does.)
+                                Box(Modifier.fillMaxSize().padding(top = if (onDemand) 0.dp else LiveTabsHeight)) {
+                                    when (liveTab) {
+                                        "guide" -> GuideScreen(vm, tick, playback, onCatchUp = { row, p -> playCatchUp(row, p) }) { watch(it) }
+                                        "movies", "series" -> androidx.compose.runtime.key(liveTab) {
+                                            VodScreen(
+                                                mvm = mvm,
+                                                series = liveTab == "series",
+                                                focusTick = tick,
+                                                tabFocus = tabFocus,
+                                                onResume = { p ->
+                                                    mvm.openedFrom(p.metaId, provider = true)
+                                                    detail = DetailRequest(p.type, p.metaId, null, p.videoId.takeIf { p.type == "series" && it != p.metaId })
+                                                },
+                                                onOpen = { openFromProvider(it) },
+                                            )
+                                        }
+                                        "sports" -> SportsScreen(vm, tick, showHeader = false) { c -> watchChannel(c) }
+                                        "playlists" -> LivePlaylists(
+                                            vm = vm,
+                                            onForm = { form = it },
+                                            onWatch = { id ->
+                                                vm.selectPlaylist(id)
+                                                liveTab = "channels"
+                                                liveTick++
+                                            },
+                                        )
+                                        else -> LiveScreen(vm, playback, tick, onWatchChannel = { watchChannel(it) }) { watch(it) }
+                                    }
                                 }
+                                LiveTabsHeader(liveTab, vm.guideStatus, films, tabFocus) { liveTab = it; liveTick++ }
                             }
                         }
                         Dest.Search -> SearchScreen(vm, playback, pageTick, mvm, { openTitle(it) }) { watchChannel(it) }
@@ -1393,25 +1432,33 @@ fun ZappRoot(vm: AppViewModel) {
 
 /** Live TV's title row: the Channels, TV guide, Sports and Playlists tabs, the guide status and a clock. */
 @Composable
-private fun LiveTabsHeader(tab: String, guideStatus: String?, onTab: (String) -> Unit) {
+private fun LiveTabsHeader(tab: String, guideStatus: String?, films: Boolean, tabFocus: FocusRequester, onTab: (String) -> Unit) {
     val now = rememberNow(15_000)
     val timeFormat = rememberTimeFormat()
     Row(
         Modifier
             .fillMaxWidth()
-            .height(64.dp)
+            .height(LiveTabsHeight)
             .padding(start = 28.dp, end = 32.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("Live TV", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp)
-        Spacer(Modifier.width(20.dp))
-        Segmented(listOf("channels" to "Channels", "guide" to "TV guide", "sports" to "Sports", "playlists" to "Playlists"), tab, onTab)
-        Spacer(Modifier.weight(1f))
-        if (guideStatus != null) {
-            CircularProgressIndicator(color = ZappColors.Dim, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(guideStatus, color = ZappColors.Dim, fontSize = TextSize.Small)
-            Spacer(Modifier.width(20.dp))
+        Spacer(Modifier.width(if (films) 16.dp else 20.dp))
+        Segmented(
+            listOf("channels" to "Channels", "guide" to (if (films) "Guide" else "TV guide")) + (if (films) listOf("movies" to "Movies", "series" to "Series") else emptyList()) +
+                listOf("sports" to "Sports", "playlists" to "Playlists"),
+            tab,
+            side = if (films) 15.dp else 20.dp,
+            chosenFocus = tabFocus,
+            onChange = onTab,
+        )
+        Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) {
+            if (guideStatus != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(color = ZappColors.Dim, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(guideStatus, color = ZappColors.Dim, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(14.dp))
+            }
         }
         HeaderShortcuts()
         Spacer(Modifier.width(14.dp))

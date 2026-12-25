@@ -1060,6 +1060,86 @@ class ScreensTest {
         save("live-preview-2-kept")
     }
 
+    /** Live TV's Movies page: opening, among the rows, a category's wall of posters, sorting, and Languages open. */
+    @Test fun vod() {
+        assumeTrue(System.getenv("SCREENS") == "1")
+        val app = RuntimeEnvironment.getApplication() as ZappApp
+        val dir = File("build/vodart").apply { mkdirs() }
+        VodSamples.seed(app) { i, wide ->
+            // Stand-ins for posters and artwork.
+            val k = i % 24
+            val file = File(dir, "${if (wide) "w" else "p"}$k.png")
+            if (!file.exists()) {
+                val (w, h) = if (wide) 780 to 439 else 342 to 513
+                val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(b)
+                val hue = k * 37f % 360f
+                val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                p.shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.55f, 0.75f)), android.graphics.Color.HSVToColor(floatArrayOf((hue + 40) % 360, 0.7f, 0.2f)), android.graphics.Shader.TileMode.CLAMP)
+                c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+                p.shader = null
+                p.color = 0x66FFFFFF
+                c.drawCircle(w * 0.68f, h * 0.3f, h * 0.12f, p)
+                file.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            file.absolutePath
+        }
+        val vm = AppViewModel(app)
+        vm.settings.preview = false
+        rule.mainClock.autoAdvance = false
+        rule.setContent { ZappTheme { ZappRoot(vm) } }
+        settle(9000)
+        key(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+        settle(500)
+        repeat(4) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+        settle(400)
+        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        settle(3000)
+        repeat(4) { key(android.view.KeyEvent.KEYCODE_DPAD_UP) }
+        settle(400)
+        save("vod-0-tabs")
+        repeat(2) { key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT) }
+        settle(300)
+        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        settle(5000)
+        save("vod-1-opens")
+        key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        settle(1500)
+        key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        settle(2500)
+        save("vod-2-first-row")
+        repeat(2) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN); settle(600) }
+        settle(2000)
+        save("vod-3-down-two-rows")
+        key(android.view.KeyEvent.KEYCODE_BACK)
+        settle(800)
+        key(android.view.KeyEvent.KEYCODE_BACK)
+        settle(800)
+        repeat(4) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN) }
+        settle(2500)
+        save("vod-4-category")
+        key(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        settle(1500)
+        key(android.view.KeyEvent.KEYCODE_DPAD_DOWN)
+        settle(2500)
+        save("vod-5-wall")
+        repeat(2) { key(android.view.KeyEvent.KEYCODE_DPAD_UP); settle(600) }
+        save("vod-6-sort-chip")
+        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        settle(1000)
+        save("vod-7-sort-menu")
+        key(android.view.KeyEvent.KEYCODE_BACK)
+        settle(1500)
+        key(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+        settle(800)
+        repeat(12) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN); settle(200) }
+        settle(1500)
+        save("vod-8-languages")
+        key(android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        settle(1500)
+        save("vod-9-languages-open")
+    }
+
     @Test fun tvGuide() {
         assumeTrue(System.getenv("SCREENS") == "1")
         val app = RuntimeEnvironment.getApplication() as ZappApp
