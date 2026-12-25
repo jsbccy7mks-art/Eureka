@@ -61,7 +61,7 @@ data class CategoryItem(val id: Long?, val name: String, val count: Int, val ref
 const val HIDDEN_CATEGORIES = -4L
 
 /** Raised when the guide is put together in a new way (1: backup guides), so it is fetched again. */
-private const val GUIDE_RULES = 1
+private const val GUIDE_RULES = 2
 
 /** A line in the Country list: [code] is null for every country. */
 data class CountryOption(val code: String?, val label: String, val count: Int)
@@ -1069,6 +1069,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
 
     suspend fun programmes(playlistId: Long, epgId: String, from: Long, to: Long): List<Programme> =
         repo.programmes(playlistId, epgId, from, to)
+
+    suspend fun guideProgrammes(channel: Channel, from: Long, to: Long): List<Programme> = repo.guideProgrammes(channel, from, to)
 
     suspend fun isFavorite(channel: Channel): Boolean = repo.isFavorite(channel)
 

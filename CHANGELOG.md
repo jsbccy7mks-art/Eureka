@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.130
+
+- **Catch-up goes back the whole way.** Channels marked 3d (or any other number, up to 7 days) can be gone through in the TV guide for all of those days. Before, the guide only kept the last few hours, so there was nothing older to choose.
+- Times the guide has no listings for are there hour by hour under the channel's name, so channels without a guide can be replayed too.
+- **Hold Left in the guide** to go back two hours at a time, and Right to come forward again.
+
 ## 0.99.129
 
 - **Episodes without a picture use another one.** When an add-on's picture isn't there yet, as with brand-new shows, Axon uses TMDB's (with your TMDB key), and otherwise the show's own artwork, instead of a blank card.

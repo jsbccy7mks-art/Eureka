@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.focusGroup
@@ -101,7 +102,8 @@ fun GuideScreen(
     val now = rememberNow()
     val timeFormat = rememberTimeFormat()
 
-    val minStart = floorSlot(now) - 4 * SLOT
+    // Channels with catch-up go back as far as the provider keeps them; the others two hours.
+    val minStart = floorSlot(com.zapp.tv.data.CatchupGaps.oldest(com.zapp.tv.data.CatchupGaps.MOST_DAYS, now))
     val maxStart = floorSlot(now) + 44 * 2 * SLOT
     var windowStart by remember { mutableLongStateOf(floorSlot(System.currentTimeMillis())) }
     var pending by remember { mutableStateOf<GuideFocus?>(null) }
@@ -245,7 +247,7 @@ fun GuideScreen(
                                 },
                                 onChannelMenu = { menuFor = row },
                                 windowStart = windowStart,
-                                minStart = minStart,
+                                minStart = if (row.channel.catchupDays > 0) floorSlot(com.zapp.tv.data.CatchupGaps.oldest(row.channel.catchupDays, now)) + SLOT else floorSlot(now) - 4 * SLOT,
                                 maxStart = maxStart,
                                 gridWidth = gridWidth,
                                 dpPerMs = dpPerMs,
@@ -469,7 +471,7 @@ private fun GuideHeader(
                 if (row.channel.catchupDays > 0) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "↺  Catch-up: watch anything from the last ${row.channel.catchupDays} days. Move left to a past programme and press OK.",
+                        "↺  Catch-up: watch anything from the last ${row.channel.catchupDays} days. Go left to a past programme (hold to go faster) and press OK.",
                         color = ZappColors.Signal,
                         fontSize = TextSize.Small,
                         fontWeight = FontWeight.SemiBold,
@@ -570,11 +572,7 @@ private fun GuideRow(
     val channel = row.channel
     val epgId = channel.epgId
     val programmes by produceState(emptyList<Programme>(), channel.playlistId, epgId, windowStart) {
-        value = if (epgId.isNullOrBlank()) {
-            emptyList()
-        } else {
-            vm.programmes(channel.playlistId, epgId, windowStart - 8 * SLOT, windowStart + WINDOW + 12 * SLOT)
-        }
+        value = vm.guideProgrammes(channel, windowStart - 12 * SLOT, windowStart + WINDOW + 12 * SLOT)
     }
     val windowEnd = windowStart + WINDOW
 
@@ -657,7 +655,12 @@ private fun GuideRow(
                 }
                 FocusSurface(
                     onClick = { onWatch(row) },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+                        // In the past beside a channel with catch-up: Right comes back to now.
+                        if (e.key != Key.DirectionRight || windowEnd > now) return@onPreviewKeyEvent false
+                        if (e.type == KeyEventType.KeyDown) onShift(floorSlot(now), GuideFocus(channel.id, now))
+                        true
+                    },
                     focusRequester = requester,
                     onFocusChange = { if (it) onSelect(GuideSelection(row, null)) },
                     shape = RoundedCornerShape(10.dp),
@@ -701,6 +704,13 @@ private fun GuideRow(
                                 .fillMaxHeight()
                                 .onPreviewKeyEvent { e ->
                                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    // Held, on a channel with catch-up: a screen (two hours) at a time through the past.
+                                    if (channel.catchupDays > 0 && e.nativeKeyEvent.repeatCount >= 5 && (e.key == Key.DirectionLeft || (e.key == Key.DirectionRight && windowEnd < now))) {
+                                        if (pending != null) return@onPreviewKeyEvent true
+                                        val target = if (e.key == Key.DirectionLeft) maxOf(windowStart - WINDOW, minStart) else minOf(windowStart + WINDOW, floorSlot(now))
+                                        if (target != windowStart) onShift(target, GuideFocus(channel.id, minOf(target + SLOT + 7 * 60_000L, now)))
+                                        return@onPreviewKeyEvent true
+                                    }
                                     when (e.key) {
                                         Key.DirectionRight -> {
                                             val next = programmes.getOrNull(i + 1)

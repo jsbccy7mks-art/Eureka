@@ -425,6 +425,14 @@ class PlaylistRepository(
     suspend fun programmes(playlistId: Long, epgId: String, from: Long, to: Long): List<Programme> =
         db.programmeDao().range(playlistId, epgId, from, to)
 
+    /** A channel's programmes for the guide. With catch-up, times no guide covers are there too, hour by hour. */
+    suspend fun guideProgrammes(channel: Channel, from: Long, to: Long): List<Programme> {
+        val list = channel.epgId?.takeIf { it.isNotBlank() }?.let { db.programmeDao().range(channel.playlistId, it, from, to) }.orEmpty()
+        val now = System.currentTimeMillis()
+        val days = if (canCatchUp(channel, now - 2 * HOUR, now - HOUR, now)) channel.catchupDays else 0
+        return CatchupGaps.fill(list, channel.playlistId, channel.name, days, from, to, now)
+    }
+
     // ------------------------------------------------------------------ favourites
 
     suspend fun isFavorite(channel: Channel): Boolean =
@@ -591,8 +599,7 @@ class PlaylistRepository(
 
     /** The programme after [p] on [channel], from the guide. */
     suspend fun programmeAfter(channel: Channel, p: Programme): Programme? {
-        val epgId = channel.epgId?.takeIf { it.isNotBlank() } ?: return null
-        return db.programmeDao().range(channel.playlistId, epgId, p.stop - 60_000, p.stop + 12 * 3_600_000L).firstOrNull { it.start >= p.stop - 60_000 && it.start > p.start }
+        return guideProgrammes(channel, p.stop - 60_000, p.stop + 12 * 3_600_000L).firstOrNull { it.start >= p.stop - 60_000 && it.start > p.start }
     }
 
     /** Keeps the in-memory login cache in step with the database. */
@@ -966,11 +973,14 @@ class PlaylistRepository(
         playlistId: Long,
         targets: Map<String, List<Pair<String, Int>>>,
         onChannel: (id: String, names: List<String>) -> Unit = { _, _ -> },
+        /** Days of past programmes to keep for what's stored under a key (channels with catch-up). */
+        days: (key: String) -> Int = { 0 },
         into: (List<StagedProgramme>) -> Unit = { db.programmeDao().insertStagingBlocking(it) },
     ): Int {
         val now = System.currentTimeMillis()
         val from = now - 3 * HOUR
         val to = now + 48 * HOUR
+        fun from(key: String) = minOf(from, CatchupGaps.oldest(days(key), now))
         // Moved times can come from a little outside the usual two days.
         val most = targets.values.maxOfOrNull { l -> l.maxOfOrNull { kotlin.math.abs(it.second) } ?: 0 }?.times(60_000L) ?: 0L
         val batch = ArrayList<StagedProgramme>(2000)
@@ -985,11 +995,11 @@ class PlaylistRepository(
             EpgParser.parse(
                 input = it,
                 onChannel = onChannel,
-                wanted = { channel, start, stop -> stop > from - most && start < to + most && targets.containsKey(channel.lowercase()) },
+                wanted = { channel, start, stop -> start < to + most && targets[channel.lowercase()].let { l -> l != null && (stop > from - most || l.any { stop > from(it.first) - most }) } },
                 onProgramme = { channel, start, stop, title, description, icon ->
                     targets[channel.lowercase()]?.forEach { (key, shift) ->
                         val move = shift * 60_000L
-                        if (stop + move > from && start + move < to) {
+                        if (stop + move > from(key) && start + move < to) {
                             batch.add(
                                 StagedProgramme(
                                     playlistId = playlistId,
@@ -1049,6 +1059,13 @@ class PlaylistRepository(
             val byHand = before.filter { it.byHand }.associateBy { it.streamUrl }
             fun own(c: GuideRow): String? = (c.ownEpgId ?: c.epgId?.takeIf { !it.startsWith("g|") })?.takeIf { it.isNotBlank() }
             var total = 0
+            // Channels with catch-up keep their past programmes for as long as the provider does: by what they're stored under.
+            val back = HashMap<String, Int>()
+            fun keeps(key: String, c: GuideRow) {
+                if (c.catchupDays > 0) back[key] = maxOf(back[key] ?: 0, c.catchupDays)
+            }
+            val byUrl = channels.associateBy { it.streamUrl }
+            for (m in byHand.values) byUrl[m.streamUrl]?.let { keeps(m.key, it) }
 
             // 1. The playlist's own guide. Its ids are matched without regard to case, and channels without one by name.
             val namedHere = HashMap<Long, String>()
@@ -1069,16 +1086,18 @@ class PlaylistRepository(
                             if (key.isNotEmpty()) unnamed.getOrPut(key) { ArrayList() }.add(c.id)
                         } else {
                             want(id, id, 0)
+                            keeps(id, c)
                         }
                     }
+                    val byId = channels.associateBy { it.id }
                     byHand.values.filter { it.source == BackupGuides.OWN }.forEach { want(it.guideId, it.key, it.shift) }
                     val seen = ArrayList<Pair<String, List<String>>>()
                     total += quietly {
-                        readProgrammes(openOwnGuide(url), playlistId, targets, onChannel = { id, names ->
+                        readProgrammes(openOwnGuide(url), playlistId, targets, days = { back[it] ?: 0 }, onChannel = { id, names ->
                             seen.add(id to names.take(1))
                             if (unnamed.isNotEmpty()) for (n in names) {
                                 val ids = unnamed.remove(EpgParser.normalizeName(n)) ?: continue
-                                ids.forEach { namedHere[it] = id }
+                                ids.forEach { n1 -> namedHere[n1] = id; byId[n1]?.let { keeps(id, it) } }
                                 want(id, id, 0)
                             }
                         })
@@ -1101,7 +1120,7 @@ class PlaylistRepository(
             }
 
             // 2. Channels with nothing in it: no programmes, ones that are over, or only "No information".
-            val health = programmeDao.stagedHealth(playlistId).associateBy { it.id }
+            val health = programmeDao.stagedHealth(playlistId, now).associateBy { it.id }
             if (ownError != null) total += health.size
             val empty = channels.filterTo(ArrayList()) { c ->
                 if (byHand.containsKey(c.streamUrl)) return@filterTo false
@@ -1141,10 +1160,10 @@ class PlaylistRepository(
                         for (c in here) {
                             // A link of yours can be for anywhere: the channel's name decides, unless the guide says another country.
                             val f = index.find(c.name, own(c), sure = source.country == null || c.tagCountry != null, from = c.tagCountry) ?: continue
-                            found[c.id] = GuideMap(playlistId, c.streamUrl, source.key, f.id, f.shift, byHand = false).also(::want)
+                            found[c.id] = GuideMap(playlistId, c.streamUrl, source.key, f.id, f.shift, byHand = false).also { want(it); keeps(it.key, c) }
                         }
                         picked.forEach(::want)
-                        if (targets.isNotEmpty()) total += readProgrammes(BackupGuides.unzipped(file.inputStream()), playlistId, targets)
+                        if (targets.isNotEmpty()) total += readProgrammes(BackupGuides.unzipped(file.inputStream()), playlistId, targets, days = { back[it] ?: 0 })
                     }
                     rememberChannels(source.key, seen.filter { it.first in live }.distinctBy { it.first })
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1167,6 +1186,8 @@ class PlaylistRepository(
             }
 
             db.withTransaction {
+                val firsts = programmeDao.stagedFirsts(playlistId).associate { it.id to it.first }
+                for ((key, d) in back) programmeDao.keepPast(playlistId, key, CatchupGaps.oldest(d, now), firsts[key] ?: now)
                 programmeDao.deleteForPlaylist(playlistId)
                 programmeDao.promoteStaging(playlistId)
                 programmeDao.clearStaging(playlistId)
@@ -1178,7 +1199,7 @@ class PlaylistRepository(
                     val id = hand[c.streamUrl]?.key ?: found[c.id]?.key ?: own(c) ?: namedHere[c.id]
                     if (id != c.epgId) db.channelDao().setEpgId(c.id, id)
                 }
-                programmeDao.deleteEndedBefore(now - 6 * HOUR)
+                programmeDao.deleteEndedBefore(CatchupGaps.oldest(CatchupGaps.MOST_DAYS, now))
                 db.playlistDao().setEpgUpdated(playlistId, System.currentTimeMillis())
             }
             total
@@ -1231,7 +1252,7 @@ class PlaylistRepository(
             } else {
                 BackupGuides.unzipped(BackupGuides.file(http, guideDir ?: error("No guide."), knownSource(from) ?: error("That guide isn't in use any more."), 24 * HOUR).inputStream())
             }
-            quietly { readProgrammes(input, channel.playlistId, mapOf(guideId.lowercase() to listOf(m.key to shift)), into = { rows.addAll(it) }) }
+            quietly { readProgrammes(input, channel.playlistId, mapOf(guideId.lowercase() to listOf(m.key to shift)), days = { channel.catchupDays }, into = { rows.addAll(it) }) }
         }
         guideLock.withLock {
             db.withTransaction {

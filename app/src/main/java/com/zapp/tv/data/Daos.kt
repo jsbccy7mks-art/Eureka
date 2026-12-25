@@ -14,7 +14,10 @@ data class PlaylistCount(val playlistId: Long, val total: Int)
 data class CategoryCount(val categoryId: Long?, val total: Int)
 
 /** A channel as the guide refresh needs it. */
-data class GuideRow(val id: Long, val name: String, val streamUrl: String, val epgId: String?, val ownEpgId: String?, val tagCountry: String?)
+data class GuideRow(val id: Long, val name: String, val streamUrl: String, val epgId: String?, val ownEpgId: String?, val tagCountry: String?, val catchupDays: Int)
+
+/** When the first programme of a guide id starts. */
+data class GuideFirst(val id: String, val first: Long)
 
 data class GuideCoverage(val country: String?, val total: Int, val filled: Int)
 
@@ -347,7 +350,7 @@ interface ChannelDao {
     suspend fun setCountry(id: Long, country: String?, version: Int)
 
     /** Everything matching channels to guides needs, and nothing else (a playlist can have tens of thousands). */
-    @Query("SELECT id, name, streamUrl, epgId, ownEpgId, tagCountry FROM channels WHERE playlistId = :playlistId ORDER BY number")
+    @Query("SELECT id, name, streamUrl, epgId, ownEpgId, tagCountry, catchupDays FROM channels WHERE playlistId = :playlistId ORDER BY number")
     suspend fun forGuide(playlistId: Long): List<GuideRow>
 
     @Query("UPDATE channels SET epgId = :epgId WHERE id = :id")
@@ -397,8 +400,8 @@ interface ProgrammeDao {
     @Query("DELETE FROM programmes_staging WHERE playlistId = :playlistId")
     suspend fun clearStaging(playlistId: Long)
 
-    @Query("SELECT channelEpgId AS id, COUNT(DISTINCT title) AS titles, MIN(title) AS title, MAX(stop) AS ends FROM programmes_staging WHERE playlistId = :playlistId GROUP BY channelEpgId")
-    suspend fun stagedHealth(playlistId: Long): List<GuideHealth>
+    @Query("SELECT channelEpgId AS id, COUNT(DISTINCT title) AS titles, MIN(title) AS title, MAX(stop) AS ends FROM programmes_staging WHERE playlistId = :playlistId AND stop > :now GROUP BY channelEpgId")
+    suspend fun stagedHealth(playlistId: Long, now: Long): List<GuideHealth>
 
     /** A guide that didn't answer this time: what it said last time stays. [like] picks its rows ("g|uk|%"). */
     @Query(
@@ -418,6 +421,17 @@ interface ProgrammeDao {
             "WHERE playlistId = :playlistId AND stop > :now AND channelEpgId NOT LIKE 'g|%'",
     )
     suspend fun keepOldOwn(playlistId: Long, now: Long)
+
+    @Query("SELECT channelEpgId AS id, MIN(start) AS first FROM programmes_staging WHERE playlistId = :playlistId GROUP BY channelEpgId")
+    suspend fun stagedFirsts(playlistId: Long): List<GuideFirst>
+
+    /** For channels with catch-up: what was on before the new guide begins ([until]) stays, back to [from]. */
+    @Query(
+        "INSERT INTO programmes_staging (playlistId, channelEpgId, start, stop, title, description, icon) " +
+            "SELECT playlistId, channelEpgId, start, stop, title, description, icon FROM programmes " +
+            "WHERE playlistId = :playlistId AND channelEpgId = :epgId AND stop > :from AND stop <= :until",
+    )
+    suspend fun keepPast(playlistId: Long, epgId: String, from: Long, until: Long)
 
     @Insert
     suspend fun insertAll(items: List<Programme>)

@@ -128,6 +128,38 @@ class BackupGuideTest {
     }
 
     @Test
+    fun catchupChannelsKeepTheirPast() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
+        val repo = PlaylistRepository(db, OkHttpClient())
+        val h = 3_600_000L
+        fun page(vararg p: Pair<Long, String>) = "<?xml version=\"1.0\"?><tv>" + listOf("a", "b").joinToString("") { id ->
+            "<channel id=\"$id\"><display-name>$id</display-name></channel>" + p.joinToString("") { (s, t) -> "<programme start=\"${time(now + s * h)}\" stop=\"${time(now + (s + 1) * h)}\" channel=\"$id\"><title>$t</title></programme>" }
+        } + "</tv>"
+        val p = db.playlistDao().insert(Playlist(name = "A", type = "m3u", url = "http://a", epgUrl = "$base/own.xml"))
+        fun ch(n: Int, id: String, days: Int) = Channel(playlistId = p, categoryId = null, number = n, name = "C$n", logo = null, streamUrl = "s$n", epgId = id, ownEpgId = id, catchupDays = days, catchupSource = "http://x/{utc}")
+        db.channelDao().insertAll(listOf(ch(1, "a", 3), ch(2, "b", 0)))
+        suspend fun titles(id: String) = db.programmeDao().range(p, id, 0, Long.MAX_VALUE).map { it.title }
+
+        pages["/own.xml"] = page(-100L to "Too old", -50L to "Two days ago", -10L to "This morning", 0L to "Now", 1L to "Next")
+        repo.refreshGuide(p)
+        assertEquals(listOf("Two days ago", "This morning", "Now", "Next"), titles("a"))
+        assertEquals(listOf("Now", "Next"), titles("b"))
+
+        // A guide without the past doesn't take it away, and nothing is there twice.
+        pages["/own.xml"] = page(0L to "Now", 1L to "Next", 2L to "Later")
+        repo.refreshGuide(p)
+        assertEquals(listOf("Two days ago", "This morning", "Now", "Next", "Later"), titles("a"))
+        assertEquals(listOf("Now", "Next", "Later"), titles("b"))
+
+        // The hours no guide has can be reached too.
+        val c = ch(1, "a", 3)
+        val all = repo.guideProgrammes(c, now - 60 * h, now + h)
+        assertTrue(all.any { it.title == "Two days ago" } && all.count { it.title == "C1" } > 40)
+        assertTrue(all.filter { it.stop < now }.all { repo.canCatchUp(c, it.start, it.stop) })
+        db.close()
+    }
+
+    @Test
     fun editsAPlaylist() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
         val repo = PlaylistRepository(db, OkHttpClient())
