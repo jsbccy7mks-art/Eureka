@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.135
+
+- **Movies and Series in Live TV.** Two new tabs, beside the guide, with the films and series that come with your playlist. They look and move like the rest of Axon: the same big picture, rows and posters as Home, and the same category list as your channels.
+- **Sorted by Axon, not the provider.** For you, New, Top rated, 4K, the main genres, Collections, and other languages folded away in one place. Adult has its own section at the bottom.
+- **Each title once.** Its 4K, HD and other language versions are together, and your language in the best picture plays first.
+- **Titles open on Axon's own page,** with trailers, cast and episodes, and carry on from Continue watching.
+- **Posters, genres and ratings come from TMDB** when your TMDB key is in Axon: what's popular and what's new first, the rest bit by bit in the background. Until then a title shows the provider's own poster.
+- The first time you open either tab, the list takes a moment to arrive. After that it's refreshed about once a day.
+- Your provider's login is never stored with a title, and nothing you open in Adult is remembered.
+
 ## 0.99.134
 
 - **TV guide: up and down stay on what's on now.** It used to go to whichever block was nearest, which could be the next programme. Go right to a later time and up and down stay at that time instead.

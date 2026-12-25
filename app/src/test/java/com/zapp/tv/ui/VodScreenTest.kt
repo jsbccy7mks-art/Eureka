@@ -4,10 +4,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.zapp.tv.ZappApp
 import com.zapp.tv.addons.MetaPreview
@@ -66,6 +69,75 @@ class VodScreenTest {
     }
 
     private fun names(shelf: VodShelf, sort: VodSort) = runBlocking { app.vod.titles(false, shelf, sort, 60).map { it.name } }
+
+    /** Every piece of text on screen, and where it is (dp). */
+    private fun texts(): List<Pair<String, androidx.compose.ui.geometry.Rect>> {
+        val out = ArrayList<Pair<String, androidx.compose.ui.geometry.Rect>>()
+        rule.runOnUiThread {
+            fun look(v: android.view.View) {
+                if (v is androidx.compose.ui.node.RootForTest) v.semanticsOwner.getAllSemanticsNodes(mergingEnabled = false).forEach { n ->
+                    val t = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString(" ") { it.text } ?: return@forEach
+                    val b = n.positionInRoot
+                    out += t to androidx.compose.ui.geometry.Rect(b.x / 2, b.y / 2, (b.x + n.size.width) / 2, (b.y + n.size.height) / 2)
+                }
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) look(v.getChildAt(i))
+            }
+            look(rule.activity.window.decorView)
+        }
+        return out
+    }
+
+    /** Nothing on the page sits on anything else, and the tabs and clock all fit. */
+    @Test
+    fun thePageIsLaidOutCleanly() {
+        app = RuntimeEnvironment.getApplication() as ZappApp
+        VodSamples.seed(app)
+        val mvm = MediaViewModel(app)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            ZappTheme {
+                // The room beside the sidebar.
+                Box(Modifier.fillMaxSize().padding(start = 72.dp).background(ZappColors.Bg)) {
+                    val tab = remember { FocusRequester() }
+                    VodScreen(mvm, false, tick.intValue, tab, {}) { opened = it }
+                    LiveTabsHeader("movies", "Updating guide", true, tab) {}
+                }
+            }
+        }
+        settle(4_000)
+        press(right)
+        settle(2_500)
+        val all = texts()
+        fun at(text: String) = all.firstOrNull { it.first == text }?.second ?: throw AssertionError("no \"$text\" in ${all.map { it.first }}")
+        // The line of tabs, left to right, with the clock still on screen.
+        val tabs = listOf("Live TV", "Channels", "Guide", "Movies", "Series", "Sports", "Playlists", "Updating guide").map { at(it) }
+        tabs.zipWithNext { a, b -> assertTrue("$a $b", a.right <= b.left && b.width > 20) }
+        val clock = all.last { Regex("\\d{1,2}[:.]\\d\\d.*").matches(it.first) }.second
+        assertTrue("$clock", clock.left >= tabs.last().right && clock.right <= 960 && clock.height in 10f..30f)
+        // The header: its small label under the tabs, clear of the categories; its story above the first row.
+        val label = all.first { it.first.startsWith("FILM") }.second
+        val story = all.first { it.first.startsWith("A keeper") }.second
+        val row = at("New this week")
+        val line = at("Science".takeIf { s -> all.any { it.first == s } } ?: "Sci-fi and fantasy")
+        assertTrue("label $label", label.top >= LiveTabsHeight.value - 2)
+        assertTrue("story $story row $row", story.bottom <= row.top)
+        assertTrue("label $label line $line", label.left > 72 + 28 + 200)
+        // Row title and its posters fit above the bottom of the screen.
+        assertTrue("row $row", row.bottom < 540 - 183)
+        println("LAYOUT tabs=${tabs.map { it.left.toInt()..it.right.toInt() }} clock=$clock label=$label story=$story row=$row")
+        // A category: posters in straight lines that fill the width without going off it.
+        press(left)
+        press(down, 4)
+        press(right)
+        settle(1_500)
+        val wanted = names(VodShelf.Of(VodNames.Genre.Action), VodSort.Popular)
+        val cards = texts().filter { it.first in wanted && it.second.left > 330 }.sortedWith(compareBy({ it.second.top }, { it.second.left }))
+        println("LAYOUT cards=${cards.take(12)}")
+        val chip = texts().first { it.first.startsWith("Popular") }.second
+        val title = texts().last { it.first == "Action and adventure" }.second
+        assertTrue("$title $chip", title.right <= chip.left && kotlin.math.abs(title.center.y - chip.center.y) < 4)
+        assertTrue(cards.all { it.second.right <= 960 - 20 })
+    }
 
     private fun show() {
         app = RuntimeEnvironment.getApplication() as ZappApp

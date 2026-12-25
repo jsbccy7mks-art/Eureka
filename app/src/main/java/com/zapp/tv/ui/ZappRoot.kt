@@ -1432,7 +1432,7 @@ fun ZappRoot(vm: AppViewModel) {
 
 /** Live TV's title row: the Channels, TV guide, Sports and Playlists tabs, the guide status and a clock. */
 @Composable
-private fun LiveTabsHeader(tab: String, guideStatus: String?, films: Boolean, tabFocus: FocusRequester, onTab: (String) -> Unit) {
+internal fun LiveTabsHeader(tab: String, guideStatus: String?, films: Boolean, tabFocus: FocusRequester, onTab: (String) -> Unit) {
     val now = rememberNow(15_000)
     val timeFormat = rememberTimeFormat()
     Row(

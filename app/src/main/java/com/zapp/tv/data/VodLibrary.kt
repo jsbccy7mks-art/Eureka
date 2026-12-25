@@ -59,7 +59,7 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
 
     // ------------------------------------------------------------------ your language
 
-    private val myLanguage: Int get() = VodNames.languageIndex(normalizeLang(settings.audioLanguage.ifBlank { "en" }))
+    private val myLanguage: Int get() = VodNames.languageIndex(normalizeLang(settings.audioLanguage)).takeIf { it != 0 } ?: VodNames.languageIndex("en")
 
     /** Your language, and titles that don't say. */
     private val mine: Long get() = 1L or (1L shl myLanguage)
