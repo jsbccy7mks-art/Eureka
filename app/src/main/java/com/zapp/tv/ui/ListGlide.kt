@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,29 +39,29 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Up or Down held in a long list of equal rows. Moving focus a row at a time makes the highlight jump ahead and the
- * list catch up, over and over. Instead the highlight stays where it is and the list runs under it at a steady speed,
- * a little faster the longer it's held; letting go settles on a row, which then takes focus. Single presses are the
- * list's own.
+ * Up and Down in a long list of equal rows. Moving focus and letting the list follow makes the highlight drop a row and
+ * be pulled back, on every press. Instead there is one highlight, the list's own: it stays where it is and the rows
+ * move under it, one for a press, or at a steady speed (a little faster the longer) while held. Near the ends, where
+ * the list can't move, the highlight does. The list itself must not scroll on focus ([NoAutoScroll]).
  */
 class ListGlide(
     private val state: LazyListState,
     private val memory: FocusMemory,
     private val scope: CoroutineScope,
-    /** Where the highlight rests, from the top of the list. */
-    private val pivotPx: Float,
+    pivot: Float,
 ) {
-    /** The highlight is the list's own (drawn by [glideHighlight]); the row with focus doesn't show it. */
+    /** Where the highlight rests, from the top of the list (whole pixels, as rows are). */
+    private val pivotPx = pivot.roundToInt().toFloat()
+
     var on by mutableStateOf(false)
         private set
-    internal var top by mutableFloatStateOf(0f)
-        private set
-    internal var rowHeight by mutableFloatStateOf(0f)
-        private set
+    /** The row with focus, or -1 when focus is elsewhere. */
+    internal var current by mutableIntStateOf(-1)
+    private var top by mutableFloatStateOf(0f)
 
     private var held = false
     private var direction = 1
-    private var more = 0
+    private var goal = -1
     private var lastKey = 0L
     private var job: Job? = null
 
@@ -70,9 +71,10 @@ class ListGlide(
             Key.DirectionDown -> 1
             Key.DirectionUp -> -1
             else -> {
-                // Anything else while it runs: it settles first.
+                // Anything else is for the row you've landed on, which already has focus unless the list is running.
+                val landed = goal >= 0 && memory.last == goal
                 held = false
-                return on
+                return on && !landed
             }
         }
         if (e.type == KeyEventType.KeyUp) {
@@ -81,20 +83,31 @@ class ListGlide(
         }
         if (e.type != KeyEventType.KeyDown) return on
         lastKey = System.nanoTime()
+        val end = state.layoutInfo.totalItemsCount - 1
+        val again = e.nativeKeyEvent.repeatCount > 0
         if (on) {
-            if (e.nativeKeyEvent.repeatCount == 0) more += way else if (way == direction) held = true
+            if (again) {
+                direction = way
+                held = true
+            } else if (goal >= 0) {
+                direction = way
+                goal = (goal + way).coerceIn(0, end)
+                memory.requester(goal)?.tryRequest()
+            }
             return true
         }
-        if (e.nativeKeyEvent.repeatCount == 0) return false
         val from = memory.last as? Int ?: return false
         if (state.layoutInfo.visibleItemsInfo.none { it.index == from }) return false
-        // At the very end already: as usual.
-        if ((way < 0 && from == 0) || (way > 0 && from >= state.layoutInfo.totalItemsCount - 1)) return false
+        // At the very end already: as usual (out of the list, if there's somewhere to go; not by holding).
+        if ((way < 0 && from == 0) || (way > 0 && from >= end)) return again
         direction = way
-        held = true
-        more = 0
+        held = again
+        goal = from + way
         job?.cancel()
+        on = true
         job = scope.launch { run(from) }
+        // Straight away, so OK right after is for the new row.
+        memory.requester(goal)?.tryRequest()
         return true
     }
 
@@ -102,11 +115,9 @@ class ListGlide(
         try {
             var at = from.toFloat()
             place(at)
-            on = true
             state.scroll {
                 var last = withFrameNanos { it }
                 var ran = 0f
-                var goal = -1
                 while (true) {
                     val frame = withFrameNanos { it }
                     val dt = ((frame - last) / 1e9f).coerceIn(0f, 0.05f)
@@ -114,31 +125,32 @@ class ListGlide(
                     val end = (state.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
                     // No word from the remote for a while (a lost key-up): the same as letting go.
                     if (held && System.nanoTime() - lastKey > LOST) held = false
-                    if (held && goal < 0) {
+                    if (held) {
+                        goal = -1
                         ran += dt
                         at += direction * dt * (SLOW + (FAST - SLOW) * (ran / RAMP).coerceAtMost(1f))
                         at = at.coerceIn(0f, end.toFloat())
                     } else {
-                        // Settling: on to the row it's nearly at, and any presses since.
+                        // On to the row that was pressed for, or the one it's nearly at.
                         if (goal < 0) goal = (at + direction * 0.35f).roundToInt()
-                        goal = (goal + more).coerceIn(0, end)
-                        more = 0
+                        goal = goal.coerceIn(0, end)
+                        ran = 0f
                         val left = goal - at
-                        at = if (abs(left) < 0.02f) goal.toFloat() else at + left * (dt * 20f).coerceAtMost(1f)
+                        at = if (abs(left) < 0.02f) goal.toFloat() else at + left * (dt * 18f).coerceAtMost(1f)
+                        if (memory.last != goal) memory.requester(goal)?.tryRequest()
                     }
                     val y = place(at) ?: break
                     val off = y - pivotPx
-                    val most = rowHeight * maxOf(dt * FAST * 1.6f, 0.05f)
+                    val most = height * maxOf(dt * FAST * 1.6f, 0.05f)
                     val moved = if (abs(off) > 0.5f) scrollBy(off.coerceIn(-most, most)) else 0f
                     place(at)
-                    if (goal >= 0 && at == goal.toFloat() && (abs(off) <= 0.5f || abs(moved) < 0.5f)) break
+                    if (!held && at == goal.toFloat() && (abs(off) <= 0.5f || abs(moved) < 0.5f)) break
                 }
             }
-            val to = at.roundToInt()
             repeat(6) {
-                memory.requester(to)?.tryRequest()
+                if (goal < 0 || memory.last == goal) return
+                memory.requester(goal)?.tryRequest()
                 withFrameNanos { }
-                if (memory.last == to) return
             }
         } finally {
             on = false
@@ -146,13 +158,28 @@ class ListGlide(
         }
     }
 
+    private var height = 0f
+
     /** Works out where row [at] (and a bit) is, from a row that's on screen. */
     private fun place(at: Float): Float? {
         val info = state.layoutInfo
         val row = info.visibleItemsInfo.firstOrNull { it.offset + it.size > 0 && it.offset < info.viewportEndOffset } ?: return null
-        rowHeight = row.size.toFloat()
+        height = row.size.toFloat()
         top = row.offset + info.beforeContentPadding + (at - row.index) * (row.size + info.mainAxisItemSpacing)
         return top
+    }
+
+    /** Where the highlight is now, and how tall: null when focus isn't in the list. */
+    internal fun highlight(): Pair<Float, Float>? {
+        val info = state.layoutInfo
+        val (y, h) = if (on) {
+            top to height
+        } else {
+            val row = info.visibleItemsInfo.firstOrNull { it.index == current } ?: return null
+            (row.offset + info.beforeContentPadding).toFloat() to row.size.toFloat()
+        }
+        // Rows sit on whole pixels; the highlight doesn't shake along with the rounding.
+        return (if (abs(y - pivotPx) < 1.6f) pivotPx else y) to h
     }
 
     private companion object {
@@ -186,23 +213,24 @@ private fun Modifier.okKeys(press: IntArray, click: () -> Unit, long: () -> Unit
     }
 }
 
-/** Draws the highlight of a list that's gliding, behind its rows. [side]: the list's padding left and right. */
+/** Draws the list's highlight, behind its rows. [side]: the list's padding left and right. */
 fun Modifier.glideHighlight(glide: ListGlide, side: Dp, corner: Dp): Modifier = drawBehind {
-    if (!glide.on) return@drawBehind
+    val (y, h) = glide.highlight() ?: return@drawBehind
     val x = side.toPx()
     val r = CornerRadius(corner.toPx() * LookState.corners)
-    val at = Offset(x, glide.top)
-    val area = Size(size.width - 2 * x, glide.rowHeight)
+    val at = Offset(x, y)
+    val area = Size(size.width - 2 * x, h)
     drawRoundRect(ZappColors.Focus.copy(alpha = 0.20f), at, area, r)
     drawRoundRect(ZappColors.Focus.copy(alpha = 0.85f), at, area, r, style = Stroke(1.5.dp.toPx()))
 }
 
 /**
- * A row of a long list: [FocusSurface] with nothing that moves. It fills with colour the moment it has focus. Several
- * new ones appear every second while a list runs, so what each costs to make is what decides how smooth that is.
+ * A row of a [ListGlide] list. It looks the same with and without focus (the highlight is the list's), so moving
+ * through the list redraws no rows at all.
  */
 @Composable
 fun ListRow(
+    index: Int,
     onClick: () -> Unit,
     modifier: Modifier,
     onLongClick: () -> Unit,
@@ -211,32 +239,33 @@ fun ListRow(
     glide: ListGlide,
     corner: Dp = 11.dp,
     restColor: Color = Color.Transparent,
-    content: @Composable BoxScope.(focused: Boolean) -> Unit,
+    content: @Composable BoxScope.() -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
     val click by rememberUpdatedState(onClick)
     val long by rememberUpdatedState(onLongClick)
     val focus by rememberUpdatedState(onFocus)
     // 0: up, 1: OK is down, 2: held long enough.
     val press = remember { IntArray(1) }
-    // Only the row with focus looks at the glide, so starting and stopping redraws one row.
-    val lit = focused && !glide.on
-    val fill = if (lit) ZappColors.Focus else restColor
+    val has = remember { BooleanArray(1) }
     Box(
         modifier
             .trackedFocusRequester(focusRequester)
             .onFocusChanged {
-                if (it.isFocused != focused) {
-                    focused = it.isFocused
+                if (it.isFocused != has[0]) {
+                    has[0] = it.isFocused
                     press[0] = 0
-                    if (it.isFocused) focus()
+                    if (it.isFocused) {
+                        glide.current = index
+                        focus()
+                    } else if (glide.current == index) {
+                        glide.current = -1
+                    }
                 }
             }
             .okKeys(press, { click() }, { long() })
             .focusable()
             .pointerInput(Unit) { detectTapGestures(onTap = { click() }, onLongPress = { long() }) }
-            .drawBehind { if (fill != Color.Transparent) drawRoundRect(fill, cornerRadius = CornerRadius(corner.toPx() * LookState.corners)) },
-    ) {
-        content(lit)
-    }
+            .drawBehind { if (restColor != Color.Transparent) drawRoundRect(restColor, cornerRadius = CornerRadius(corner.toPx() * LookState.corners)) },
+        content = content,
+    )
 }

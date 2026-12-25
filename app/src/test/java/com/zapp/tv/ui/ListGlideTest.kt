@@ -38,6 +38,7 @@ class ListGlideTest {
     @get:Rule val rule = createComposeRule()
     private var focused = -1
     private var clicks = 0
+    private var clicked = -1
     private val state = LazyListState()
     private lateinit var glide: ListGlide
 
@@ -48,7 +49,7 @@ class ListGlideTest {
             val scope = rememberCoroutineScope()
             val pivot = with(LocalDensity.current) { 181.dp.toPx() }
             glide = remember { ListGlide(state, memory, scope, pivot) }
-            PivotScrolling(181.dp) {
+            NoAutoScroll {
                 LazyColumn(
                     state = state,
                     modifier = Modifier.fillMaxSize().glideHighlight(glide, 6.dp, 11.dp).onPreviewKeyEvent { glide.onKey(it) },
@@ -58,7 +59,8 @@ class ListGlideTest {
                     items(count, key = { it }) { i ->
                         val r = remember { FocusRequester() }
                         ListRow(
-                            onClick = { clicks++ },
+                            index = i,
+                            onClick = { clicks++; clicked = i },
                             onLongClick = {},
                             modifier = Modifier.rememberFocus(memory, i).fillMaxWidth().height(56.dp),
                             focusRequester = if (i == 0) first else r,
@@ -111,6 +113,43 @@ class ListGlideTest {
         hold(Key.DirectionUp, 1_500)
         assertTrue("back to $focused", focused < far - 5)
         assertFalse(glide.on)
+    }
+
+    @Test
+    fun aPressMovesTheListNotTheHighlight() {
+        list(500)
+        repeat(8) { press(Key.DirectionDown) }
+        assertEquals(8, focused)
+        assertEquals(362f, place().toFloat(), 1f)
+        rule.mainClock.autoAdvance = false
+        for (key in listOf(Key.DirectionDown, Key.DirectionDown, Key.DirectionUp)) {
+            rule.onRoot().performKeyInput { pressKey(key) }
+            // Every frame until it's still again: the highlight hasn't moved by a pixel.
+            repeat(40) {
+                rule.mainClock.advanceTimeByFrame()
+                assertEquals(362f, glide.highlight()!!.first, 0f)
+            }
+            assertFalse(glide.on)
+            assertEquals(362f, place().toFloat(), 1f)
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(9, focused)
+    }
+
+    @Test
+    fun okStraightAfterAPressIsForTheNewRow() {
+        list(500)
+        repeat(5) { press(Key.DirectionDown) }
+        rule.onRoot().performKeyInput {
+            pressKey(Key.DirectionDown)
+            pressKey(Key.DirectionDown)
+            pressKey(Key.DirectionCenter)
+        }
+        rule.waitForIdle()
+        assertEquals(7, clicked)
+        assertEquals(1, clicks)
+        assertEquals(7, focused)
     }
 
     @Test

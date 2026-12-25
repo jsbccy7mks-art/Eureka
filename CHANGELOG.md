@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.133
+
+- **No more jiggle in the channel list.** A single press of Up or Down now moves the channels under a highlight that stays still, the same as holding does. Before, the highlight dropped a row and was pulled back each time.
+- The highlight looks the same whether you press or hold, and OK straight after a press always goes to the channel you've just moved to.
+
 ## 0.99.132
 
 - **Holding Up or Down in the channel list glides.** The highlight stays where it is and the channels run under it at a steady speed, a little faster the longer you hold, then settle on a channel when you let go. Before, the highlight jumped a row at a time and the list kept catching up with it.

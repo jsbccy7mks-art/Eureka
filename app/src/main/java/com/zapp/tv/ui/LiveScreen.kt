@@ -117,7 +117,7 @@ fun LiveScreen(
     val categoryFocus = remember { FocusRequester() }
     val channelMemory = rememberFocusMemory()
     val pivotPx = with(androidx.compose.ui.platform.LocalDensity.current) { ChannelPivot.toPx() }
-    // Up or Down held: the list runs under a highlight that stays put.
+    // Up and Down: the list moves under a highlight that stays put.
     val glide = remember(listState, channelMemory, pivotPx) { ListGlide(listState, channelMemory, coroutines, pivotPx) }
     var handledTick by remember { mutableIntStateOf(focusTick) }
     // In the channel list, the categories slide away and the list takes their room (more of the guide).
@@ -367,8 +367,8 @@ fun LiveScreen(
             }
 
             Box(Modifier.weight(1f).glideHighlight(glide, side = 6.dp, corner = 11.dp)) {
-                // Focus walks down to the third row or so, then the list glides under it, at an even pace while held.
-                PivotScrolling(ChannelPivot) {
+                // The highlight goes down to the third row or so, then stays there with the list moving under it (ListGlide).
+                NoAutoScroll {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -452,6 +452,7 @@ fun LiveScreen(
                         ChannelItem(
                             modifier = Modifier.rememberFocus(channelMemory, index),
                             glide = glide,
+                            index = index,
                             row = row,
                             wide = wide,
                             moving = row != null && row.channel.streamUrl == moving,
@@ -554,6 +555,7 @@ internal fun com.zapp.tv.data.Scope.title(categories: List<CategoryItem>): Strin
 private fun ChannelItem(
     modifier: Modifier,
     glide: ListGlide,
+    index: Int,
     row: ChannelRow?,
     wide: Boolean,
     moving: Boolean,
@@ -565,7 +567,10 @@ private fun ChannelItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
+    // The highlight is the list's own, so a row looks the same whether or not you're on it.
+    val focused = false
     ListRow(
+        index = index,
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier
@@ -575,7 +580,7 @@ private fun ChannelItem(
         onFocus = onFocus,
         glide = glide,
         restColor = if (moving) ZappColors.GlassHigh else Color.Transparent,
-    ) { focused ->
+    ) {
         if (row == null) return@ListRow
         Row(
             Modifier
