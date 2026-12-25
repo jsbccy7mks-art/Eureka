@@ -64,6 +64,9 @@ internal class FramePacing(private val next: VideoFrameMetadataListener) : Video
     private var configured = -1f
     private var reported = -1f
 
+    /** Frames handed to the screen since the film started. */
+    val count: Long get() = synchronized(this) { frames }
+
     fun reset() {
         synchronized(this) {
             gapCount = 0

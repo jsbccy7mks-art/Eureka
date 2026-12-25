@@ -58,6 +58,9 @@ class ListGlide(
     /** The row with focus, or -1 when focus is elsewhere. */
     internal var current by mutableIntStateOf(-1)
     private var top by mutableFloatStateOf(0f)
+    /** The row the highlight is on: the one going under it while the list runs. */
+    private var under by mutableIntStateOf(-1)
+    internal val row: Int get() = if (on) under else current
 
     private var held = false
     private var direction = 1
@@ -103,6 +106,7 @@ class ListGlide(
         direction = way
         held = again
         goal = from + way
+        under = goal
         job?.cancel()
         on = true
         job = scope.launch { run(from) }
@@ -139,6 +143,7 @@ class ListGlide(
                         at = if (abs(left) < 0.02f) goal.toFloat() else at + left * (dt * 18f).coerceAtMost(1f)
                         if (memory.last != goal) memory.requester(goal)?.tryRequest()
                     }
+                    under = if (held) at.roundToInt() else goal
                     val y = place(at) ?: break
                     val off = y - pivotPx
                     val most = height * maxOf(dt * FAST * 1.6f, 0.05f)

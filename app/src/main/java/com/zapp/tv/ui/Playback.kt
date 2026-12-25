@@ -1118,6 +1118,7 @@ class Playback(
             return
         }
         previewOnly = preview
+        afterHold = null
         started = false
         retryJob?.cancel()
         replayJob?.cancel()
@@ -1157,6 +1158,9 @@ class Playback(
     /** Plays a film or episode, optionally from where it was left. */
     fun playMedia(info: MediaInfo, startMs: Long, startPercent: Double? = null, keepReplay: Boolean = false) {
         cancelSkipAim()
+        afterHold = null
+        pauseWatch?.cancel()
+        lastPause = null
         // The synchronous decoder option needs a new player; one that is on screen keeps its own until next time.
         if (!fullscreen && builtWithSyncCodec != settings.syncCodec) rebuildPlayer()
         if (!keepReplay) {
@@ -1396,6 +1400,7 @@ class Playback(
         if (media != null) {
             val tunneled = (player.trackSelector as? androidx.media3.exoplayer.trackselection.DefaultTrackSelector)?.parameters?.tunnelingEnabled == true
             if (!tunneled) rows.add("Tunneling" to "Off")
+            lastPause?.let { rows.add("Last pause" to it) }
             rows.add("Scrubbing mode" to if (player.isScrubbingModeEnabled) "On (the sound is off while it is)" else "Off")
         }
         // What the TV itself is showing (to check frame rate matching).
@@ -1417,16 +1422,85 @@ class Playback(
         return rows
     }
 
+    // ---- the TV switching mode before a film has been matched: held meanwhile, then on as it was
+
+    /** Whether to play once the switch is done (null: not held). Pausing during it changes this. */
+    private var afterHold: Boolean? = null
+
+    fun holdForDisplay() {
+        afterHold = player.playWhenReady
+        player.playWhenReady = false
+    }
+
+    fun letGoAfterDisplay() {
+        val play = afterHold ?: return
+        afterHold = null
+        player.playWhenReady = play
+    }
+
+    private var mediaKeyAt = 0L
+
+    /** The remote's own play/pause key. TVs that pass their remote on can send it twice for one press: that's one. */
+    fun mediaKey() {
+        val t = android.os.SystemClock.elapsedRealtime()
+        if (t - mediaKeyAt < 350) return
+        mediaKeyAt = t
+        togglePause()
+    }
+
+    private var pauseWatch: Job? = null
+    /** What came of the last pause, for Stream info. */
+    private var lastPause: String? = null
+
+    /**
+     * Makes sure a paused film's picture has stopped too. Now and then a box went on showing it with the sound off:
+     * if frames still reach the screen after a pause, the film is set to where it is, which empties the decoder. A
+     * tunneled film's frames can't be counted (the box shows them itself), so there it's always done.
+     */
+    private fun watchPause() {
+        pauseWatch?.cancel()
+        if (media == null) return
+        pauseWatch = scope.launch {
+            delay(300)
+            if (player.playWhenReady || media == null) return@launch
+            val tunneled = pacing.count == 0L &&
+                (player.trackSelector as? androidx.media3.exoplayer.trackselection.DefaultTrackSelector)?.parameters?.tunnelingEnabled == true
+            if (tunneled) {
+                player.seekTo(player.currentPosition)
+                lastPause = "Tunneled: stopped by hand"
+                return@launch
+            }
+            val frames = pacing.count
+            val at = player.currentPosition
+            delay(600)
+            if (player.playWhenReady || media == null) return@launch
+            val ran = pacing.count - frames
+            if (ran > 5) {
+                player.seekTo(player.currentPosition)
+                lastPause = "The picture ran on ($ran frames, ${player.currentPosition - at} ms): stopped"
+            } else {
+                lastPause = "Picture and sound stopped"
+            }
+        }
+    }
+
     fun togglePause() {
+        afterHold?.let {
+            afterHold = !it
+            return
+        }
         // Scrubbing mode (holding Left or Right) switches the sound off; it never stays on through a pause.
         if (player.isScrubbingModeEnabled) player.setScrubbingModeEnabled(false)
         // A channel that is only passing through is kept from here, so playing picks up where you paused.
         if (player.playWhenReady && fullscreen && error == null) startKeeping()
         player.playWhenReady = !player.playWhenReady
+        if (player.playWhenReady) pauseWatch?.cancel() else watchPause()
     }
 
     fun stop() {
         cancelSkipAim()
+        afterHold = null
+        pauseWatch?.cancel()
         cancelAutoSync()
         speech.enabled = false
         retryJob?.cancel()

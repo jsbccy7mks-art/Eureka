@@ -198,15 +198,14 @@ fun VodPlayer(
                 DisplayMatch.videoFpsMeasured = false
             }
             // Couldn't be matched before it started: hold it while the TV switches, then carry on.
-            val wasPlaying = player.playWhenReady
             // Settings, Playback, Advanced: Dolby Vision films may keep the TV's own refresh rate.
             val dolbyVision = f.sampleMimeType == androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION || f.codecs?.startsWith("dvh") == true ||
                 f.codecs?.startsWith("dva") == true
             val matchRate = mvm.settings.matchFrameRate && !(mvm.settings.dvKeepRefresh && dolbyVision)
             matchScope.launch {
-                player.playWhenReady = false
+                playback.holdForDisplay()
                 DisplayMatch.switchAndWait(a, DisplayMatch.videoFps ?: f.frameRate, f.height, matchRate, mvm.settings.matchResolution, mvm.settings.doubleRates)
-                player.playWhenReady = wasPlaying
+                playback.letGoAfterDisplay()
             }
         }
         val listener = object : Player.Listener {
@@ -567,6 +566,15 @@ fun VodPlayer(
                 if (it.type == KeyEventType.KeyDown) lastKey[0] = System.currentTimeMillis()
                 // Still loading: only Back (to leave). Nothing to pause, skip or open controls on yet.
                 if (!started && playback.error == null && it.key != Key.Back && it.key != Key.Escape) return@onPreviewKeyEvent true
+                // Play/pause works whatever is on screen: with the controls or a panel open it used to go on to
+                // the box, which did as it liked with it (the sound could stop with the picture still going).
+                if (it.key == Key.MediaPlayPause || it.key == Key.MediaPlay || it.key == Key.MediaPause) {
+                    if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) {
+                        playback.mediaKey()
+                        barTick++
+                    }
+                    return@onPreviewKeyEvent true
+                }
                 // Back with the end-of-season card up: just the card goes.
                 if (it.key == Key.Back && seasonCardOn && panel == VodPanel.None && !endScreen) {
                     if (it.type == KeyEventType.KeyUp) seasonCardDone()
@@ -634,11 +642,6 @@ fun VodPlayer(
                     }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionUp, Key.Menu -> {
                         panel = VodPanel.Controls
-                        true
-                    }
-                    Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> {
-                        playback.togglePause()
-                        barTick++
                         true
                     }
                     else -> false

@@ -69,19 +69,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-private const val SLOT = 30 * 60_000L
-private const val WINDOW = 4 * SLOT // two hours across the screen
-private const val NEAR_EDGE = 10 * 60_000L
-private val GuideRowHeight = 40.dp
-private val ChannelColumn = 200.dp
-private val GridGap = 8.dp
-
-private fun floorSlot(t: Long) = t - Math.floorMod(t, SLOT)
-
-private data class GuideFocus(val channelId: Long, val time: Long)
-
-private data class GuideSelection(val row: ChannelRow, val programme: Programme?)
-
 @Composable
 fun GuideScreen(
     vm: AppViewModel,
@@ -101,11 +88,7 @@ fun GuideScreen(
     val now = rememberNow()
     val timeFormat = rememberTimeFormat()
 
-    // Channels with catch-up go back as far as the provider keeps them; the others two hours.
-    val minStart = floorSlot(com.zapp.tv.data.CatchupGaps.oldest(com.zapp.tv.data.CatchupGaps.MOST_DAYS, now))
-    val maxStart = floorSlot(now) + 44 * 2 * SLOT
-    var windowStart by remember { mutableLongStateOf(floorSlot(System.currentTimeMillis())) }
-    var pending by remember { mutableStateOf<GuideFocus?>(null) }
+    val cursor = remember { GuideCursor(System.currentTimeMillis()) }
     var selection by remember { mutableStateOf<GuideSelection?>(null) }
     var handledTick by remember { mutableIntStateOf(focusTick) }
     // Left from the channel column: the categories slide in over the guide.
@@ -116,8 +99,13 @@ fun GuideScreen(
     val channelCells = rememberFocusMemory()
     var menuFor by remember { mutableStateOf<ChannelRow?>(null) }
     val coroutines = androidx.compose.runtime.rememberCoroutineScope()
+    val pivotPx = with(androidx.compose.ui.platform.LocalDensity.current) { GuidePivot.toPx() }
+    val glide = remember(listState, channelCells, pivotPx) { ListGlide(listState, channelCells, coroutines, pivotPx) }
 
-    LaunchedEffect(scope.playlistId, scope.listId, scope.country) { listState.scrollToItem(0) }
+    LaunchedEffect(scope.playlistId, scope.listId, scope.country) {
+        listState.scrollToItem(0)
+        channelCells.last = 0
+    }
 
     var panelHasFocus by remember { mutableStateOf(false) }
     LaunchedEffect(panelOpen) {
@@ -148,22 +136,28 @@ fun GuideScreen(
         var index = if (url != null) vm.indexInScope(url) else -1
         if (index < 0) index = 0
         listState.scrollToItem((index - 2).coerceAtLeast(0))
-        val row = withTimeoutOrNull(4_000) {
-            snapshotFlow { rows.peekOrNull(index) }.first { it != null }
-        } ?: return@LaunchedEffect
-        val t = System.currentTimeMillis()
-        if (t < windowStart || t >= windowStart + WINDOW) windowStart = floorSlot(t)
-        pending = GuideFocus(row.channel.id, t)
+        withTimeoutOrNull(4_000) { snapshotFlow { rows.peekOrNull(index) }.first { it != null } } ?: return@LaunchedEffect
+        // On what's on now, on the channel you were on. (Asked again if the row wasn't ready the first time.)
+        cursor.toNow(System.currentTimeMillis())
+        cursor.channels = false
+        repeat(8) {
+            channelCells.requester(index)?.tryRequest()
+            delay(60)
+            if (glide.current >= 0) return@LaunchedEffect
+        }
     }
 
     val categoryName = scope.title(categories)
 
-    // Resting on a channel plays it in the picture at the top (Channel previews setting).
-    LaunchedEffect(selection?.row?.channel?.streamUrl, vm.settings.preview) {
-        val c = selection?.row?.channel ?: return@LaunchedEffect
-        if (playback == null || !vm.settings.preview) return@LaunchedEffect
-        delay(700)
-        playback.play(c, preview = true)
+    val previews = playback != null && vm.settings.preview
+    /** OK on a channel: it plays in the picture at the top; OK again (it's the one playing) opens it full screen. */
+    fun open(row: ChannelRow) {
+        if (playback != null && previews && !playback.isOn(row.channel)) {
+            vm.lastChannelUrl = row.channel.streamUrl
+            playback.play(row.channel, preview = true)
+        } else {
+            onWatch(row)
+        }
     }
 
     // No picture behind the page (it was a lot for the box to draw beside the video): the theme's own glow only.
@@ -180,11 +174,16 @@ fun GuideScreen(
         Column(Modifier.fillMaxSize()) {
             val sel = selection
             val selP = sel?.programme
+            val watch = when {
+                !previews || sel == null -> "Watch"
+                playback?.isOn(sel.row.channel) == true -> "Full screen"
+                else -> "Preview"
+            }
             val okLabel = when {
-                sel == null || selP == null -> "Watch"
+                sel == null || selP == null -> watch
                 selP.stop <= now && vm.canCatchUp(sel.row.channel, selP.start, selP.stop) -> "Replay"
                 selP.start > now -> if (vm.hasReminder(sel.row.channel, selP)) "Cancel reminder" else "Remind me"
-                else -> "Watch"
+                else -> watch
             }
             val info = guideInfo
             val message = when {
@@ -214,85 +213,40 @@ fun GuideScreen(
                 onUpdate = { vm.refreshGuideFor(scope.playlistId) },
             )
             Spacer(Modifier.height(8.dp))
-            TimeRuler(windowStart, gridWidth, dpPerMs, now, timeFormat)
+            TimeRuler(cursor.windowStart, gridWidth, dpPerMs, now, timeFormat)
             Spacer(Modifier.height(6.dp))
 
-            Box(Modifier.weight(1f)) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                ) {
-                    // Keyed by position (like the channel list): a reloading or changing list never pulls
-                    // the row under the remote off the screen.
-                    items(count = rows.itemCount, key = { it }) { index ->
-                        val row = rows[index]
-                        if (row == null) {
-                            Spacer(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(GuideRowHeight),
-                            )
-                        } else {
-                            GuideRow(
-                                vm = vm,
-                                row = row,
-                                channelCellModifier = Modifier.rememberFocus(channelCells, index),
-                                onChannelFocus = {},
-                                onOpenCategories = {
-                                    panelReturn = index
-                                    panelOpen = true
-                                },
-                                onChannelMenu = { menuFor = row },
-                                windowStart = windowStart,
-                                minStart = if (row.channel.catchupDays > 0) floorSlot(com.zapp.tv.data.CatchupGaps.oldest(row.channel.catchupDays, now)) + SLOT else floorSlot(now) - 4 * SLOT,
-                                maxStart = maxStart,
-                                gridWidth = gridWidth,
-                                dpPerMs = dpPerMs,
-                                now = now,
-                                timeFormat = timeFormat,
-                                pending = pending,
-                                onPendingDone = { pending = null },
-                                onShift = { start, focus ->
-                                    windowStart = start.coerceIn(minStart, maxStart)
-                                    pending = focus
-                                },
-                                onSelect = { selection = it },
-                                onWatch = onWatch,
-                                onCatchUp = onCatchUp,
-                            )
-                        }
+            GuideGrid(
+                count = rows.itemCount,
+                rowAt = { rows[it] },
+                load = { c, from, to -> vm.guideProgrammes(c, from, to) },
+                cursor = cursor,
+                state = listState,
+                memory = channelCells,
+                glide = glide,
+                now = now,
+                timeFormat = timeFormat,
+                gridWidth = gridWidth,
+                canReplay = { c, p -> vm.canCatchUp(c, p.start, p.stop) },
+                hasReminder = { c, p -> vm.hasReminder(c, p) },
+                onRest = { selection = it },
+                // Past programmes on catch-up channels play from the start; ones still to come set a reminder;
+                // anything else is the channel itself.
+                onOk = { row, p ->
+                    val t = System.currentTimeMillis()
+                    when {
+                        p != null && p.stop <= t && vm.canCatchUp(row.channel, p.start, p.stop) -> onCatchUp(row, p)
+                        p != null && p.start > t -> vm.toggleReminder(row.channel, p)
+                        else -> open(row)
                     }
-                }
-
-                // "Now" line across the grid.
-                if (now in windowStart until windowStart + WINDOW) {
-                    val x = ChannelColumn + GridGap + ((now - windowStart) * dpPerMs).dp
-                    // A soft glow in the theme's colours, with a sharp line through it.
-                    Box(
-                        Modifier
-                            .offset(x = x - 14.dp)
-                            .width(28.dp)
-                            .fillMaxHeight()
-                            .background(Brush.horizontalGradient(listOf(Color.Transparent, ZappColors.Brand1.copy(alpha = 0.22f), Color.Transparent))),
-                    )
-                    Box(
-                        Modifier
-                            .offset(x = x - 1.dp)
-                            .width(2.dp)
-                            .fillMaxHeight()
-                            .background(Brush.verticalGradient(listOf(ZappColors.Brand1, ZappColors.Brand2))),
-                    )
-                    Box(
-                        Modifier
-                            .offset(x = x - 4.dp)
-                            .size(8.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(ZappColors.Brand2),
-                    )
-                }
-            }
+                },
+                onMenu = { menuFor = it },
+                onCategories = {
+                    panelReturn = it
+                    panelOpen = true
+                },
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 
@@ -316,9 +270,10 @@ fun GuideScreen(
                     .padding(start = 18.dp, end = 14.dp, top = 18.dp, bottom = 16.dp)
                     .onPreviewKeyEvent { e ->
                         when (e.key) {
+                            // Back again goes on, out of the guide, as from the categories in the channel list.
                             Key.Back -> {
-                                if (e.type == KeyEventType.KeyUp) closePanel()
-                                true
+                                if (e.type == KeyEventType.KeyUp) panelOpen = false
+                                false
                             }
                             Key.DirectionRight -> {
                                 if (e.type == KeyEventType.KeyDown) closePanel()
@@ -403,7 +358,9 @@ private fun GuideHeader(
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
-            val showingVideo = playback != null && row != null && playback.isOn(row.channel) && vm.settings.preview
+            // The picture stays on the channel you chose while you look through others.
+            val playing = playback?.channel?.takeIf { vm.settings.preview }
+            val showingVideo = playing != null
             // Inside the curve: a few dp in from the edge, so the square picture fits the rounded box.
             if (playback != null && vm.settings.preview) PreviewVideo(playback, Modifier.fillMaxSize().padding(4.5.dp))
             if (!showingVideo) {
@@ -421,8 +378,24 @@ private fun GuideHeader(
                         else -> LogoMark(34.dp)
                     }
                 }
-            } else if (playback?.buffering == true && playback.error == null) {
-                ZappLoader(20.dp)
+            } else {
+                if (playback?.buffering == true && playback.error == null) ZappLoader(20.dp)
+                if (playing != null && row != null && playback?.isOn(row.channel) == false) {
+                    Text(
+                        "Playing: ${playing.name}",
+                        color = Color.White,
+                        fontSize = TextSize.Tag,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.6f))
+                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                }
             }
         }
         Spacer(Modifier.width(18.dp))
@@ -509,7 +482,7 @@ private fun GuideHeader(
                 Spacer(Modifier.weight(1f))
                 KeyHint("OK", okLabel)
                 Spacer(Modifier.width(4.dp))
-                KeyHint("‹", "Categories")
+                KeyHint("Back", "Categories")
             }
         }
     }
@@ -545,315 +518,3 @@ private fun TimeRuler(windowStart: Long, gridWidth: Dp, dpPerMs: Float, now: Lon
         }
     }
 }
-
-@Composable
-private fun GuideRow(
-    vm: AppViewModel,
-    row: ChannelRow,
-    channelCellModifier: Modifier,
-    onChannelFocus: () -> Unit,
-    onOpenCategories: () -> Unit,
-    onChannelMenu: () -> Unit,
-    windowStart: Long,
-    minStart: Long,
-    maxStart: Long,
-    gridWidth: Dp,
-    dpPerMs: Float,
-    now: Long,
-    timeFormat: java.text.DateFormat,
-    pending: GuideFocus?,
-    onPendingDone: () -> Unit,
-    onShift: (Long, GuideFocus) -> Unit,
-    onSelect: (GuideSelection) -> Unit,
-    onWatch: (ChannelRow) -> Unit,
-    onCatchUp: (ChannelRow, Programme) -> Unit,
-) {
-    val channel = row.channel
-    val epgId = channel.epgId
-    val programmes by produceState(emptyList<Programme>(), channel.playlistId, epgId, windowStart) {
-        value = vm.guideProgrammes(channel, windowStart - 12 * SLOT, windowStart + WINDOW + 12 * SLOT)
-    }
-    val windowEnd = windowStart + WINDOW
-
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(GuideRowHeight),
-    ) {
-        // Channel cell
-        FocusSurface(
-            onClick = { onWatch(row) },
-            onLongClick = onChannelMenu,
-            modifier = channelCellModifier
-                .width(ChannelColumn)
-                .fillMaxHeight()
-                .onPreviewKeyEvent { e ->
-                    // Left from the channel column opens the categories (instead of the sidebar).
-                    if (e.key != Key.DirectionLeft) return@onPreviewKeyEvent false
-                    if (e.type == KeyEventType.KeyDown) onOpenCategories()
-                    true
-                },
-            onFocusChange = {
-                if (it) {
-                    onChannelFocus()
-                    onSelect(GuideSelection(row, null))
-                }
-            },
-            shape = RoundedCornerShape(10.dp),
-            restColor = ZappColors.Glass,
-        ) { focused ->
-            Row(
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    channel.number.toString(),
-                    color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint,
-                    fontSize = TextSize.Label,
-                    modifier = Modifier.width(30.dp),
-                    maxLines = 1,
-                )
-                LogoTile(channel.logo, channel.name, 28.dp, onLight = focused)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    channel.name,
-                    color = if (focused) ZappColors.OnFocus else ZappColors.Text,
-                    fontSize = TextSize.Small,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (channel.catchupDays > 0) {
-                    Spacer(Modifier.width(5.dp))
-                    CatchupMark(channel.catchupDays, focused)
-                }
-            }
-        }
-
-        Spacer(Modifier.width(GridGap))
-
-        Box(
-            Modifier
-                .width(gridWidth)
-                .fillMaxHeight(),
-        ) {
-            val visible = programmes.filter { it.stop > windowStart && it.start < windowEnd }
-            if (visible.isEmpty()) {
-                val requester = remember { FocusRequester() }
-                // Always the same effect (never added or removed): a block that came and went here
-                // rebuilt the cell just as it took focus, and the remote fell out of the guide.
-                val mine = pending != null && pending.channelId == channel.id
-                LaunchedEffect(if (mine) pending else null) {
-                    if (mine) {
-                        requester.tryRequest()
-                        onPendingDone()
-                    }
-                }
-                FocusSurface(
-                    onClick = { onWatch(row) },
-                    modifier = Modifier.fillMaxSize().onPreviewKeyEvent { e ->
-                        // In the past beside a channel with catch-up: Right comes back to now.
-                        if (e.key != Key.DirectionRight || windowEnd > now) return@onPreviewKeyEvent false
-                        if (e.type == KeyEventType.KeyDown) onShift(floorSlot(now), GuideFocus(channel.id, now))
-                        true
-                    },
-                    focusRequester = requester,
-                    onFocusChange = { if (it) onSelect(GuideSelection(row, null)) },
-                    shape = RoundedCornerShape(10.dp),
-                    focusScale = 1f,
-                    restColor = Color(0x0AFFFFFF),
-                ) { focused ->
-                    Text(
-                        text = if (epgId.isNullOrBlank()) "No guide for this channel" else "No information",
-                        color = if (focused) ZappColors.OnFocusDim else ZappColors.Faint,
-                        fontSize = TextSize.Small,
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .padding(horizontal = 12.dp),
-                    )
-                }
-            } else {
-                visible.forEach { p ->
-                    key(p.id) {
-                        val i = programmes.indexOf(p)
-                        val from = maxOf(p.start, windowStart)
-                        val to = minOf(p.stop, windowEnd)
-                        val x = ((from - windowStart) * dpPerMs).dp
-                        val w = (((to - from) * dpPerMs).dp - 3.dp).coerceAtLeast(3.dp)
-                        val requester = remember { FocusRequester() }
-                        val mine = pending != null && pending.channelId == channel.id && pending.time >= p.start && pending.time < p.stop
-                        LaunchedEffect(if (mine) pending else null) {
-                            if (mine) {
-                                requester.tryRequest()
-                                onPendingDone()
-                            }
-                        }
-                        ProgrammeCell(
-                            programme = p,
-                            now = now,
-                            timeFormat = timeFormat,
-                            clippedLeft = p.start < windowStart,
-                            requester = requester,
-                            modifier = Modifier
-                                .offset(x = x)
-                                .width(w)
-                                .fillMaxHeight()
-                                .onPreviewKeyEvent { e ->
-                                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                    // Held, on a channel with catch-up: a screen (two hours) at a time through the past.
-                                    if (channel.catchupDays > 0 && e.nativeKeyEvent.repeatCount >= 5 && (e.key == Key.DirectionLeft || (e.key == Key.DirectionRight && windowEnd < now))) {
-                                        if (pending != null) return@onPreviewKeyEvent true
-                                        val target = if (e.key == Key.DirectionLeft) maxOf(windowStart - WINDOW, minStart) else minOf(windowStart + WINDOW, floorSlot(now))
-                                        if (target != windowStart) onShift(target, GuideFocus(channel.id, minOf(target + SLOT + 7 * 60_000L, now)))
-                                        return@onPreviewKeyEvent true
-                                    }
-                                    when (e.key) {
-                                        Key.DirectionRight -> {
-                                            val next = programmes.getOrNull(i + 1)
-                                            when {
-                                                next == null -> {
-                                                    if (p.stop > windowEnd && windowStart + SLOT <= maxStart) {
-                                                        onShift(windowStart + SLOT, GuideFocus(channel.id, p.start))
-                                                    }
-                                                    true
-                                                }
-                                                next.start >= windowEnd - NEAR_EDGE -> {
-                                                    val target = maxOf(floorSlot(next.start) - SLOT, windowStart + SLOT)
-                                                    if (target <= maxStart) onShift(target, GuideFocus(channel.id, next.start))
-                                                    true
-                                                }
-                                                else -> false
-                                            }
-                                        }
-                                        Key.DirectionLeft -> {
-                                            val prev = programmes.getOrNull(i - 1)
-                                            when {
-                                                prev == null -> {
-                                                    if (p.start < windowStart && windowStart - SLOT >= minStart) {
-                                                        onShift(windowStart - SLOT, GuideFocus(channel.id, p.start))
-                                                        true
-                                                    } else {
-                                                        false
-                                                    }
-                                                }
-                                                prev.stop <= windowStart + NEAR_EDGE -> {
-                                                    val target = minOf(floorSlot(prev.start), windowStart - SLOT).coerceAtLeast(minStart)
-                                                    if (target < windowStart && prev.stop > target) {
-                                                        onShift(target, GuideFocus(channel.id, prev.start))
-                                                        true
-                                                    } else {
-                                                        false
-                                                    }
-                                                }
-                                                else -> false
-                                            }
-                                        }
-                                        else -> false
-                                    }
-                                },
-                            onFocus = { onSelect(GuideSelection(row, p)) },
-                            // Finished programmes only: OK on the one on now watches it live (Start over is in the player).
-                            replay = p.stop <= System.currentTimeMillis() && vm.canCatchUp(channel, p.start, p.stop),
-                            reminder = vm.hasReminder(channel, p),
-                            // Past programmes on catch-up channels play from the start; ones still to come set
-                            // a reminder; anything else tunes in.
-                            onClick = {
-                                when {
-                                    p.stop <= System.currentTimeMillis() && vm.canCatchUp(channel, p.start, p.stop) -> onCatchUp(row, p)
-                                    p.start > System.currentTimeMillis() -> vm.toggleReminder(channel, p)
-                                    else -> onWatch(row)
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProgrammeCell(
-    programme: Programme,
-    now: Long,
-    timeFormat: java.text.DateFormat,
-    clippedLeft: Boolean,
-    requester: FocusRequester,
-    modifier: Modifier,
-    onFocus: () -> Unit,
-    onClick: () -> Unit,
-    replay: Boolean = false,
-    reminder: Boolean = false,
-) {
-    val airing = programme.start <= now && programme.stop > now
-    val past = programme.stop <= now
-    val sport = remember(programme.title) { looksLikeSport(programme.title) }
-    FocusSurface(
-        onClick = onClick,
-        modifier = modifier,
-        focusRequester = requester,
-        onFocusChange = { if (it) onFocus() },
-        shape = RoundedCornerShape(9.dp),
-        focusScale = 1f,
-        // On now: a touch of the theme's colour; sport: a touch of green.
-        restColor = when {
-            // Past, and watchable again on catch-up: tinted, so they stand out from the rest of the past.
-            replay -> ZappColors.Signal.copy(alpha = 0.16f)
-            sport -> if (airing) Color(0x3334D399) else Color(0x1A34D399)
-            airing -> androidx.compose.ui.graphics.lerp(Color(0x24FFFFFF), ZappColors.Brand1.copy(alpha = 0.28f), 0.5f)
-            else -> Color(0x10FFFFFF)
-        },
-    ) { focused ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(horizontal = 10.dp),
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = (if (clippedLeft) "‹ " else "") + (if (replay) "↺ " else "") + programme.title,
-                color = when {
-                    focused -> ZappColors.OnFocus
-                    past && !replay -> ZappColors.Faint
-                    else -> ZappColors.Text
-                },
-                fontSize = TextSize.Small,
-                fontWeight = if (airing || focused) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (reminder) {
-                    BellGlyph(if (focused) ZappColors.OnFocus else ZappColors.Brand2, 10.dp)
-                    Spacer(Modifier.width(4.dp))
-                }
-                Text(
-                    text = timeFormat.format(programme.start) + if (replay) "  ·  ↺ Replay" else "",
-                    color = if (focused) ZappColors.OnFocusDim else if (replay) ZappColors.Signal else ZappColors.Faint,
-                    fontSize = TextSize.Label,
-                    maxLines = 1,
-                )
-            }
-        }
-        if (airing && !focused) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth(progressOf(programme.start, programme.stop, now))
-                    .height(2.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Brush.horizontalGradient(listOf(ZappColors.Brand1, ZappColors.Brand2))),
-            )
-        }
-    }
-}
-
-private val SportWords = Regex(
-    "\\b(v|vs)\\b|premier league|champions league|football|soccer|rugby|cricket|tennis|golf|formula 1|\\bf1\\b|grand prix|nfl|nba|mlb|nhl|boxing|ufc|darts|snooker|motogp|match of the day|sky sports|live:",
-    RegexOption.IGNORE_CASE,
-)
-
-private fun looksLikeSport(title: String) = SportWords.containsMatchIn(title)

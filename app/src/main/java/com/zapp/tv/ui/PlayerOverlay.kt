@@ -248,6 +248,15 @@ fun PlayerOverlay(
                     if (it.type == KeyEventType.KeyUp) onClose()
                     return@onPreviewKeyEvent true
                 }
+                // Play/pause works whatever is on screen.
+                if (it.key == Key.MediaPlayPause || it.key == Key.MediaPlay || it.key == Key.MediaPause) {
+                    if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) {
+                        lastKey[0] = System.currentTimeMillis()
+                        playback.mediaKey()
+                        if (panel == PlayerPanel.None) infoTick++
+                    }
+                    return@onPreviewKeyEvent true
+                }
                 // Any key while a panel is open keeps the controls from hiding; channel keys always zap.
                 if (it.type == KeyEventType.KeyDown) {
                     lastKey[0] = System.currentTimeMillis()
@@ -298,11 +307,6 @@ fun PlayerOverlay(
                         }
                         key == Key.Menu -> {
                             panel = PlayerPanel.Controls
-                            true
-                        }
-                        key == Key.MediaPlayPause || key == Key.MediaPlay || key == Key.MediaPause -> {
-                            playback.togglePause()
-                            infoTick++
                             true
                         }
                         key == Key.MediaRewind -> {

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.134
+
+- **TV guide: up and down stay on what's on now.** It used to go to whichever block was nearest, which could be the next programme. Go right to a later time and up and down stay at that time instead.
+- **The guide moves like the channel list:** one highlight that stays still while the channels move under it, for a press or held.
+- **Guide: OK plays the channel in the picture at the top, OK again opens it full screen.** Nothing plays just from resting on a channel any more, and the picture stays on the one you chose while you look around.
+- **Guide: Back goes to now if you've gone to another time, then to the categories.** On channels with catch-up, Left goes into the past, so it no longer reached them.
+- **Pause: the remote's play/pause key works with the controls or a menu open.** It was passed on to the box instead. A key sent twice for one press counts once, and pausing while the TV switches mode is kept.
+- **Pause: the picture is checked.** If it's still going after a pause, Axon stops it, and Stream info says so under Last pause.
+
 ## 0.99.133
 
 - **No more jiggle in the channel list.** A single press of Up or Down now moves the channels under a highlight that stays still, the same as holding does. Before, the highlight dropped a row and was pulled back each time.
