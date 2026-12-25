@@ -116,6 +116,9 @@ fun LiveScreen(
     var focusedCategory by remember { mutableStateOf<CategoryKey?>(null) }
     val categoryFocus = remember { FocusRequester() }
     val channelMemory = rememberFocusMemory()
+    val pivotPx = with(androidx.compose.ui.platform.LocalDensity.current) { ChannelPivot.toPx() }
+    // Up or Down held: the list runs under a highlight that stays put.
+    val glide = remember(listState, channelMemory, pivotPx) { ListGlide(listState, channelMemory, coroutines, pivotPx) }
     var handledTick by remember { mutableIntStateOf(focusTick) }
     // In the channel list, the categories slide away and the list takes their room (more of the guide).
     var wide by remember { mutableStateOf(false) }
@@ -363,7 +366,7 @@ fun LiveScreen(
                 }
             }
 
-            Box(Modifier.weight(1f)) {
+            Box(Modifier.weight(1f).glideHighlight(glide, side = 6.dp, corner = 11.dp)) {
                 // Focus walks down to the third row or so, then the list glides under it, at an even pace while held.
                 PivotScrolling(ChannelPivot) {
                 LazyColumn(
@@ -394,6 +397,7 @@ fun LiveScreen(
                                     else -> return@onPreviewKeyEvent false
                                 }
                             }
+                            if (glide.onKey(e)) return@onPreviewKeyEvent true
                             when (e.key) {
                                 // Left from the channels brings the categories back.
                                 Key.DirectionLeft -> {
@@ -438,8 +442,16 @@ fun LiveScreen(
                                 pendingFocusIndex = null
                             }
                         }
+                        // Landed on before it was read: it's the one you're on as soon as it's there.
+                        LaunchedEffect(row?.channel?.streamUrl) {
+                            if (row != null && channelsFocused && channelMemory.last == index && focusedRow?.channel?.streamUrl != row.channel.streamUrl) {
+                                focusedRow = row
+                                vm.lastChannelUrl = row.channel.streamUrl
+                            }
+                        }
                         ChannelItem(
                             modifier = Modifier.rememberFocus(channelMemory, index),
+                            glide = glide,
                             row = row,
                             wide = wide,
                             moving = row != null && row.channel.streamUrl == moving,
@@ -541,6 +553,7 @@ internal fun com.zapp.tv.data.Scope.title(categories: List<CategoryItem>): Strin
 @Composable
 private fun ChannelItem(
     modifier: Modifier,
+    glide: ListGlide,
     row: ChannelRow?,
     wide: Boolean,
     moving: Boolean,
@@ -552,19 +565,18 @@ private fun ChannelItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    FocusSurface(
+    ListRow(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier
             .fillMaxWidth()
             .height(if (wide) WideRowHeight else RowHeight),
         focusRequester = focusRequester,
-        onFocusChange = { if (it) onFocus() },
-        shape = RoundedCornerShape(11.dp),
-        focusScale = if (wide) 1.015f else 1.025f,
+        onFocus = onFocus,
+        glide = glide,
         restColor = if (moving) ZappColors.GlassHigh else Color.Transparent,
     ) { focused ->
-        if (row == null) return@FocusSurface
+        if (row == null) return@ListRow
         Row(
             Modifier
                 .fillMaxSize()
@@ -583,7 +595,7 @@ private fun ChannelItem(
                     modifier = Modifier.width(34.dp),
                 )
             }
-            LogoTile(url = row.channel.logo, fallback = row.channel.name, size = 34.dp, onLight = focused)
+            LogoTile(url = row.channel.logo, fallback = row.channel.name, size = 34.dp, onLight = focused, quick = true)
             Spacer(Modifier.width(11.dp))
             if (wide) {
                 WideChannelText(row, focused, moving, playing, now, timeFormat)

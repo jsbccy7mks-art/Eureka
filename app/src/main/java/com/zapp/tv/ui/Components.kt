@@ -1,5 +1,6 @@
 package com.zapp.tv.ui
 
+import coil3.request.crossfade
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -849,8 +850,11 @@ fun LogoTile(
     size: Dp,
     modifier: Modifier = Modifier,
     onLight: Boolean = false,
+    /** Long lists: the logo is simply there once it's loaded, without fading in. */
+    quick: Boolean = false,
 ) {
     var loaded by remember(url) { mutableStateOf(false) }
+    val context = LocalContext.current
     Box(
         modifier = modifier
             .size(size)
@@ -868,7 +872,7 @@ fun LogoTile(
         }
         if (!url.isNullOrBlank()) {
             AsyncImage(
-                model = url,
+                model = if (quick) remember(url) { coil3.request.ImageRequest.Builder(context).data(url).crossfade(false).build() } else url,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 onSuccess = { loaded = true },
@@ -887,21 +891,22 @@ fun barColors(): List<Color> =
 @Composable
 fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, track: Color = ZappColors.Line, fill: Color = Color.Unspecified, thickness: androidx.compose.ui.unit.Dp = LookState.lineThickness) {
     // No colour given: the theme's gradient, like the focus ring.
-    val brush = if (fill == Color.Unspecified) Brush.horizontalGradient(barColors()) else SolidColor(fill)
+    // Drawn in one go (there's one in every row of the long lists).
+    val colors = if (fill == Color.Unspecified) barColors() else null
+    val part = fraction.coerceIn(0f, 1f)
     Box(
         modifier
             .height(thickness)
-            .clip(RoundedCornerShape(50))
-            .background(track),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                .height(thickness)
-                .clip(RoundedCornerShape(50))
-                .background(brush),
-        )
-    }
+            .drawBehind {
+                val round = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
+                drawRoundRect(track, cornerRadius = round)
+                val w = size.width * part
+                if (w <= 0f) return@drawBehind
+                val done = androidx.compose.ui.geometry.Size(w, size.height)
+                if (colors != null) drawRoundRect(Brush.horizontalGradient(colors, 0f, w), size = done, cornerRadius = round)
+                else drawRoundRect(fill, size = done, cornerRadius = round)
+            },
+    )
 }
 
 /** Remote button hint, e.g. [OK] Watch. */

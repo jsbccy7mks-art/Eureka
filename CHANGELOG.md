@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.132
+
+- **Holding Up or Down in the channel list glides.** The highlight stays where it is and the channels run under it at a steady speed, a little faster the longer you hold, then settle on a channel when you let go. Before, the highlight jumped a row at a time and the list kept catching up with it.
+- Channel rows are much lighter to draw, so new ones appearing no longer hold the list up.
+
 ## 0.99.131
 
 - **Smoother channel list.** Moving through channels now only moves the list: the preview and programme details follow once you stop. The list glides at an even pace while you hold Down, and channels are read further ahead so rows are less likely to be blank.
