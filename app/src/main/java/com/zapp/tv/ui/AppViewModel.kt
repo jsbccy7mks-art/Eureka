@@ -598,6 +598,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 Backstage.quietly {
                     for (e in due) {
                         if (Backstage.film) break // The rest next time round.
+                        while (Motion.moving) delay(300)
                         findInGuide(e)
                     }
                 }
@@ -837,6 +838,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             while (true) {
                 delay(60_000)
                 Backstage.awaitNoFilm(settleMs = 0)
+                // Not under your thumb: the list is read again once you've stopped moving.
+                while (Motion.moving) delay(300)
                 repo.refreshNowPlaying()
             }
         }

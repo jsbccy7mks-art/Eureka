@@ -57,8 +57,9 @@ data class CountryCount(val country: String?, val total: Int)
 /** A channel that the tagging rules haven't been applied to yet, with the title of its group. */
 data class UntaggedChannel(val id: Long, val name: String, val groupName: String?)
 
+// Only from the last day: a channel with catch-up has days of past programmes, which mustn't be gone through for every row.
 private const val NOW_FILTER =
-    "p.playlistId = c.playlistId AND p.channelEpgId = c.epgId AND p.start <= :now AND p.stop > :now " +
+    "p.playlistId = c.playlistId AND p.channelEpgId = c.epgId AND p.start <= :now AND p.start > :now - 86400000 AND p.stop > :now " +
         "ORDER BY p.start DESC LIMIT 1"
 
 private const val NEXT_FILTER =
@@ -375,7 +376,7 @@ interface ProgrammeDao {
         "SELECT p.id AS programmeId, p.title AS title, p.start AS start, p.stop AS stop, p.icon AS icon, " +
             "c.id AS channelId, c.name AS channelName, c.logo AS channelLogo " +
             "FROM programmes p INNER JOIN channels c ON c.playlistId = p.playlistId AND c.epgId = p.channelEpgId " +
-            "WHERE p.playlistId > 0 AND p.stop > :now AND p.title LIKE '%' || :query || '%' " +
+            "WHERE p.playlistId > 0 AND p.stop > :now AND p.start > :now - 86400000 AND p.title LIKE '%' || :query || '%' " +
             "GROUP BY p.id ORDER BY p.start LIMIT :limit",
     )
     suspend fun search(query: String, now: Long, limit: Int): List<ProgrammeHit>
@@ -385,7 +386,7 @@ interface ProgrammeDao {
         "SELECT p.id AS programmeId, p.title AS title, p.start AS start, p.stop AS stop, p.icon AS icon, " +
             "c.id AS channelId, c.name AS channelName, c.logo AS channelLogo " +
             "FROM programmes p INNER JOIN channels c ON c.playlistId = p.playlistId AND c.epgId = p.channelEpgId " +
-            "WHERE p.playlistId > 0 AND p.stop > :from AND p.start < :to AND p.title LIKE '%' || :query || '%' " +
+            "WHERE p.playlistId > 0 AND p.stop > :from AND p.start > :from - 86400000 AND p.start < :to AND p.title LIKE '%' || :query || '%' " +
             "GROUP BY p.id ORDER BY p.start LIMIT :limit",
     )
     suspend fun searchBetween(query: String, from: Long, to: Long, limit: Int): List<ProgrammeHit>

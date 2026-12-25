@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.131
+
+- **Smoother channel list.** Moving through channels now only moves the list: the preview and programme details follow once you stop. The list glides at an even pace while you hold Down, and channels are read further ahead so rows are less likely to be blank.
+- Fixed: keeping days of past programmes for catch-up (0.99.130) made channel lists slower to read.
+- Background guide work waits while you're moving around.
+
 ## 0.99.130
 
 - **Catch-up goes back the whole way.** Channels marked 3d (or any other number, up to 7 days) can be gone through in the TV guide for all of those days. Before, the guide only kept the last few hours, so there was nothing older to choose.

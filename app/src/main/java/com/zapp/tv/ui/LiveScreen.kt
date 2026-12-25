@@ -66,6 +66,7 @@ import com.zapp.tv.data.FAVORITES
 import com.zapp.tv.data.RECENT
 import com.zapp.tv.data.Programme
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -73,6 +74,7 @@ private data class CategoryKey(val id: Long?)
 
 private val RowHeight = 50.dp
 private val WideRowHeight = 56.dp
+private val ChannelPivot = 181.dp // three wide rows down
 
 @Composable
 fun LiveScreen(
@@ -95,6 +97,18 @@ fun LiveScreen(
     val coroutines = rememberCoroutineScope()
 
     var focusedRow by remember { mutableStateOf<ChannelRow?>(null) }
+    // The channel you've come to rest on: what the preview side shows. Moving through the list only moves the list;
+    // the rest of the page follows a moment after.
+    var restedRow by remember { mutableStateOf<ChannelRow?>(null) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { focusedRow }.collectLatest { r ->
+            if (restedRow != null) {
+                delay(120)
+                while (Motion.held) delay(60)
+            }
+            restedRow = r
+        }
+    }
     var focusedIndex by remember { mutableIntStateOf(-1) }
     var pendingFocusUrl by remember { mutableStateOf<String?>(null) }
     // After a move: the place the moved channel lands in (only that row takes focus).
@@ -187,8 +201,8 @@ fun LiveScreen(
     // channel plays that one instead, and OK on the one playing opens it full screen. Coming in with
     // nothing playing, the channel you land on starts.
     var previewStarted by remember { mutableStateOf(false) }
-    LaunchedEffect(focusedRow?.channel?.streamUrl, vm.settings.preview) {
-        val row = focusedRow ?: return@LaunchedEffect
+    LaunchedEffect(restedRow?.channel?.streamUrl, vm.settings.preview) {
+        val row = restedRow ?: return@LaunchedEffect
         if (!vm.settings.preview || previewStarted) return@LaunchedEffect
         previewStarted = true
         if (playback.channel == null) {
@@ -260,8 +274,8 @@ fun LiveScreen(
     }
 
     // What's on the channel you're resting on (now and the next few), for the preview.
-    val programmes by produceState(emptyList<Programme>(), focusedRow?.channel?.streamUrl, now / 60_000) {
-        value = focusedRow?.let { vm.nowNext(it.channel) } ?: emptyList()
+    val programmes by produceState(emptyList<Programme>(), restedRow?.channel?.streamUrl, now / 60_000) {
+        value = restedRow?.let { vm.nowNext(it.channel) } ?: emptyList()
     }
     val canMove = scope.canReorder
     // No picture behind the page (it was a lot for the box to draw beside the video): the theme's own glow only.
@@ -350,6 +364,8 @@ fun LiveScreen(
             }
 
             Box(Modifier.weight(1f)) {
+                // Focus walks down to the third row or so, then the list glides under it, at an even pace while held.
+                PivotScrolling(ChannelPivot) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -448,6 +464,7 @@ fun LiveScreen(
                         )
                     }
                 }
+                }
 
                 if (rows.itemCount == 0 && rows.loadState.refresh is LoadState.NotLoading) {
                     Text(
@@ -474,7 +491,7 @@ fun LiveScreen(
         PreviewPane(
             vm = vm,
             playback = playback,
-            row = focusedRow,
+            row = restedRow,
             programmes = programmes,
             now = now,
             timeFormat = timeFormat,
@@ -611,7 +628,7 @@ private fun ChannelName(row: ChannelRow, focused: Boolean, playing: Boolean, mod
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )
-    qualityBadge(row.channel.name)?.let { q ->
+    remember(row.channel.name) { qualityBadge(row.channel.name) }?.let { q ->
         Spacer(Modifier.width(6.dp))
         QualityPill(q, focused)
     }
@@ -853,9 +870,11 @@ private fun PreviewPane(
     }
 }
 
+private val NotWord = Regex("[^A-Z0-9]+")
+
 /** UHD, FHD, HD or SD from a channel's name ("Sky Sports UHD", "BBC One FHD", "ITV 4K"). */
 fun qualityBadge(name: String): String? {
-    val n = " " + name.uppercase().replace(Regex("[^A-Z0-9]+"), " ") + " "
+    val n = " " + name.uppercase().replace(NotWord, " ") + " "
     return when {
         " UHD " in n || " 4K " in n || " 2160P " in n -> "UHD"
         " FHD " in n || " 1080P " in n || " FULLHD " in n || " FULL HD " in n -> "FHD"

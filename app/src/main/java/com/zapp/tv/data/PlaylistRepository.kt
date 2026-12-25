@@ -154,7 +154,7 @@ class PlaylistRepository(
         Pager(
             PagingConfig(
                 pageSize = 50,
-                prefetchDistance = 50,
+                prefetchDistance = 100,
                 initialLoadSize = 100,
                 enablePlaceholders = true,
                 jumpThreshold = 150,
