@@ -1455,8 +1455,11 @@ internal fun LiveTabsHeader(tab: String, guideStatus: String?, films: Boolean, t
         Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) {
             if (guideStatus != null) Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = ZappColors.Dim, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(guideStatus, color = ZappColors.Dim, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // (With Movies and Series there's no room for the words.)
+                if (!films) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(guideStatus, color = ZappColors.Dim, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                }
                 Spacer(Modifier.width(14.dp))
             }
         }

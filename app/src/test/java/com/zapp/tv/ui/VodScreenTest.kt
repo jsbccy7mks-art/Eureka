@@ -113,7 +113,7 @@ class VodScreenTest {
         val all = texts()
         fun at(text: String) = all.firstOrNull { it.first == text }?.second ?: throw AssertionError("no \"$text\" in ${all.map { it.first }}")
         // The line of tabs, left to right, with the clock still on screen.
-        val tabs = listOf("Live TV", "Channels", "Guide", "Movies", "Series", "Sports", "Playlists", "Updating guide").map { at(it) }
+        val tabs = listOf("Live TV", "Channels", "Guide", "Movies", "Series", "Sports", "Playlists").map { at(it) }
         tabs.zipWithNext { a, b -> assertTrue("$a $b in $tabs", a.right <= b.left && b.width > 20) }
         val clock = all.last { Regex("\\d{1,2}[:.]\\d\\d.*").matches(it.first) }.second
         assertTrue("$clock", clock.left >= tabs.last().right && clock.right <= 960 && clock.height in 10f..30f)
