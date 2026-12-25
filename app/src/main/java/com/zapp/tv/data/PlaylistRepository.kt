@@ -1186,7 +1186,7 @@ class PlaylistRepository(
             }
 
             db.withTransaction {
-                val firsts = programmeDao.stagedFirsts(playlistId).associate { it.id to it.first }
+                val firsts = programmeDao.stagedFirsts(playlistId).associate { it.id to it.begins }
                 for ((key, d) in back) programmeDao.keepPast(playlistId, key, CatchupGaps.oldest(d, now), firsts[key] ?: now)
                 programmeDao.deleteForPlaylist(playlistId)
                 programmeDao.promoteStaging(playlistId)

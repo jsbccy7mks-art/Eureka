@@ -17,7 +17,7 @@ data class CategoryCount(val categoryId: Long?, val total: Int)
 data class GuideRow(val id: Long, val name: String, val streamUrl: String, val epgId: String?, val ownEpgId: String?, val tagCountry: String?, val catchupDays: Int)
 
 /** When the first programme of a guide id starts. */
-data class GuideFirst(val id: String, val first: Long)
+data class GuideFirst(val id: String, val begins: Long)
 
 data class GuideCoverage(val country: String?, val total: Int, val filled: Int)
 
@@ -422,7 +422,7 @@ interface ProgrammeDao {
     )
     suspend fun keepOldOwn(playlistId: Long, now: Long)
 
-    @Query("SELECT channelEpgId AS id, MIN(start) AS first FROM programmes_staging WHERE playlistId = :playlistId GROUP BY channelEpgId")
+    @Query("SELECT channelEpgId AS id, MIN(start) AS begins FROM programmes_staging WHERE playlistId = :playlistId GROUP BY channelEpgId")
     suspend fun stagedFirsts(playlistId: Long): List<GuideFirst>
 
     /** For channels with catch-up: what was on before the new guide begins ([until]) stays, back to [from]. */
