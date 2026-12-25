@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.128
+
+- **Sports finds your channels ahead of time.** After each guide update, Axon looks up every match and fight you follow for the next two weeks and keeps the answers, so the channel is already on the card and OK doesn't make you wait. Each one is checked again in the hour before it starts.
+- **Up next catches up as soon as you finish an episode**, even when the next one isn't out yet: it then says Tomorrow, In 5 days or the date.
+- **Double bills:** when two episodes come out together and you've watched the first, the second shows as ready, even if its listed date is a day behind (Harry Potter on Christmas Day).
+
 ## 0.99.127
 
 - **Up next catches up as soon as you finish an episode**, even when the next one isn't out yet: it then says Tomorrow, In 5 days or the date. Before, it could stay as it was until Home was loaded again.

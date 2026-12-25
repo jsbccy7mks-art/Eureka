@@ -565,10 +565,11 @@ fun rememberCrestColor(url: String?): Color? {
 /** Where a match is on in your TV guide, for showing the channel on its card. */
 @Composable
 fun rememberGuideHit(vm: AppViewModel, e: SportEvent): ProgrammeHit? {
-    val hit by produceState<ProgrammeHit?>(null, e.id) {
-        value = if (e.finished) null else vm.channelsFor(e).firstOrNull()
-    }
-    return hit
+    if (e.finished) return null
+    val saved = vm.savedHits(e)
+    // Only when it hasn't been found ahead of time (just followed, or the guide is new).
+    LaunchedEffect(e.id, saved == null) { if (saved == null) vm.channelsFor(e) }
+    return saved?.firstOrNull()
 }
 
 /** A softly pulsing red dot for matches in play. */

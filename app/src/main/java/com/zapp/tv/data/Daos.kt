@@ -377,6 +377,16 @@ interface ProgrammeDao {
     )
     suspend fun search(query: String, now: Long, limit: Int): List<ProgrammeHit>
 
+    /** The same, for programmes on at some point between two times. */
+    @Query(
+        "SELECT p.id AS programmeId, p.title AS title, p.start AS start, p.stop AS stop, p.icon AS icon, " +
+            "c.id AS channelId, c.name AS channelName, c.logo AS channelLogo " +
+            "FROM programmes p INNER JOIN channels c ON c.playlistId = p.playlistId AND c.epgId = p.channelEpgId " +
+            "WHERE p.playlistId > 0 AND p.stop > :from AND p.start < :to AND p.title LIKE '%' || :query || '%' " +
+            "GROUP BY p.id ORDER BY p.start LIMIT :limit",
+    )
+    suspend fun searchBetween(query: String, from: Long, to: Long, limit: Int): List<ProgrammeHit>
+
     @Query("SELECT COUNT(*) FROM programmes WHERE playlistId = :playlistId")
     suspend fun count(playlistId: Long): Int
 

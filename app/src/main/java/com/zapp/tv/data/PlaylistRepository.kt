@@ -353,7 +353,7 @@ class PlaylistRepository(
         val names = listOfNotNull(home, away).map { short(it) }.filter { it.length >= 3 }
         if (names.isEmpty()) return emptyList()
         val window = (start - 45 * 60_000L)..(start + 45 * 60_000L)
-        val hits = names.flatMap { n -> db.programmeDao().search(n, start - 3 * 3_600_000L, 80) }
+        val hits = names.flatMap { n -> db.programmeDao().searchBetween(n, start - 3 * 3_600_000L, start + 45 * 60_000L + 1, 80) }
             .filter { it.start in window || (it.start <= start && it.stop > start + 10 * 60_000L) }
             .distinctBy { it.channelId }
         val both = hits.filter { h -> names.all { h.title.contains(it, ignoreCase = true) } }
@@ -369,7 +369,7 @@ class PlaylistRepository(
     suspend fun channelsForFight(surnames: List<String>, event: String?, start: Long): List<ProgrammeHit> {
         val from = start - 2 * 3_600_000L
         val to = start + 7 * 3_600_000L
-        suspend fun search(q: String) = db.programmeDao().search(q, from, 80).filter { it.stop > from && it.start < to }
+        suspend fun search(q: String) = db.programmeDao().searchBetween(q, from, to, 80)
         val names = surnames.filter { it.length >= 3 }.distinct()
         val words = listOf("ufc", "boxing", "fight", "mma")
         val named = names.flatMap { search(it) }.distinctBy { it.programmeId }

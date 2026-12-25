@@ -462,6 +462,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 refreshTables()
                 refreshGoals()
                 refreshListed(force)
+                matchGuide()
             } finally {
                 fixturesLoading = false
             }
@@ -539,14 +540,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         refreshSports(force = true)
     }
 
-    /** Channels in your guide showing this match. */
-    private val guideHits = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<com.zapp.tv.data.ProgrammeHit>>>()
+    /** Which channels your guide has for what's coming up: worked out after each guide update and kept, so cards know at once. */
+    private var guideMatches by mutableStateOf(com.zapp.tv.data.GuideMatches())
+    private val guideMatchesFile = File(zapp.filesDir, "guide_matches.json")
+    private val guideMatchesLoaded = viewModelScope.launch {
+        val had = withContext(Dispatchers.IO) { runCatching { guideMatchesFile.readText() }.getOrNull() } ?: return@launch
+        guideMatches = com.zapp.tv.data.GuideMatches.fromJson(had).trimmed(System.currentTimeMillis())
+    }
 
-    /** Where a match is on in your TV guide (kept for 10 minutes, so cards can show the channel cheaply). */
+    /** The channels already found for this one; null when nobody has looked yet. */
+    fun savedHits(e: com.zapp.tv.data.SportEvent): List<com.zapp.tv.data.ProgrammeHit>? = guideMatches.ready(e.id, e.start, System.currentTimeMillis())
+
+    /** Where a match is on in your TV guide: what's saved, or a look now if there's nothing saved (or its channel has gone). */
     suspend fun channelsFor(e: com.zapp.tv.data.SportEvent): List<com.zapp.tv.data.ProgrammeHit> {
-        val now = System.currentTimeMillis()
-        guideHits[e.id]?.let { (at, hits) -> if (now - at < 10 * 60_000L) return hits }
-        val hits = runCatching {
+        guideMatchesLoaded.join()
+        savedHits(e)?.let { hits -> if (hits.isEmpty() || repo.channel(hits[0].channelId) != null) return hits }
+        return findInGuide(e)
+    }
+
+    private suspend fun findInGuide(e: com.zapp.tv.data.SportEvent): List<com.zapp.tv.data.ProgrammeHit> {
+        val asked = System.currentTimeMillis()
+        val hits = try {
             if (e.fight) {
                 val pair = if (e.home != null && e.away != null) e.home to e.away else com.zapp.tv.data.Sports.fighters(e.title)
                 val surnames = listOfNotNull(pair?.first, pair?.second).mapNotNull { com.zapp.tv.data.Sports.surname(it) }
@@ -554,9 +568,57 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             } else {
                 repo.channelsFor(e.home, e.away, e.start)
             }
-        }.getOrDefault(emptyList())
-        guideHits[e.id] = now to hits
+        } catch (x: CancellationException) {
+            throw x
+        } catch (x: Exception) {
+            return emptyList()
+        }
+        guideMatches = guideMatches.with(e.id, com.zapp.tv.data.SavedMatch(e.start, asked, hits))
         return hits
+    }
+
+    private var matchJob: kotlinx.coroutines.Job? = null
+    private var matchAgain = false
+
+    /**
+     * Finds everything coming up that hasn't been looked for since the guide last changed (and again within
+     * an hour of its start), soonest first, in quiet moments, then saves it all.
+     */
+    private fun matchGuide() {
+        matchAgain = true
+        if (matchJob?.isActive == true) return
+        matchJob = viewModelScope.launch {
+            guideMatchesLoaded.join()
+            while (matchAgain) {
+                matchAgain = false
+                val now = System.currentTimeMillis()
+                val due = (fights + fixtures).distinctBy { it.id }
+                    .filter { !it.finished && !it.off && it.start < now + 14 * 86_400_000L && guideMatches.due(it.id, it.start, now) }.sortedBy { it.start }
+                if (due.isEmpty()) continue
+                Backstage.quietly {
+                    for (e in due) {
+                        if (Backstage.film) break // The rest next time round.
+                        findInGuide(e)
+                    }
+                }
+                val text = guideMatches.trimmed(now).toJson()
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val part = File(guideMatchesFile.path + ".part")
+                        part.writeText(text)
+                        part.renameTo(guideMatchesFile)
+                    }
+                }
+            }
+        }
+    }
+
+    /** The guide or the channels have changed: everything is looked for again. */
+    private suspend fun guideChanged() {
+        guideMatchesLoaded.join()
+        guideMatches = guideMatches.copy(guideAt = System.currentTimeMillis())
+        refreshSports()
+        matchGuide()
     }
 
     /**
@@ -761,6 +823,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                     if (changed) settings.guideRules = GUIDE_RULES
                 }
                 delay(30 * 60_000L)
+            }
+        }
+        // Matches and fights about to start are looked for in the guide once more.
+        viewModelScope.launch {
+            while (true) {
+                delay(5 * 60_000L)
+                matchGuide()
             }
         }
         // Keep "now playing" titles current.
@@ -1090,6 +1159,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 }
             }
             repo.refreshNowPlaying()
+            guideChanged()
         }
     }
 
