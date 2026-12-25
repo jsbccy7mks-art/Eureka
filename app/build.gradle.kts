@@ -53,6 +53,8 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // What went wrong in a test, in full, in the build's log.
+        unitTests.all { it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
     }
     // The release lint pass ran beside R8 and slowed every build by a minute or more; the tests cover the app instead.
     lint {

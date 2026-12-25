@@ -30,6 +30,8 @@ import org.robolectric.annotation.Config
 
 /** Moving around Live TV's Movies page with the remote: OK tells which card has focus. */
 @RunWith(RobolectricTestRunner::class)
+// (Real letters, so what's measured is what a TV would show.)
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w960dp-h540dp-xhdpi")
 class VodScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
@@ -112,7 +114,7 @@ class VodScreenTest {
         fun at(text: String) = all.firstOrNull { it.first == text }?.second ?: throw AssertionError("no \"$text\" in ${all.map { it.first }}")
         // The line of tabs, left to right, with the clock still on screen.
         val tabs = listOf("Live TV", "Channels", "Guide", "Movies", "Series", "Sports", "Playlists", "Updating guide").map { at(it) }
-        tabs.zipWithNext { a, b -> assertTrue("$a $b", a.right <= b.left && b.width > 20) }
+        tabs.zipWithNext { a, b -> assertTrue("$a $b in $tabs", a.right <= b.left && b.width > 20) }
         val clock = all.last { Regex("\\d{1,2}[:.]\\d\\d.*").matches(it.first) }.second
         assertTrue("$clock", clock.left >= tabs.last().right && clock.right <= 960 && clock.height in 10f..30f)
         // The header: its small label under the tabs, clear of the categories; its story above the first row.
