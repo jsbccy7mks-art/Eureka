@@ -189,10 +189,11 @@ fun SourcesOverlay(
     fun lighterPick(): StreamItem? = all.firstOrNull { isLighter(it) && it.addonName == lighter?.addon } ?: all.firstOrNull { isLighter(it) }
 
     // Autoplay: wait briefly for the add-ons to answer, then take the first playable source.
+    // (Once only: this looks again as each add-on answers and after a few seconds' wait, and picking again while the
+    // film was starting threw that start away, showed the list for a moment and began again.)
     LaunchedEffect(autoPlay, finished, batches.size, waited) {
-        if (!autoPlay) return@LaunchedEffect
+        if (!autoPlay || picked) return@LaunchedEffect
         if (lighter != null) {
-            if (picked) return@LaunchedEffect
             val firstDone = sorted.firstOrNull()?.addonName == order.firstOrNull { name -> addons.any { it.manifest.name == name && it.addon.enabled } }
             val same = all.firstOrNull { isLighter(it) && it.addonName == lighter.addon }
             when {
@@ -225,6 +226,7 @@ fun SourcesOverlay(
     LaunchedEffect(autoPlay) {
         if (autoPlay) {
             delay(12_000)
+            if (picked) return@LaunchedEffect
             if (lighter != null) lighterPick()?.let { pick(it) } ?: run { noLighter = true }
             else bestPlayable()?.let { pick(it) }
             autoPlay = false
@@ -232,6 +234,14 @@ fun SourcesOverlay(
     }
     val resolving = mvm.resolving
     LaunchedEffect(resolving) { if (resolving == null && picked) autoPlay = false }
+    // The start stopped without opening the player: the list.
+    var began by remember { mutableStateOf(false) }
+    LaunchedEffect(starting) {
+        if (starting) began = true else if (began && picked) {
+            delay(300)
+            autoPlay = false
+        }
+    }
     // The list's first row is built when the list is first laid out, a moment after this runs (at once when
     // the sources were fetched earlier, as from the player): so a single request found nothing to focus and
     // the remote was left on a page behind. Ask again until something here has focus.
@@ -251,7 +261,17 @@ fun SourcesOverlay(
     // Also while a picked version is starting (the TV switching, the subtitles): the list never shows
     // between the starting screen and the player. A start that fails comes back here to the list.
     val startingNow = picked && starting
-    if (autoPlay || resolving != null || startingNow) {
+    val busy = autoPlay || resolving != null || startingNow
+    // Between one part of the start and the next there can be a moment with neither: the list only comes back when
+    // the start has really stopped.
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(busy) {
+        if (busy) held = true else {
+            delay(300)
+            held = false
+        }
+    }
+    if (busy || (picked && held)) {
         Box(Modifier.fillMaxSize().trapFocus()) {
             StartingScreen(
                 background = request.meta.background ?: request.video?.thumbnail ?: request.meta.poster,
@@ -259,7 +279,7 @@ fun SourcesOverlay(
                 subtitle = request.episodeLabel,
                 status = resolving ?: attemptNote(request),
             )
-            if (resolving == null && !startingNow) {
+            if (resolving == null && !picked) {
                 val stop = remember { FocusRequester() }
                 LaunchedEffect(Unit) { stop.tryRequest() }
                 Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp)) {

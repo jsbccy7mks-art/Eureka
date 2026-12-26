@@ -1018,9 +1018,11 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Turns a torrent source into a playable link through the connected debrid service(s). */
     private var resolveJob: kotlinx.coroutines.Job? = null
+    private var resolveTurn = 0
 
     /** Backing out while a debrid link is being fetched: stop waiting for it (it won't start the film). */
     fun cancelResolve() {
+        resolveTurn++
         resolveJob?.cancel()
         resolveJob = null
         resolving = null
@@ -1032,6 +1034,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         readyLinks[linkKey(stream)]?.takeIf { System.currentTimeMillis() - it.second < 10 * 60_000L }?.let { return onReady(it.first) }
         // A newer request replaces one still waiting (it may never answer).
         resolveJob?.cancel()
+        val turn = ++resolveTurn
         resolving = "Getting it from ${debrid.order(stream.resolveService).firstOrNull()?.name ?: "your debrid service"}…"
         resolveJob = viewModelScope.launch {
             try {
@@ -1043,7 +1046,8 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 onError(e.message ?: "Couldn't play this source.")
             } finally {
-                resolving = null
+                // (Not when a newer one has taken over: the words on screen are its own.)
+                if (turn == resolveTurn) resolving = null
             }
         }
     }

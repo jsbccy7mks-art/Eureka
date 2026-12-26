@@ -340,6 +340,8 @@ fun ZappRoot(vm: AppViewModel) {
     // opening the player after you've left.
     val startGen = remember { intArrayOf(0) }
     var startJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    /** Counts the starts, so one that has given way to another doesn't tidy up after itself on top of the new one. */
+    val startTurn = remember { intArrayOf(0) }
 
     /** Backing out while a film is starting: everything about that start stops. */
     fun cancelStart() {
@@ -426,6 +428,7 @@ fun ZappRoot(vm: AppViewModel) {
         // A start still under way (it may have got stuck) gives way to this one.
         startJob?.cancel()
         starting = true
+        val turn = ++startTurn[0]
         startJob = coroutineScope.launch {
           try {
             // The file's own details (hash, size, name) go to the subtitle add-ons, so they can put the
@@ -504,8 +507,10 @@ fun ZappRoot(vm: AppViewModel) {
           } finally {
             // Always cleared, however the start ended (before, one that failed half way blocked every
             // film after it until the app was restarted).
-            starting = false
-            if (gen != startGen[0] || mvm.resolving == "") mvm.showStarting(null)
+            if (turn == startTurn[0]) {
+                starting = false
+                if (gen != startGen[0] || mvm.resolving == "") mvm.showStarting(null)
+            }
           }
         }
     }

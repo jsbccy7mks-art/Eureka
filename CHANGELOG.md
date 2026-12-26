@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.99.141
+
+- **The list of sources no longer flashes up when you press Play or Resume.** Axon went on choosing a source after it had already chosen one: each time another add-on answered, and again after six and twelve seconds. That threw away the start it was in the middle of, showed the list for a moment, and began the film again.
+- **Films start sooner** for the same reason: they're only started once. It mattered most when the TV has to switch to the film's frame rate first.
+- If a film can't start, you still get the list.
+
 ## 0.99.140
 
 - **New series could miss a big new title, as it did with Harry Potter.** One that TMDB hasn't linked to IMDb yet, which happens with brand-new ones, was left out and could take the whole row with it. Axon now finds it another way, and asks again if TMDB doesn't answer about one.
