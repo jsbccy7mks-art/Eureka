@@ -420,13 +420,13 @@ private class Found {
     var finished by mutableStateOf(false)
 }
 
-private val GridGap = 12.dp
+private val PosterGap = 12.dp
 
 /** How many posters go across a page [width] wide, and how wide each is: about as wide as in a row, filling the page edge to edge. */
 internal fun posterFit(width: Dp): Pair<Int, Dp> {
     val room = width - RowInset * 2
-    val across = ((room + GridGap) / (cardWidth(1, false) * 0.88f + GridGap)).toInt().coerceAtLeast(1)
-    return across to (room - GridGap * (across - 1)) / across
+    val across = ((room + PosterGap) / (cardWidth(1, false) * 0.88f + PosterGap)).toInt().coerceAtLeast(1)
+    return across to (room - PosterGap * (across - 1)) / across
 }
 
 /** A grid of posters as lines of the page's own list, so only the ones near you are there however far down you go. */
@@ -446,7 +446,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.posterGrid(
     items(rows.size, key = { "$key:$it" }) { r ->
         Column {
             if (r == 0) RowHeader(title, note)
-            Row(Modifier.padding(start = RowInset), horizontalArrangement = Arrangement.spacedBy(GridGap)) {
+            Row(Modifier.padding(start = RowInset), horizontalArrangement = Arrangement.spacedBy(PosterGap)) {
                 rows[r].forEach { m ->
                     androidx.compose.runtime.key(m.id) {
                         val req = remember { FocusRequester() }
