@@ -1405,7 +1405,7 @@ const D_GENRES = [
   ['Fantasy', 14, 10765, 'Fantasy'], ['History', 36, 10768, 'History'], ['Horror', 27, 0, 'Horror'], ['Mystery', 9648, 9648, 'Mystery'],
   ['Romance', 10749, 0, 'Romance'], ['Science fiction', 878, 10765, 'Sci-Fi'], ['Thriller', 53, 0, 'Thriller'], ['War', 10752, 10768, 'War'], ['Western', 37, 37, 'Western'],
 ];
-const D_SERVICES = [[8, 'Netflix'], [9, 'Prime Video'], [337, 'Disney+'], [350, 'Apple TV+'], [531, 'Paramount+'], [39, 'NOW'], [38, 'BBC iPlayer'], [41, 'ITVX'], [103, 'Channel 4']];
+const D_SERVICES = [[8, 'Netflix'], [9, 'Prime Video'], [337, 'Disney+'], [1899, 'HBO Max'], [350, 'Apple TV+'], [531, 'Paramount+'], [39, 'NOW'], [38, 'BBC iPlayer'], [41, 'ITVX'], [103, 'Channel 4']];
 // The TV's moods: genres to lean towards, genres to keep out, and the one catalogue to use without a TMDB key.
 const MOODS = [
   { id: 'feelgood', name: 'Feel-good', any: [35, 10751, 10402, 16, 10749], none: [27, 53, 80, 10752], cine: 'Comedy' },
@@ -3264,7 +3264,7 @@ $('me').onclick = () => go('#/profiles');
 // ------------------------------------------------------------------ staying up to date
 // A home-screen app keeps showing the page it saved. Each time it opens or comes back, ask for the
 // latest version number (never cached); if it's newer, load the new page once.
-const VERSION = 35;
+const VERSION = 36;
 async function checkForUpdate() {
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });

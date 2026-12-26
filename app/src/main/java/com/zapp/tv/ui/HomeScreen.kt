@@ -182,7 +182,7 @@ fun HomeScreen(
         }
     }
     val newSeriesOn = !kids && layout.any { it.id == NEW_SERIES_ROW && it.on }
-    val justStarted by retrying(emptyList<MediaViewModel.JustStarted>(), newSeriesOn, sinceNewSeries, enough = { it.size >= 8 || !newSeriesOn || !mvm.tmdb.enabled }) {
+    val justStarted by retrying(emptyList<MediaViewModel.JustStarted>(), newSeriesOn, sinceNewSeries, enough = { (it.size >= 8 && mvm.newSeriesWhole) || !newSeriesOn || !mvm.tmdb.enabled }) {
         if (newSeriesOn) mvm.newSeries() else emptyList()
     }
     val newSeries = remember(justStarted) { justStarted.map { it.meta } }

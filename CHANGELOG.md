@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.140
+
+- **New series could miss a big new title, as it did with Harry Potter.** One that TMDB hasn't linked to IMDb yet, which happens with brand-new ones, was left out and could take the whole row with it. Axon now finds it another way, and asks again if TMDB doesn't answer about one.
+- **What everyone is looking at today comes first in New series.** Something that came out yesterday is at the front straight away, before it has climbed TMDB's popularity list.
+- The same fault could empty other rows now and then, such as Hidden gems and the season's row, and hide the cast and episode pictures of new titles. Those are fixed too.
+- **HBO Max in Discover.** It's under Service with the others, and counts in New on your services. It also has its own collection in Collections, Streaming services, and is on the web version's Discover.
+- **Seven posters across in Discover, not six.** When you choose a filter, the posters now fill the page from edge to edge, with no gap on the right.
+- **Smoother going down a long list there.** Only the posters near you are kept on the page; before, every one you'd passed was still being drawn.
+
 ## 0.99.139
 
 - **New series, a new row on Home.** Series that started in the last six weeks, the most popular first, so a big release is there the day it comes out. It's looked up again every three hours.

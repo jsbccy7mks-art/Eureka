@@ -150,9 +150,12 @@ data class TmdbCollection(
  * reviews, recommendations and other work by the cast. Everything else works without it.
  */
 class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
-    private val details = ConcurrentHashMap<String, TmdbDetails?>()
+    private val details = ConcurrentHashMap<String, TmdbDetails>()
+    /** Titles TMDB doesn't have, and when it said so (it may by tomorrow). (These maps can't hold a null: putting one in fails.) */
+    private val without = ConcurrentHashMap<String, Long>()
     private val credits = ConcurrentHashMap<Long, List<TmdbItem>>()
-    private val imdbIds = ConcurrentHashMap<String, String?>()
+    /** IMDb ids by TMDB title; "" when it hasn't got one. */
+    private val imdbIds = ConcurrentHashMap<String, String>()
 
     val enabled: Boolean get() = settings.secret("tmdbKey").isNotBlank()
 
@@ -197,13 +200,16 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
 
     suspend fun details(imdbId: String, type: String): TmdbDetails? = withContext(Dispatchers.IO) {
         val cacheKey = "$type|$imdbId"
-        if (details.containsKey(cacheKey)) return@withContext details[cacheKey]
+        details[cacheKey]?.let { return@withContext it }
+        without[cacheKey]?.let { if (System.currentTimeMillis() - it < 6 * 3_600_000L) return@withContext null }
         val imdb = imdbId.substringBefore(':')
         val found = get("find/$imdb", mapOf("external_source" to "imdb_id")) ?: return@withContext null
         val tv = type == "series"
         val id = (if (tv) found.optJSONArray("tv_results") else found.optJSONArray("movie_results"))?.optJSONObject(0)?.optLong("id")
+            // New ones often aren't linked to IMDb there yet: Stremio's catalogue knows which TMDB title it is.
+            ?: cinemeta("meta/$type/$imdb")?.optJSONObject("meta")?.optLong("moviedb_id")?.takeIf { it > 0 }
             ?: run {
-                details[cacheKey] = null
+                without[cacheKey] = System.currentTimeMillis()
                 return@withContext null
             }
         val kind = if (tv) "tv" else "movie"
@@ -354,8 +360,10 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
     }
 
     /**
-     * Series that began from [from] to [to], the most popular first: those in English, and those in any language that are
-     * on [services] in the UK. Null when TMDB didn't answer (so whoever asked can keep what it had).
+     * Series that began from [from] to [to]: those in English, and those in any language that are on [services] in the UK.
+     * What everyone is looking at today comes first (a series that came out yesterday is there at once, but takes a few
+     * days to climb TMDB's popularity), then the most popular. Null when TMDB didn't answer (so whoever asked can keep
+     * what it had).
      */
     suspend fun newSeries(from: java.time.LocalDate, to: java.time.LocalDate, services: String, page: Int = 1): List<NewSeries>? = withContext(Dispatchers.IO) {
         val p = mapOf(
@@ -367,11 +375,16 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
             mapOf("with_original_language" to "en"),
             mapOf("with_watch_providers" to services, "watch_region" to "GB", "with_watch_monetization_types" to "flatrate|free|ads"),
         ).mapNotNull { get("discover/tv", p + it)?.optJSONArray("results") }
-        if (answers.isEmpty()) return@withContext null
-        answers.flatMap { it.objects() }.distinctBy { it.optLong("id") }.filter { it.str("poster_path").isNotBlank() }.mapNotNull { o ->
-            val day = runCatching { java.time.LocalDate.parse(o.str("first_air_date")) }.getOrNull() ?: return@mapNotNull null
-            NewSeries(item(o, "tv"), day, o.optDouble("popularity").takeIf { !it.isNaN() } ?: 0.0)
-        }.sortedByDescending { it.popularity }
+        val hot = if (page > 1) emptyList() else listOf("day", "week").flatMap { t -> (1..2).flatMap { n -> get("trending/tv/$t", mapOf("page" to n.toString()))?.optJSONArray("results").objects() } }
+        if (answers.isEmpty() && hot.isEmpty()) return@withContext null
+        fun series(o: JSONObject): NewSeries? {
+            val day = runCatching { java.time.LocalDate.parse(o.str("first_air_date")) }.getOrNull()?.takeIf { it in from..to } ?: return null
+            val s = item(o, "tv")
+            return if (s.poster == null || s.genreIds.any { it == 10763 || it == 10767 }) null else NewSeries(s, day, o.optDouble("popularity").takeIf { !it.isNaN() } ?: 0.0)
+        }
+        val popular = answers.flatMap { it.objects() }.mapNotNull { series(it) }.sortedByDescending { it.popularity }
+        val known = popular.mapTo(HashSet()) { it.item.id }
+        (hot.filter { it.str("original_language") == "en" || it.optLong("id") in known }.mapNotNull { series(it) } + popular).distinctBy { it.item.id }
     }
 
     // ---- for the provider's films and series ([VodLibrary]): whole pages at a time, with all that sorting them needs
@@ -755,15 +768,42 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
         url
     }
 
-    /** The IMDb id for a TMDB title, so it can open in Zapp. */
+    /** Whether [imdbId] got an answer about this one (even if it was "none"), rather than no answer at all. */
+    fun imdbAnswered(item: TmdbItem): Boolean = imdbIds.containsKey("${item.type}|${item.id}")
+
+    /** Stremio's own catalogue (no key needed), or null when it doesn't answer. */
+    private fun cinemeta(path: String): JSONObject? = runCatching {
+        http.newCall(Request.Builder().url("https://v3-cinemeta.strem.io/$path.json").build()).execute().use { r -> if (r.isSuccessful) JSONObject(r.body?.string().orEmpty()) else null }
+    }.getOrNull()
+
+    private fun plain(s: String) = s.lowercase().replace("&", "and").replace(Regex("[^\\p{L}\\p{N}]"), "")
+
+    /** The IMDb id Stremio's catalogue has for a TMDB title: "" when it has none, null when it didn't answer. */
+    private fun fromCinemeta(item: TmdbItem): String? {
+        val name = plain(item.name).ifEmpty { return "" }
+        val q = java.net.URLEncoder.encode(item.name, "UTF-8").replace("+", "%20")
+        val found = cinemeta("catalog/${item.type}/top/search=$q")?.optJSONArray("metas") ?: return null
+        for (m in found.objects().filter { plain(it.str("name")) == name && it.str("releaseInfo").take(4) == item.year }.take(3)) {
+            val id = m.str("id").takeIf { it.startsWith("tt") } ?: continue
+            // It says which TMDB title each one is. (If it doesn't, the same name and year will do.)
+            val theirs = cinemeta("meta/${item.type}/$id")?.optJSONObject("meta")?.optLong("moviedb_id") ?: 0L
+            if (theirs == 0L || theirs == item.id) return id
+        }
+        return ""
+    }
+
+    /** The IMDb id for a TMDB title, so it can open in Axon. */
     suspend fun imdbId(item: TmdbItem): String? = withContext(Dispatchers.IO) {
         val key = "${item.type}|${item.id}"
-        if (imdbIds.containsKey(key)) return@withContext imdbIds[key]
+        imdbIds[key]?.let { return@withContext it.ifEmpty { null } }
         // Only a real answer is remembered: a failed request is asked again next time.
         val o = get("${if (item.type == "series") "tv" else "movie"}/${item.id}/external_ids") ?: return@withContext null
-        val id = o.optString("imdb_id").takeIf { it.startsWith("tt") }
+        var id = o.str("imdb_id").takeIf { it.startsWith("tt") }.orEmpty()
+        // A new title can be out before anyone has linked it to IMDb there.
+        val recent = (item.year?.toIntOrNull() ?: 0) >= java.time.LocalDate.now().year - 1
+        if (id.isEmpty() && recent) id = fromCinemeta(item) ?: return@withContext null
         imdbIds[key] = id
-        id
+        id.ifEmpty { null }
     }
 
     private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -33,6 +34,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zapp.tv.addons.MetaPreview
@@ -57,11 +59,11 @@ private val GENRES = listOf(
 )
 
 /** UK streaming services, by TMDB provider id. */
-private val SERVICES = listOf(
-    8 to "Netflix", 9 to "Prime Video", 337 to "Disney+", 350 to "Apple TV+", 531 to "Paramount+",
+internal val UK_SERVICES = listOf(
+    8 to "Netflix", 9 to "Prime Video", 337 to "Disney+", 1899 to "HBO Max", 350 to "Apple TV+", 531 to "Paramount+",
     39 to "NOW", 38 to "BBC iPlayer", 41 to "ITVX", 103 to "Channel 4",
 )
-internal val ALL_SERVICES = SERVICES.joinToString("|") { it.first.toString() }
+internal val ALL_SERVICES = UK_SERVICES.joinToString("|") { it.first.toString() }
 
 private val DECADES = listOf(2020, 2010, 2000, 1990, 1980, 1970)
 private val SORTS = listOf("Popular", "Top rated", "Newest")
@@ -188,7 +190,25 @@ fun DiscoverScreen(mvm: MediaViewModel, focusTick: Int, onOpen: (MetaPreview) ->
     var picking by remember { mutableStateOf<String?>(null) }
     var hero by remember { mutableStateOf<HeroItem?>(null) }
     val kids = mvm.isKids
+    val found = remember(kind, filters, kids) { Found() }
+    if (filters.any) LaunchedEffect(found, found.page) {
+        found.loading = true
+        val page = found.page
+        val got = runCatching {
+            coroutineScope {
+                val films = if (kind != DKind.Series) filters.params("movie", kids)?.let { p -> async { mvm.discoverTitles("discover/movie", p, "movie", page) } } else null
+                val series = if (kind != DKind.Films) filters.params("tv", kids)?.let { p -> async { mvm.discoverTitles("discover/tv", p, "tv", page) } } else null
+                interleave(films?.await().orEmpty(), series?.await().orEmpty())
+            }
+        }.getOrDefault(emptyList())
+        if (got.isEmpty() || page >= 10) found.finished = true
+        found.titles.addAll(previews(mvm, got, kids).filter { m -> found.titles.none { it.id == m.id } })
+        found.loading = false
+    }
 
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    val (across, card) = posterFit(maxWidth)
+    val gridRows = remember(found, found.titles.size, across) { found.titles.chunked(across) }
     ImmersiveLayout(
         mvm = mvm,
         focused = { hero },
@@ -216,11 +236,23 @@ fun DiscoverScreen(mvm: MediaViewModel, focusTick: Int, onOpen: (MetaPreview) ->
             )
         }
         if (filters.any) {
-            discoverGrid(
-                mvm, kind, filters, kids,
+            val title = describe(kind, filters)
+            posterGrid(
+                key = "grid:$kind:$filters",
+                title = title,
+                note = if (gridRows.isEmpty() && !found.loading) "Nothing matches. Try fewer filters." else null,
+                rows = gridRows,
+                card = card,
+                loading = found.loading,
                 pendingId = pending?.takeIf { it.first == "grid" }?.second,
                 onPendingDone = { pending = null },
-                onFocus = { hero = it; last = "grid" to it.meta.id },
+                onFocus = { r, m ->
+                    hero = HeroItem(m, title)
+                    last = "grid" to m.id
+                    // The next lines' posters, and near the end the next page.
+                    if (!Motion.held) mvm.postersAhead(gridRows.drop(r + 2).take(2))
+                    if (!found.loading && !found.finished && r >= gridRows.size - 3) found.page++
+                },
                 onOpen = onOpen,
             )
         } else {
@@ -236,6 +268,8 @@ fun DiscoverScreen(mvm: MediaViewModel, focusTick: Int, onOpen: (MetaPreview) ->
                 }
             }
         }
+    }
+
     }
 
     picking?.let { which ->
@@ -378,86 +412,67 @@ private fun DiscoverRowView(
     )
 }
 
-/** Filtered: everything that matches, as a grid that keeps loading as you go down. */
-private fun androidx.compose.foundation.lazy.LazyListScope.discoverGrid(
-    mvm: MediaViewModel,
-    kind: DKind,
-    filters: DFilters,
-    kids: Boolean,
-    pendingId: String?,
-    onPendingDone: () -> Unit,
-    onFocus: (HeroItem) -> Unit,
-    onOpen: (MetaPreview) -> Unit,
-) {
-    item(key = "grid:$kind:$filters") {
-        DiscoverGrid(mvm, kind, filters, kids, pendingId, onPendingDone, onFocus, onOpen)
-    }
+/** Filtered: what's been found so far. It keeps loading as you go down. */
+private class Found {
+    val titles = mutableStateListOf<MetaPreview>()
+    var page by mutableIntStateOf(1)
+    var loading by mutableStateOf(true)
+    var finished by mutableStateOf(false)
 }
 
-@Composable
-private fun DiscoverGrid(
-    mvm: MediaViewModel,
-    kind: DKind,
-    filters: DFilters,
-    kids: Boolean,
+private val GridGap = 12.dp
+
+/** How many posters go across a page [width] wide, and how wide each is: about as wide as in a row, filling the page edge to edge. */
+internal fun posterFit(width: Dp): Pair<Int, Dp> {
+    val room = width - RowInset * 2
+    val across = ((room + GridGap) / (cardWidth(1, false) * 0.88f + GridGap)).toInt().coerceAtLeast(1)
+    return across to (room - GridGap * (across - 1)) / across
+}
+
+/** A grid of posters as lines of the page's own list, so only the ones near you are there however far down you go. */
+internal fun androidx.compose.foundation.lazy.LazyListScope.posterGrid(
+    key: String,
+    title: String,
+    note: String?,
+    rows: List<List<MetaPreview>>,
+    card: Dp,
+    loading: Boolean,
     pendingId: String?,
     onPendingDone: () -> Unit,
-    onFocus: (HeroItem) -> Unit,
+    onFocus: (row: Int, MetaPreview) -> Unit,
     onOpen: (MetaPreview) -> Unit,
 ) {
-    val cardFocus = remember(kind, filters) { HashMap<String, FocusRequester>() }
-    val results = remember(kind, filters) { mutableStateListOf<MetaPreview>() }
-    var page by remember(kind, filters) { mutableIntStateOf(1) }
-    var loading by remember(kind, filters) { mutableStateOf(true) }
-    var finished by remember(kind, filters) { mutableStateOf(false) }
-    LaunchedEffect(kind, filters, page) {
-        loading = true
-        val got = runCatching {
-            coroutineScope {
-                val films = if (kind != DKind.Series) filters.params("movie", kids)?.let { p -> async { mvm.discoverTitles("discover/movie", p, "movie", page) } } else null
-                val series = if (kind != DKind.Films) filters.params("tv", kids)?.let { p -> async { mvm.discoverTitles("discover/tv", p, "tv", page) } } else null
-                interleave(films?.await().orEmpty(), series?.await().orEmpty())
-            }
-        }.getOrDefault(emptyList())
-        if (got.isEmpty() || page >= 10) finished = true
-        val more = previews(mvm, got, kids).filter { m -> results.none { it.id == m.id } }
-        results.addAll(more)
-        loading = false
-    }
-    val perRow = 6
-    val title = describe(kind, filters)
-    Column {
-        RowHeader(title, if (results.isEmpty() && !loading) "Nothing matches. Try fewer filters." else null)
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            results.chunked(perRow).forEachIndexed { r, chunk ->
-                Row(Modifier.padding(start = RowInset), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    chunk.forEach { m ->
-                        val req = cardFocus.getOrPut(m.id) { FocusRequester() }
+    if (rows.isEmpty()) item(key = "$key:none") { RowHeader(title, note) }
+    items(rows.size, key = { "$key:$it" }) { r ->
+        Column {
+            if (r == 0) RowHeader(title, note)
+            Row(Modifier.padding(start = RowInset), horizontalArrangement = Arrangement.spacedBy(GridGap)) {
+                rows[r].forEach { m ->
+                    androidx.compose.runtime.key(m.id) {
+                        val req = remember { FocusRequester() }
                         // Always the same effect (never added or removed around the card, which can rebuild it as it takes focus).
                         val wantsFocus = pendingId == m.id
                         LaunchedEffect(wantsFocus) {
                             if (wantsFocus) {
-                                    req.tryRequest()
-                                    onPendingDone()
+                                req.tryRequest()
+                                onPendingDone()
                             }
                         }
                         PosterCard(
                             meta = m,
                             modifier = Modifier.trackedFocusRequester(req),
-                            onFocus = {
-                                onFocus(HeroItem(m, title))
-                                // Nearly at the end: the next page.
-                                if (!loading && !finished && r >= results.size / perRow - 1) page++
-                            },
+                            onFocus = { onFocus(r, m) },
                             onClick = { onOpen(m) },
-                            width = cardWidth(1, false),
+                            width = card,
                             showTitle = false,
                         )
                     }
                 }
             }
         }
-        if (loading) Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { ZappLoader(28.dp) }
+    }
+    if (loading) item(key = "$key:loading") {
+        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { ZappLoader(28.dp) }
     }
 }
 
@@ -476,7 +491,7 @@ private fun describe(kind: DKind, f: DFilters): String {
     f.rating?.let { parts += "rated $it+" }
     f.decade?.let { parts += if (it == 1970) "from before 1980" else "from the ${it}s" }
     f.length?.let { parts += LENGTHS[it].lowercase() }
-    f.service?.let { s -> SERVICES.firstOrNull { it.first == s }?.let { parts += "on ${it.second}" } }
+    f.service?.let { s -> UK_SERVICES.firstOrNull { it.first == s }?.let { parts += "on ${it.second}" } }
     return parts.joinToString(", ").trim().replaceFirstChar { it.uppercase() }
 }
 
@@ -502,7 +517,7 @@ private fun DiscoverControls(
             item(key = "gap") { Spacer(Modifier.width(14.dp)) }
             item(key = "genre") { Chip(filters.genre?.name ?: "Genre", chosen = filters.genre != null) { onPick("genre") } }
             item(key = "decade") { Chip(filters.decade?.let { if (it == 1970) "Before 1980" else "${it}s" } ?: "Decade", chosen = filters.decade != null) { onPick("decade") } }
-            item(key = "service") { Chip(filters.service?.let { s -> SERVICES.firstOrNull { it.first == s }?.second } ?: "Service", chosen = filters.service != null) { onPick("service") } }
+            item(key = "service") { Chip(filters.service?.let { s -> UK_SERVICES.firstOrNull { it.first == s }?.second } ?: "Service", chosen = filters.service != null) { onPick("service") } }
             item(key = "rating") { Chip(filters.rating?.let { "Rated $it+" } ?: "Rating", chosen = filters.rating != null) { onPick("rating") } }
             if (kind == DKind.Films) {
                 item(key = "length") { Chip(filters.length?.let { LENGTHS[it] } ?: "Length", chosen = filters.length != null) { onPick("length") } }
@@ -547,7 +562,7 @@ private fun FilterDialog(which: String, kind: DKind, f: DFilters, onPick: (DFilt
         "genre" -> "Genre" to listOf<Pair<String, DFilters>>("Any genre" to f.copy(genre = null)) +
             GENRES.filter { g -> (kind != DKind.Series || g.tv != null) && (kind != DKind.Films || g.movie != null) }.map { g -> g.name to f.copy(genre = g) }
         "decade" -> "Decade" to listOf("Any time" to f.copy(decade = null)) + DECADES.map { d -> (if (d == 1970) "Before 1980" else "${d}s") to f.copy(decade = d) }
-        "service" -> "Where to watch" to listOf("Anywhere" to f.copy(service = null)) + SERVICES.map { (id, name) -> name to f.copy(service = id) }
+        "service" -> "Where to watch" to listOf("Anywhere" to f.copy(service = null)) + UK_SERVICES.map { (id, name) -> name to f.copy(service = id) }
         "rating" -> "Rating" to listOf("Any rating" to f.copy(rating = null)) + listOf(6, 7, 8).map { r -> "$r and over" to f.copy(rating = r) }
         "length" -> "Length" to listOf("Any length" to f.copy(length = null)) + LENGTHS.mapIndexed { i, l -> l to f.copy(length = i) }
         else -> "Sort by" to SORTS.mapIndexed { i, s -> s to f.copy(sort = i) }

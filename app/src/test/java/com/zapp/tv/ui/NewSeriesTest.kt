@@ -33,15 +33,42 @@ class NewSeriesTest {
     private fun show(id: Long, name: String, day: String, popularity: Double, poster: String? = "/$id.jpg") =
         JSONObject().put("id", id).put("name", name).put("first_air_date", day).put("popularity", popularity).put("poster_path", poster ?: JSONObject.NULL).put("genre_ids", JSONArray().put(18))
 
+    private val year = LocalDate.now().year
+    /** External ids are refused (a bad moment). */
+    private var noIds = false
+
     private val server = Interceptor { chain ->
         val u = chain.request().url
         asked += u
-        val english = u.queryParameter("with_original_language") == "en"
-        val list = if (english) {
-            listOf(show(1, "Small Show", "2026-11-20", 40.0), show(2, "Harry Potter", "2026-12-25", 900.0), show(3, "No Picture", "2026-12-20", 500.0, null))
-        } else listOf(show(4, "La Serie", "2026-12-10", 300.0), show(2, "Harry Potter", "2026-12-25", 900.0), show(5, "No Date", "", 800.0))
-        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(if (offline) 401 else 200).message("ok")
-            .body(JSONObject().put("results", JSONArray(list)).toString().toResponseBody("application/json".toMediaType())).build()
+        val path = u.encodedPath
+        fun results(vararg l: JSONObject) = JSONObject().put("results", JSONArray(l.toList()))
+        val harry = show(2, "Harry Potter", "2026-12-25", 20.0)
+        var code = if (offline) 401 else 200
+        val body = when {
+            u.host == "v3-cinemeta.strem.io" -> when {
+                "/search=" in path -> JSONObject().put("metas", JSONArray(
+                    if ("Harry" in u.toString()) listOf(
+                        JSONObject().put("id", "tt32374361").put("name", "Harry Potter: Wizards of Baking").put("releaseInfo", "$year"),
+                        JSONObject().put("id", "tt99").put("name", "Harry Potter").put("releaseInfo", "$year"),
+                        JSONObject().put("id", "tt13918446").put("name", "Harry Potter").put("releaseInfo", "$year-"),
+                    ) else emptyList<JSONObject>()))
+                "tt13918446" in path -> JSONObject().put("meta", JSONObject().put("moviedb_id", 2))
+                else -> JSONObject().put("meta", JSONObject().put("moviedb_id", 777))
+            }
+            path.endsWith("/external_ids") -> {
+                if (noIds) code = 404
+                // TMDB hasn't linked Harry Potter, or the unknown one, to IMDb.
+                if (path.contains("/1/")) JSONObject().put("imdb_id", "tt0000001") else JSONObject().put("imdb_id", JSONObject.NULL)
+            }
+            "/trending/tv/day" in path && u.queryParameter("page") == "1" -> results(
+                show(8, "An Old One", "2019-04-01", 999.0).put("original_language", "en"), harry.put("original_language", "en"),
+                show(9, "Telenovela", "2026-12-20", 999.0).put("original_language", "es"), show(10, "Next Year", "2027-01-05", 999.0).put("original_language", "en"),
+            )
+            "/trending/" in path -> results()
+            u.queryParameter("with_original_language") == "en" -> results(show(1, "Small Show", "2026-11-20", 40.0), show(3, "No Picture", "2026-12-20", 500.0, null))
+            else -> results(show(4, "La Serie", "2026-12-10", 300.0), show(5, "No Date", "", 800.0))
+        }
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("ok").body(body.toString().toResponseBody("application/json".toMediaType())).build()
     }
 
     private fun tmdb(): Tmdb {
@@ -51,15 +78,16 @@ class NewSeriesTest {
     }
 
     @Test
-    fun theMostPopularComesFirstWhicheverListItsIn() = runBlocking {
+    fun whatEveryoneIsLookingAtComesFirstThenTheMostPopular() = runBlocking {
         val today = LocalDate.of(2026, 12, 26)
         val got = tmdb().newSeries(today.minusWeeks(6), today, "8|1899")!!
         assertEquals(listOf("Harry Potter", "La Serie", "Small Show"), got.map { it.item.name })
         assertEquals(LocalDate.of(2026, 12, 25), got.first().started)
         assertTrue(got.all { it.item.type == "series" })
         // Up to today and no further, and other languages only when they're on a UK service.
-        assertEquals(2, asked.size)
-        for (u in asked) {
+        val searches = asked.filter { it.encodedPath.endsWith("/discover/tv") }
+        assertEquals(2, searches.size)
+        for (u in searches) {
             assertEquals("2026-11-14", u.queryParameter("first_air_date.gte"))
             assertEquals("2026-12-26", u.queryParameter("first_air_date.lte"))
             assertTrue(u.queryParameter("with_original_language") == "en" || (u.queryParameter("with_watch_providers") == "8|1899" && u.queryParameter("watch_region") == "GB"))
@@ -71,6 +99,34 @@ class NewSeriesTest {
         offline = true
         val today = LocalDate.of(2026, 12, 26)
         assertNull(tmdb().newSeries(today.minusWeeks(6), today, "8"))
+    }
+
+    private fun item(id: Long, name: String, y: Int = year) = com.zapp.tv.data.TmdbItem(id, "series", name, null, null, "$y")
+
+    @Test
+    fun aNewSeriesTmdbHasntLinkedToImdbIsStillFound() = runBlocking {
+        val t = tmdb()
+        // By name and year, and it's the one that says it's this TMDB title.
+        assertEquals("tt13918446", t.imdbId(item(2, "Harry Potter")))
+        assertEquals("tt0000001", t.imdbId(item(1, "Small Show")))
+        // Nobody knows this one: no id, and no harm done, now or the next time it's asked.
+        assertNull(t.imdbId(item(6, "Unheard Of")))
+        assertNull(t.imdbId(item(6, "Unheard Of")))
+        assertTrue(t.imdbAnswered(item(6, "Unheard Of")))
+        // An old one without a link isn't looked for elsewhere.
+        asked.clear()
+        assertNull(t.imdbId(item(7, "Harry Potter", 1999)))
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun noAnswerAboutATitleIsAskedAgain() = runBlocking {
+        val t = tmdb()
+        noIds = true
+        assertNull(t.imdbId(item(2, "Harry Potter")))
+        assertEquals(false, t.imdbAnswered(item(2, "Harry Potter")))
+        noIds = false
+        assertEquals("tt13918446", t.imdbId(item(2, "Harry Potter")))
     }
 
     @Test

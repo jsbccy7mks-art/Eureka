@@ -87,8 +87,6 @@ const val SEASON_ROW = "season"
 const val NEW_SERIES_ROW = "newSeries"
 /** The New series row is looked up again this often. */
 const val NEW_SERIES_MS = 3 * 3_600_000L
-/** HBO Max's number on TMDB. */
-private const val HBO_MAX = 1899
 
 /** "Started today", "Started yesterday", "Started 25 December". */
 internal fun startedLine(day: java.time.LocalDate, today: java.time.LocalDate): String = when (java.time.temporal.ChronoUnit.DAYS.between(day, today)) {
@@ -1826,15 +1824,12 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Each service's own colour, for the glow behind its logo. */
     private val SERVICE_COLOURS = mapOf(
-        8 to 0xFFE50914, 9 to 0xFF00A8E1, 337 to 0xFF1A44D4, 350 to 0xFFB8BCC4, 531 to 0xFF0064FF,
+        8 to 0xFFE50914, 9 to 0xFF00A8E1, 337 to 0xFF1A44D4, 1899 to 0xFF7A5CFF, 350 to 0xFFB8BCC4, 531 to 0xFF0064FF,
         39 to 0xFF1BD4A6, 38 to 0xFFFF4C98, 41 to 0xFFD8F55A, 103 to 0xFF7BD34B,
     )
 
     /** Streaming services available in the UK, each a collection of what's on it. */
-    private val networks: List<Curated> = listOf(
-        8 to "Netflix", 9 to "Prime Video", 337 to "Disney+", 350 to "Apple TV+", 531 to "Paramount+",
-        39 to "NOW", 38 to "BBC iPlayer", 41 to "ITVX", 103 to "Channel 4",
-    ).map { (p, name) ->
+    private val networks: List<Curated> = UK_SERVICES.map { (p, name) ->
         val base = mapOf("with_watch_providers" to p.toString(), "watch_region" to "GB", "with_watch_monetization_types" to "flatrate|free|ads", "sort_by" to "popularity.desc")
         Curated(
             -(200_000L + p), "network", name, "Popular on $name in the UK right now.",
@@ -2687,7 +2682,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     /** What a kids row is made of (null: not one of this profile's rows, or nothing to base it on). */
     private suspend fun kidsSources(id: String): List<KidsSource>? {
         val today = java.time.LocalDate.now()
-        val services = mapOf("with_watch_providers" to "8|9|337|350|531|39|38|41|103", "watch_region" to "GB", "with_watch_monetization_types" to "flatrate|free|ads")
+        val services = mapOf("with_watch_providers" to ALL_SERVICES, "watch_region" to "GB", "with_watch_monetization_types" to "flatrate|free|ads")
         fun provider(p: Int) = mapOf("with_watch_providers" to p.toString(), "watch_region" to "GB", "with_watch_monetization_types" to "flatrate|free|ads")
         fun film(p: Map<String, String>) = KidsSource("movie", "discover/movie", HashMap(p).also { kidsParams(false, it) })
         fun show(p: Map<String, String>, relaxed: Boolean = false) = KidsSource("tv", "discover/tv", HashMap(p).also { if (!relaxed) kidsParams(true, it) }, relaxed)
@@ -2809,8 +2804,12 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     private var newSeriesKept: Pair<Long, List<JustStarted>>? = null
 
+    /** Nothing was left out of the New series row for want of an answer. */
+    var newSeriesWhole = true
+        private set
+
     /**
-     * Series that started in the last six weeks, the most popular first. Ones you've begun stay in it: it's what's new,
+     * Series that started in the last six weeks, today's most talked about first. Ones you've begun stay in it: it's what's new,
      * not what's left to see. Fails when TMDB doesn't answer, so the row keeps what it has. [seeAll]: everything on [page] of the full list, for See all.
      */
     suspend fun newSeries(page: Int = 1, seeAll: Boolean = false): List<JustStarted> {
@@ -2818,11 +2817,15 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis() / NEW_SERIES_MS
         if (!seeAll) newSeriesKept?.takeIf { it.first == now }?.let { return it.second }
         val today = java.time.LocalDate.now()
-        val found = tmdb.newSeries(today.minusWeeks(6), today, "$ALL_SERVICES|$HBO_MAX", page) ?: error("TMDB didn't answer")
+        val found = tmdb.newSeries(today.minusWeeks(6), today, ALL_SERVICES, page) ?: error("TMDB didn't answer")
+        val picked = found.take(if (seeAll) 40 else 30)
         val list = kotlinx.coroutines.coroutineScope {
-            found.take(if (seeAll) 40 else 26).map { s -> async { tmdbToPreview(s.item)?.let { JustStarted(it, "New series  ·  " + startedLine(s.started, today)) } } }.awaitAll()
+            picked.map { s -> async { runCatching { tmdbToPreview(s.item) }.getOrNull()?.let { JustStarted(it, "New series  ·  " + startedLine(s.started, today)) } } }.awaitAll()
         }.filterNotNull().distinctBy { it.meta.id }.take(if (seeAll) 40 else 20)
-        if (!seeAll && list.size >= 8) newSeriesKept = now to list
+        if (!seeAll) {
+            newSeriesWhole = picked.all { tmdb.imdbAnswered(it.item) }
+            if (list.size >= 8 && newSeriesWhole) newSeriesKept = now to list
+        }
         return list
     }
 

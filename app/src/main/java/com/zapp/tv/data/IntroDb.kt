@@ -20,7 +20,7 @@ data class Segments(val intro: Segment?, val recap: Segment?, val outro: Segment
  * Works for titles with IMDb ids ("tt…", or "tt…:season:episode" for episodes).
  */
 class IntroDb(private val http: OkHttpClient) {
-    private val cache = ConcurrentHashMap<String, Segments?>()
+    private val cache = java.util.Collections.synchronizedMap(HashMap<String, Segments?>())
 
     suspend fun segments(videoId: String, type: String): Segments? = withContext(Dispatchers.IO) {
         if (cache.containsKey(videoId)) return@withContext cache[videoId]
