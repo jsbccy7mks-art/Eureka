@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.99.139
+
+- **New series, a new row on Home.** Series that started in the last six weeks, the most popular first, so a big release is there the day it comes out. It's looked up again every three hours.
+- It has series in English, and those in other languages that are on a UK streaming service. News and chat shows are left out.
+- The line over the picture says when each one started, and **See all** at the end of the row goes further down the list.
+- It sits just under Up next. Move, rename, resize or hide it in Settings, Home, like any other row. It needs your TMDB key.
+
 ## 0.99.138
 
 A second look at the last few updates, putting right what wasn't good enough.

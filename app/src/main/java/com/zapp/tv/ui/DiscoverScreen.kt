@@ -61,7 +61,7 @@ private val SERVICES = listOf(
     8 to "Netflix", 9 to "Prime Video", 337 to "Disney+", 350 to "Apple TV+", 531 to "Paramount+",
     39 to "NOW", 38 to "BBC iPlayer", 41 to "ITVX", 103 to "Channel 4",
 )
-private val ALL_SERVICES = SERVICES.joinToString("|") { it.first.toString() }
+internal val ALL_SERVICES = SERVICES.joinToString("|") { it.first.toString() }
 
 private val DECADES = listOf(2020, 2010, 2000, 1990, 1980, 1970)
 private val SORTS = listOf("Popular", "Top rated", "Newest")

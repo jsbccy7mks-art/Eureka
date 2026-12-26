@@ -60,6 +60,9 @@ data class TmdbFull(
 /** One page of a network's or studio's titles, and how many there are in all. */
 data class TmdbCompanyPage(val credits: List<TmdbCredit>, val pages: Int, val total: Int)
 
+/** A series that has just started: what it is, the day it began, and how much TMDB's visitors are looking at it now. */
+data class NewSeries(val item: TmdbItem, val started: java.time.LocalDate, val popularity: Double)
+
 /** A film or series from TMDB (for "More with …" and "People also watched"). */
 data class TmdbItem(
     val id: Long,
@@ -348,6 +351,27 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
         get(path, params + ("page" to page.toString()))?.optJSONArray("results").objects()
             .filter { it.optString("poster_path").isNotBlank() }
             .map { item(it, kind) }
+    }
+
+    /**
+     * Series that began from [from] to [to], the most popular first: those in English, and those in any language that are
+     * on [services] in the UK. Null when TMDB didn't answer (so whoever asked can keep what it had).
+     */
+    suspend fun newSeries(from: java.time.LocalDate, to: java.time.LocalDate, services: String, page: Int = 1): List<NewSeries>? = withContext(Dispatchers.IO) {
+        val p = mapOf(
+            "first_air_date.gte" to from.toString(), "first_air_date.lte" to to.toString(), "sort_by" to "popularity.desc",
+            // Not the news, or chat shows.
+            "without_genres" to "10763|10767", "page" to page.toString(),
+        )
+        val answers = listOf(
+            mapOf("with_original_language" to "en"),
+            mapOf("with_watch_providers" to services, "watch_region" to "GB", "with_watch_monetization_types" to "flatrate|free|ads"),
+        ).mapNotNull { get("discover/tv", p + it)?.optJSONArray("results") }
+        if (answers.isEmpty()) return@withContext null
+        answers.flatMap { it.objects() }.distinctBy { it.optLong("id") }.filter { it.str("poster_path").isNotBlank() }.mapNotNull { o ->
+            val day = runCatching { java.time.LocalDate.parse(o.str("first_air_date")) }.getOrNull() ?: return@mapNotNull null
+            NewSeries(item(o, "tv"), day, o.optDouble("popularity").takeIf { !it.isNaN() } ?: 0.0)
+        }.sortedByDescending { it.popularity }
     }
 
     // ---- for the provider's films and series ([VodLibrary]): whole pages at a time, with all that sorting them needs

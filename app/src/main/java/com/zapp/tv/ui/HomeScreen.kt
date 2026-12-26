@@ -174,8 +174,20 @@ fun HomeScreen(
     // The time of year's row (Christmas from mid-November), a fresh set each day.
     val season = remember { mvm.currentSeason() }
     val seasonPicks by retrying(emptyList<MetaPreview>(), mvm.tasteVersion, season?.key, enough = { it.size >= 3 || season == null }) { mvm.seasonalPicks() }
+    // Series that have just started: looked up again every three hours, so a big one is here the day it comes out.
+    val sinceNewSeries by produceState(System.currentTimeMillis() / NEW_SERIES_MS) {
+        while (true) {
+            delay(60_000L)
+            value = System.currentTimeMillis() / NEW_SERIES_MS
+        }
+    }
+    val newSeriesOn = !kids && layout.any { it.id == NEW_SERIES_ROW && it.on }
+    val justStarted by retrying(emptyList<MediaViewModel.JustStarted>(), newSeriesOn, sinceNewSeries, enough = { it.size >= 8 || !newSeriesOn || !mvm.tmdb.enabled }) {
+        if (newSeriesOn) mvm.newSeries() else emptyList()
+    }
+    val newSeries = remember(justStarted) { justStarted.map { it.meta } }
     // What these rows show goes to the account with the Home layout, so the Mac app and the website can show them too.
-    LaunchedEffect(forYou, loved, gems, seasonPicks, tasteRows, clusters) {
+    LaunchedEffect(forYou, loved, gems, seasonPicks, tasteRows, clusters, newSeries) {
         if (kids) return@LaunchedEffect
         delay(3_000)
         mvm.homeShows(
@@ -184,6 +196,7 @@ fun HomeScreen(
                 loved?.let { put(LOVED_ROW, "Because you loved ${it.first}" to it.second) }
                 if (gems.size >= 3) put(GEMS_ROW, "Hidden gems for you" to gems)
                 if (season != null && seasonPicks.size >= 3) put(SEASON_ROW, season.title to seasonPicks)
+                if (newSeries.size >= 3) put(NEW_SERIES_ROW, "New series" to newSeries)
                 clusters.forEachIndexed { i, c ->
                     val picks = tasteRows["$TASTE_ROW$i"].orEmpty().map { it.meta }
                     if (picks.size >= 3) put("$TASTE_ROW$i", "More ${c.name} for you" to picks)
@@ -227,6 +240,7 @@ fun HomeScreen(
             LOVED_ROW -> loved != null && (!kids || loved?.second.orEmpty().count { mvm.kidsOk(it) } >= 3)
             GEMS_ROW -> gems.size >= 3
             SEASON_ROW -> season != null && seasonPicks.size >= 3
+            NEW_SERIES_ROW -> newSeries.size >= 3
             NEW_EPISODES_ROW -> upNext.isNotEmpty()
             LIBRARY_ROW -> libraryPreviews.isNotEmpty()
             COLLECTIONS_ROW -> mvm.collections.isNotEmpty()
@@ -725,6 +739,24 @@ fun HomeScreen(
                     onOpen = onOpenTitle,
                     onLongPress = { m -> options = RowOptions(row.id, meta = m) },
                 )
+            } else if (row.id == NEW_SERIES_ROW) {
+                MetaRow(
+                    title = row.label,
+                    items = newSeries,
+                    badges = emptyMap(),
+                    size = row.size,
+                    landscape = row.landscape,
+                    pendingId = pending?.takeIf { it.rowKey == row.id }?.itemKey,
+                    onPendingDone = { pending = null },
+                    onFocusItem = { meta ->
+                        focused = HeroItem(meta, justStarted.firstOrNull { it.meta.id == meta.id }?.line ?: row.label)
+                        lastFocus = HomeFocus(row.id, meta.id)
+                        moves++
+                    },
+                    onOpen = onOpenTitle,
+                    onLongPress = { m -> options = RowOptions(row.id, meta = m) },
+                    onSeeAll = { seeAll = row.id to row.label },
+                )
             } else if (row.id.startsWith("list:")) {
                 MetaRow(
                     title = row.label,
@@ -856,6 +888,8 @@ fun HomeScreen(
                 id.startsWith("mood:") -> ({ _, skip ->
                     if (skip > 0) emptyList() else mvm.picks(MediaViewModel.PicksQuery(mood = id.removePrefix("mood:")), 60).map { it.meta }
                 })
+                // (Six weeks' worth: after a few pages it's down to titles nobody has heard of.)
+                id == NEW_SERIES_ROW -> ({ page, _ -> if (page > 5) emptyList() else mvm.newSeries(page, seeAll = true).map { it.meta } })
                 id == SEASON_ROW -> ({ _, skip -> if (skip > 0) emptyList() else seasonPicks })
                 ref != null -> ({ _, skip -> mvm.page(ref, skip) })
                 else -> ({ page, _ -> mvm.kidsRow(id, page).items })

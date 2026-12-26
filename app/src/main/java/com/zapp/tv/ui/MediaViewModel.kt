@@ -83,6 +83,19 @@ const val TASTE_ROW = "taste:"
 const val LOVED_ROW = "loved"
 const val GEMS_ROW = "gems"
 const val SEASON_ROW = "season"
+/** Series that started in the last few weeks. */
+const val NEW_SERIES_ROW = "newSeries"
+/** The New series row is looked up again this often. */
+const val NEW_SERIES_MS = 3 * 3_600_000L
+/** HBO Max's number on TMDB. */
+private const val HBO_MAX = 1899
+
+/** "Started today", "Started yesterday", "Started 25 December". */
+internal fun startedLine(day: java.time.LocalDate, today: java.time.LocalDate): String = when (java.time.temporal.ChronoUnit.DAYS.between(day, today)) {
+    0L -> "Started today"
+    1L -> "Started yesterday"
+    else -> "Started " + day.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM", java.util.Locale.UK))
+}
 
 /** Kids profiles' own Home rows (TMDB, family titles only). */
 val KIDS_ROWS = listOf(
@@ -2791,6 +2804,28 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** "Hidden gems for you": well-rated, less famous titles in your favourite genres. */
+    /** A series in the New series row, and the line about it over the picture ("New series  ·  Started yesterday"). */
+    data class JustStarted(val meta: MetaPreview, val line: String)
+
+    private var newSeriesKept: Pair<Long, List<JustStarted>>? = null
+
+    /**
+     * Series that started in the last six weeks, the most popular first. Ones you've begun stay in it: it's what's new,
+     * not what's left to see. Fails when TMDB doesn't answer, so the row keeps what it has. [seeAll]: everything on [page] of the full list, for See all.
+     */
+    suspend fun newSeries(page: Int = 1, seeAll: Boolean = false): List<JustStarted> {
+        if (!tmdb.enabled) return emptyList()
+        val now = System.currentTimeMillis() / NEW_SERIES_MS
+        if (!seeAll) newSeriesKept?.takeIf { it.first == now }?.let { return it.second }
+        val today = java.time.LocalDate.now()
+        val found = tmdb.newSeries(today.minusWeeks(6), today, "$ALL_SERVICES|$HBO_MAX", page) ?: error("TMDB didn't answer")
+        val list = kotlinx.coroutines.coroutineScope {
+            found.take(if (seeAll) 40 else 26).map { s -> async { tmdbToPreview(s.item)?.let { JustStarted(it, "New series  ·  " + startedLine(s.started, today)) } } }.awaitAll()
+        }.filterNotNull().distinctBy { it.meta.id }.take(if (seeAll) 40 else 20)
+        if (!seeAll && list.size >= 8) newSeriesKept = now to list
+        return list
+    }
+
     suspend fun hiddenGems(): List<MetaPreview> {
         val genres = taste.filterKeys { it.startsWith("g:") }.filterValues { it > 0 }.entries.sortedByDescending { it.value }
             .mapNotNull { it.key.removePrefix("g:").toIntOrNull() }.take(2)
@@ -3242,6 +3277,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         available[GEMS_ROW] = "Hidden gems for you"
         (0..2).forEach { available["$TASTE_ROW$it"] = "Your tastes: " + listOf("first", "second", "third")[it] }
         available[SEASON_ROW] = currentSeason()?.title ?: "In season (Christmas and other times of year)"
+        available[NEW_SERIES_ROW] = "New series"
         catalogs.forEach { available[it.key] = it.title }
         available[LIBRARY_ROW] = "Watch later"
         available[COLLECTIONS_ROW] = "Your collections"
@@ -3252,7 +3288,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         lists.forEach { available[it.rowId] = it.name }
 
         val sources = HashMap<String, String>()
-        listOf(CONTINUE_ROW, BECAUSE_ROW, NEW_EPISODES_ROW, FOR_YOU_ROW, LOVED_ROW, GEMS_ROW, SEASON_ROW).forEach { sources[it] = "Smart rows" }
+        listOf(CONTINUE_ROW, BECAUSE_ROW, NEW_EPISODES_ROW, FOR_YOU_ROW, LOVED_ROW, GEMS_ROW, SEASON_ROW, NEW_SERIES_ROW).forEach { sources[it] = "Smart rows" }
         catalogs.forEach { sources[it.key] = it.addon.manifest.name }
         sources[LIBRARY_ROW] = "Library"
         available.keys.filter { it == COLLECTIONS_ROW || it.startsWith("collections:") }.forEach { sources[it] = "Collections" }
@@ -3281,7 +3317,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                     // Your tastes go just after For you (in order).
                     val at = result.indexOfLast { it.id == FOR_YOU_ROW || it.id.startsWith(TASTE_ROW) }
                     result.add(if (at < 0) result.size else at + 1, row)
-                } else if (id == BECAUSE_ROW || id == NEW_EPISODES_ROW || id == SPORTS_ROW || id == FOR_YOU_ROW || id == LOVED_ROW || id == GEMS_ROW || id == SEASON_ROW) {
+                } else if (id == BECAUSE_ROW || id == NEW_EPISODES_ROW || id == SPORTS_ROW || id == FOR_YOU_ROW || id == LOVED_ROW || id == GEMS_ROW || id == SEASON_ROW || id == NEW_SERIES_ROW) {
                     result.add(result.indexOfFirst { it.id == CONTINUE_ROW } + 1, row)
                 } else {
                     result.add(row)
