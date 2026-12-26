@@ -4,6 +4,8 @@ import android.app.Application
 import com.zapp.tv.data.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,10 +20,15 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PauseTest {
+    private val scope = CoroutineScope(Dispatchers.Unconfined)
+
+    /** (Left running, its half-minute check carries on into other tests.) */
+    @After fun stop() = scope.cancel()
+
     private fun playback(): Playback {
         val app = RuntimeEnvironment.getApplication() as Application
         ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
-        return Playback(app, CoroutineScope(Dispatchers.Unconfined), Settings(app)) { "" }
+        return Playback(app, scope, Settings(app)) { "" }
     }
 
     @Test

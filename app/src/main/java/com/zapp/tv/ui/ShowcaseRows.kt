@@ -100,22 +100,26 @@ internal suspend fun LazyListState.chaseItem(index: Int, pivotPx: Float, fast: B
         var last = 0L
         var calm = 0
         var stuck = 0
-        repeat(80) {
-            val now = androidx.compose.runtime.withFrameNanos { it }
+        var done = false
+        var frames = 0
+        while (!done && frames++ < 80) androidx.compose.runtime.withFrameNanos { now ->
+            // (Moved within the frame itself: afterwards would be the next one, a step behind the cards.)
             val dt = if (last == 0L) 16f else ((now - last) / 1_000_000f).coerceIn(1f, 50f)
             last = now
             if (began == 0L) began = now
-            val delta = away(index, pivotPx) ?: return@scroll
-            if (abs(delta) < 1f) {
+            val delta = away(index, pivotPx)
+            if (delta == null) {
+                done = true
+            } else if (abs(delta) < 1f) {
                 calm++
                 // Not done until the cards have finished opening and closing.
-                if (calm >= 3 && now - began > 260_000_000L) return@scroll
+                if (calm >= 3 && now - began > 260_000_000L) done = true
             } else {
                 calm = 0
                 val step = delta * (1f - exp(-dt / tau))
                 // (At the end of the row it can't go any further.)
                 if (abs(scrollBy(if (abs(step) < 1f) sign(delta) else step)) < 0.5f) stuck++ else stuck = 0
-                if (stuck >= 4 && now - began > 300_000_000L) return@scroll
+                if (stuck >= 4 && now - began > 300_000_000L) done = true
             }
         }
     }

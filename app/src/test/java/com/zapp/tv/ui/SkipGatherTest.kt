@@ -4,6 +4,8 @@ import android.app.Application
 import android.os.Looper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import org.junit.After
 import com.zapp.tv.data.Settings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -22,9 +24,14 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SkipGatherTest {
+    private val scope = CoroutineScope(Dispatchers.Unconfined)
+
+    /** (Left running, its half-minute check carries on into other tests.) */
+    @After fun stop() = scope.cancel()
+
     private fun playback(): Playback {
         val app = RuntimeEnvironment.getApplication() as Application
-        return Playback(app, CoroutineScope(Dispatchers.Unconfined), Settings(app)) { "" }
+        return Playback(app, scope, Settings(app)) { "" }
     }
 
     @Test
