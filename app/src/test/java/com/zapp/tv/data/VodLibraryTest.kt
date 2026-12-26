@@ -32,7 +32,10 @@ class VodLibraryTest {
     private inner class Server : Interceptor {
         val movies = ArrayList<JSONObject>()
         var down = false
-        val asked = ArrayList<String>()
+        val asked: MutableList<String> = java.util.Collections.synchronizedList(ArrayList())
+        /** TMDB can't be reached; or answers "no" to anything with this in it. */
+        var offline = false
+        var refuses: String? = null
         fun movie(id: Int, name: String, cat: String = "1", added: Long = 1_700_000_000L + id) {
             movies += JSONObject().put("stream_id", id).put("name", name).put("category_id", cat).put("added", "$added").put("container_extension", "mkv").put("rating", "7.1").put("stream_icon", "http://p/$id.jpg")
         }
@@ -44,6 +47,8 @@ class VodLibraryTest {
             val u = chain.request().url
             val body: Any = if (u.host == "api.themoviedb.org") {
                 asked += u.toString()
+                if (offline || refuses?.let { it in u.toString() } == true)
+                    return Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(400).message("no").body("{}".toResponseBody("application/json".toMediaType())).build()
                 when {
                     u.encodedPath.endsWith("/external_ids") -> JSONObject().put("imdb_id", "tt000000" + u.pathSegments[2])
                     "/search/movie" in u.encodedPath -> {
@@ -106,7 +111,12 @@ class VodLibraryTest {
 
     private fun lookAllUp() = runBlocking {
         var n = 0
-        while (vod.lookUpSome()) assertTrue(++n < 200)
+        while (true) {
+            val step = vod.lookUpSome()
+            if (step == VodLibrary.Step.Done) break
+            assertEquals(VodLibrary.Step.More, step)
+            assertTrue(++n < 300)
+        }
     }
 
     @Test
@@ -155,6 +165,53 @@ class VodLibraryTest {
         assertEquals("tt0000003", vod.imdb(heat))
         assertEquals("Heat", vod.title("tt0000003")!!.name)
         assertEquals("axvod:m:$pid:14.mkv", vod.sources("movie", "tt0000003").single().url)
+    }
+
+    @Test
+    fun titlesStillWaitingAreNotOther() = runBlocking {
+        vod.refresh()
+        val c = vod.counts(false)
+        assertEquals(5, c.waiting)
+        assertEquals(0, c.other)
+        assertEquals(5, names(VodShelf.Waiting).size)
+        assertTrue(names(VodShelf.Other).isEmpty())
+        lookAllUp()
+        assertEquals(0, vod.counts(false).waiting)
+        assertEquals(1, vod.counts(false).other)
+    }
+
+    @Test
+    fun oneBadNameDoesntHoldUpTheRest() = runBlocking {
+        vod.refresh()
+        server.refuses = "Home"
+        lookAllUp()
+        assertEquals(listOf("Heat 1995"), names(VodShelf.Of(VodNames.Genre.Crime)))
+        assertEquals(listOf("Paddington 2014"), names(VodShelf.Of(VodNames.Genre.Family)))
+    }
+
+    @Test
+    fun withoutAConnectionNothingIsGivenUpOn() = runBlocking {
+        vod.refresh()
+        server.offline = true
+        assertEquals(VodLibrary.Step.NoAnswer, vod.lookUpSome())
+        assertEquals(5, vod.counts(false).waiting)
+        server.offline = false
+        lookAllUp()
+        assertEquals(0, vod.counts(false).waiting)
+    }
+
+    @Test
+    fun extraWordsAndWrongYearsAreFoundToo() = runBlocking {
+        server.movies.clear()
+        server.movie(40, "QZX - Heat (1995)")
+        server.movie(41, "Paddington [Some Group] (2014)")
+        // The year it was added, not when it came out.
+        server.movie(42, "EN - The Godfather (2024)")
+        vod.refresh()
+        lookAllUp()
+        assertEquals(setOf("Heat 1995", "The Godfather 1972"), names(VodShelf.Of(VodNames.Genre.Crime)).toSet())
+        assertEquals(listOf("Paddington 2014"), names(VodShelf.Of(VodNames.Genre.Family)))
+        assertEquals(0, vod.counts(false).other)
     }
 
     @Test

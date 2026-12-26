@@ -65,6 +65,19 @@ class VodNamesTest {
     }
 
     @Test
+    fun namesAreTriedWithoutTheExtras() {
+        assertEquals(listOf("QZX - Heat", "Heat"), VodNames.tries("QZX - Heat"))
+        assertEquals(listOf("Heat"), VodNames.tries("Heat"))
+        assertEquals("Blade Runner", VodNames.tries("Blade Runner (Final) - Director's Cut").last())
+        assertEquals(listOf("The Office"), VodNames.tries("The Office (US)"))
+        assertTrue(VodNames.near("Harry Potter and the Philosopher's Stone", "Harry Potter and the Sorcerer's Stone"))
+        assertTrue(VodNames.near("Rocky II", "Rocky 2"))
+        assertFalse(VodNames.near("Rocky", "Rocky II"))
+        assertFalse(VodNames.near("The Batman", "Batman Forever Young"))
+        assertFalse(VodNames.near("Heat", "Dead Heat Summer"))
+    }
+
+    @Test
     fun tmdbTitlesAreToldApart() {
         assertTrue(VodNames.same("Dune", 2021, "Dune", null, 2021))
         assertTrue(VodNames.same("Dune", 2020, "Dune", null, 2021))

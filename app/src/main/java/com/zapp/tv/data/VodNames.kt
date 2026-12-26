@@ -26,6 +26,8 @@ object VodNames {
         Documentary("Documentaries", listOf(99)),
         History("War, history and westerns", listOf(10752, 36, 37, 10768)),
         Reality("Reality and talk", listOf(10764, 10767, 10763)),
+        // (New ones only at the end: a title's categories are kept by their place here.)
+        Music("Music and concerts", listOf(10402)),
         ;
 
         val bit: Int get() = 1 shl ordinal
@@ -289,6 +291,7 @@ object VodNames {
         Genre.Comedy to listOf("comedy", "comedies", "comedie", "komödie", "komedi", "stand up", "stand-up", "comedia"),
         Genre.Action to listOf("action", "adventure", "aksiyon", "abenteuer", "marvel", "superhero"),
         Genre.Drama to listOf("drama", "drame", "soap"),
+        Genre.Music to listOf("concert", "music", "musik", "musique"),
     )
 
     fun shelf(name: String): Shelf {
@@ -312,6 +315,39 @@ object VodNames {
     fun genresIn(text: String): Int {
         val low = text.lowercase()
         return genreWords.fold(0) { bits, (g, w) -> if (w.any { it in low }) bits or g.bit else bits }
+    }
+
+    private val shortTag = Regex("^[A-Z0-9+&]{2,6}\\s*(?:[|]|\\s-)\\s*(?=\\S)")
+    private val anyBrackets = Regex("\\s*[\\[({][^\\[\\](){}]*[\\])}]")
+    private val cuts = Regex("(?i)[\\s\\-–:]+(?:the\\s+)?(?:director'?s cut|extended(?: (?:cut|edition|version))?|unrated|uncut|remastered|theatrical(?: cut)?|imax(?: edition)?|final cut|special edition|\\d+th anniversary.*)$")
+
+    /**
+     * What to look a title up as: its name, then the name without anything a provider may have added that the rules above
+     * don't know (a short code in front, words in brackets, "Extended Cut", a second name).
+     */
+    fun tries(title: String): List<String> {
+        val name = withoutRegion(title)
+        var plain = name
+        for (i in 0 until 2) plain = plain.replace(shortTag, "")
+        plain = plain.replace(anyBrackets, "").substringBefore(" / ").substringBefore(" | ").split(Regex("(?i)\\s(?:aka|a\\.k\\.a\\.)\\s")).first()
+        plain = plain.replace(cuts, "").replace('_', ' ').replace(spaces, " ").trim(' ', '-', '|', '–', ':', '.', ',')
+        return listOf(name, plain).filter { simple(it).isNotEmpty() }.distinctBy { simple(it) }
+    }
+
+    private val small = setOf("the", "a", "an", "of", "and", "in", "to")
+    private val roman = mapOf("ii" to "2", "iii" to "3", "iv" to "4", "vi" to "6", "vii" to "7", "viii" to "8")
+
+    private fun wordsOf(s: String): Set<String> = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+|['’]"), "")
+        .split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() && it !in small }.mapTo(HashSet()) { roman[it] ?: it }
+
+    /** Nearly the same name ("Harry Potter and the Philosopher's Stone", "… Sorcerer's Stone"), but never another part of it. */
+    fun near(a: String, b: String): Boolean {
+        val x = wordsOf(a)
+        val y = wordsOf(b)
+        if (x.isEmpty() || y.isEmpty()) return false
+        if (x.filterTo(HashSet()) { w -> w.all { it.isDigit() } } != y.filterTo(HashSet()) { w -> w.all { it.isDigit() } }) return false
+        val shared = x.count { it in y }
+        return shared >= 0.6 * maxOf(x.size, y.size) || (shared == minOf(x.size, y.size) && shared >= 2)
     }
 
     /** Without the country at the end ("The Office (US)"), as TMDB has it. */

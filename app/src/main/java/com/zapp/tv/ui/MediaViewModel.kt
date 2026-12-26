@@ -1244,10 +1244,21 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 if (tmdb.enabled && catalogue.isEmpty()) loadCatalogue()
                 // Straight on to what's popular now, so the first page has its posters and order.
                 if (first) repeat(2) { vod.lookUpSome() }
-                var more = tmdb.enabled
-                while (more) {
-                    Backstage.quietly { more = vod.lookUpSome() }
-                    delay(2_500)
+                // The rest a second's worth at a time: it stops for a film and while you're moving about, but not for a
+                // trailer or a channel, which it only goes easier beside. (Waiting for the box to be idle took days.)
+                var tries = 0
+                while (true) {
+                    Backstage.awaitNoFilm(5_000)
+                    while (Motion.moving || Motion.held) delay(200)
+                    when (vod.lookUpSome()) {
+                        com.zapp.tv.data.VodLibrary.Step.Done -> break
+                        com.zapp.tv.data.VodLibrary.Step.More -> {
+                            tries = 0
+                            delay(if (TrailerMotion.on || Backstage.playing) 900 else 150)
+                        }
+                        // The connection or TMDB is having a moment: soon again, then less often.
+                        com.zapp.tv.data.VodLibrary.Step.NoAnswer -> delay((15_000L shl tries.coerceAtMost(5)).also { tries++ })
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -8,10 +8,15 @@ import com.zapp.tv.addons.Video
 import com.zapp.tv.addons.normalizeLang
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,7 +30,9 @@ sealed interface VodShelf {
     data object Uhd : VodShelf
     data class Of(val genre: VodNames.Genre) : VodShelf
     data class Language(val index: Int) : VodShelf
-    /** Titles in no category: not on TMDB (yet), and the provider doesn't say. */
+    /** Titles Axon hasn't got to yet, and that the provider says nothing about. */
+    data object Waiting : VodShelf
+    /** Titles in no category: not on TMDB, and the provider doesn't say. */
     data object Other : VodShelf
     data object Adult : VodShelf
 }
@@ -198,74 +205,113 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
 
     // ------------------------------------------------------------------ looking titles up on TMDB
 
+    /** How a step of [lookUpSome] went: there's more to do, it's all done, or TMDB isn't answering just now. */
+    enum class Step { More, Done, NoAnswer }
+
+    /** Goes up every so often while titles find their categories, for the counts beside them. */
+    private val sortedFlow = MutableStateFlow(0)
+    val sorted: StateFlow<Int> = sortedFlow
+    private var sortedAt = 0L
+
+    private fun moved() {
+        val now = System.currentTimeMillis()
+        if (now - sortedAt < 12_000) return
+        sortedAt = now
+        sortedFlow.value++
+    }
+
+    /** Several at once (but not all of TMDB's patience: Home asks it things too), the answers in the same order. */
+    private suspend fun <T, A> several(list: List<T>, ask: suspend (T) -> A): List<A> = coroutineScope {
+        val room = Semaphore(5)
+        list.map { async { room.withPermit { ask(it) } } }.awaitAll()
+    }
+
     /**
-     * Looks up the next few titles (some tens of requests at most). True when there's more to do. In order: what's popular
-     * now and the best rated, the newest titles in your language, then year by year through the best-known films and
-     * series, then one by one whatever is left in your language, and last the other languages.
+     * Looks up the next few titles, a second or two of work. In order: what's popular now and the best rated, the newest
+     * titles in your language, then year by year through the best-known films and series, then one by one whatever is left
+     * in your language, and last the other languages.
      */
-    suspend fun lookUpSome(): Boolean = matching.withLock {
-        if (!tmdb.enabled) return@withLock false
+    suspend fun lookUpSome(): Step = matching.withLock {
+        if (!tmdb.enabled) return@withLock Step.Done
         withContext(Dispatchers.IO) {
-            if (dao.size() == 0) return@withContext false
+            if (dao.size() == 0) return@withContext Step.Done
+            // Better at finding them than the last time: those it couldn't place get another go.
+            if (dao.state(RULES) != FINDING) {
+                dao.askAllAgain()
+                dao.putState(VodState(RULES, FINDING))
+            }
             val today = java.time.LocalDate.now().toEpochDay().toString()
             if (dao.state(POPULAR) != today) {
-                if (!popular()) return@withContext false
+                if (!popular()) return@withContext Step.NoAnswer
                 dao.askAgain(System.currentTimeMillis() - 30 * 86_400_000L)
                 dao.putState(VodState(POPULAR, today))
                 versionFlow.value++
-                return@withContext true
+                return@withContext Step.More
             }
             if (dao.state(NEWEST) != today) {
-                for (series in listOf(false, true)) if (!oneByOne(series, mine, NEW_FIRST)) return@withContext false
+                for (series in listOf(false, true)) if (!oneByOne(dao.waiting(series, mine, NEW_FIRST))) return@withContext Step.NoAnswer
                 dao.putState(VodState(NEWEST, today))
                 versionFlow.value++
-                return@withContext true
+                return@withContext Step.More
             }
             for (series in listOf(false, true)) {
                 if (dao.state(SWEPT + series) != null) continue
                 return@withContext byYear(series)
             }
-            if (franchises()) return@withContext true
-            for (mask in listOf(mine, -1L)) for (series in listOf(false, true)) {
-                val before = dao.waiting(series, mask, 1).firstOrNull() ?: continue
-                if (!oneByOne(series, mask, 30)) return@withContext false
-                return@withContext dao.titles(listOf(before.id)).firstOrNull()?.state != VodStore.WAITING
+            if (franchises()) return@withContext Step.More
+            // (Read a few hundred at a time: finding which are left takes longer than looking them up.)
+            if (queue.isEmpty()) for (mask in listOf(mine, -1L)) for (series in listOf(false, true)) if (queue.isEmpty()) queue.addAll(dao.waiting(series, mask, 600).map { it.id })
+            if (queue.isEmpty()) {
+                sortedFlow.value++
+                return@withContext Step.Done
             }
-            false
+            val next = List(minOf(40, queue.size)) { queue.removeFirst() }
+            if (oneByOne(dao.titles(next).filter { it.state == VodStore.WAITING })) Step.More else Step.NoAnswer
         }
     }
 
+    private val queue = ArrayDeque<Long>()
+
+    /** False when TMDB answered none of it. */
     private suspend fun popular(): Boolean {
+        var answered = false
         for (tv in listOf(false, true)) {
             val kind = if (tv) "tv" else "movie"
-            for ((path, pages) in listOf("trending/$kind/week" to 3, "$kind/popular" to 15, "$kind/top_rated" to 12)) {
-                for (page in 1..pages) apply(tv, tmdb.fullPage(path, emptyMap(), page)?.first ?: return false)
+            val pages = listOf("trending/$kind/week" to 3, "$kind/popular" to 15, "$kind/top_rated" to 12).flatMap { (path, n) -> (1..n).map { path to it } }
+            for (list in several(pages) { (path, page) -> tmdb.fullPage(path, emptyMap(), page)?.first }) if (list != null) {
+                answered = true
+                apply(tv, list)
             }
         }
-        return true
+        return answered
     }
 
     /** The best-known titles of each year, from this one back; twenty to a request rather than one. */
-    private suspend fun byYear(tv: Boolean): Boolean {
+    private suspend fun byYear(tv: Boolean): Step {
         val now = java.time.LocalDate.now().year
         val at = dao.state(SWEEP + tv)?.split(',')?.mapNotNull { it.toIntOrNull() }
         var year = at?.getOrNull(0) ?: now
         var page = at?.getOrNull(1) ?: 1
         var dry = at?.getOrNull(2) ?: 0
-        for (i in 0 until 30) {
+        for (i in 0 until 3) {
             if (year < 1920) {
                 dao.putState(VodState(SWEPT + tv, "1"))
                 versionFlow.value++
-                return true
+                return Step.More
             }
             val most = if (year > now - 25) 40 else if (year > now - 50) 15 else 5
-            val (list, pages) = tmdb.fullPage(
-                "discover/${if (tv) "tv" else "movie"}",
-                mapOf((if (tv) "first_air_date_year" else "primary_release_year") to year.toString(), "sort_by" to "popularity.desc", "vote_count.gte" to "3"),
-                page,
-            ) ?: return false
-            dry = if (apply(tv, list) > 0) 0 else dry + 1
-            page++
+            val answers = several((page..minOf(page + 4, most)).toList()) { p ->
+                tmdb.fullPage(
+                    "discover/${if (tv) "tv" else "movie"}",
+                    mapOf((if (tv) "first_air_date_year" else "primary_release_year") to year.toString(), "sort_by" to "popularity.desc", "vote_count.gte" to "3"),
+                    p,
+                )
+            }
+            // (One page missing among others doesn't matter: its titles are looked up by name later.)
+            if (answers.all { it == null }) return Step.NoAnswer
+            for ((list, _) in answers.filterNotNull()) dry = if (apply(tv, list) > 0) 0 else dry + 1
+            val pages = answers.maxOf { it?.second ?: 0 }
+            page += answers.size
             // Page after page of titles you don't have: on to the year before.
             if (page > minOf(most, pages) || dry >= 5) {
                 year--
@@ -274,7 +320,8 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
             }
             dao.putState(VodState(SWEEP + tv, "$year,$page,$dry"))
         }
-        return true
+        moved()
+        return Step.More
     }
 
     /** Fills in the titles among yours that are in [list]. Returns how many are there. */
@@ -320,22 +367,35 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
         )
     }
 
-    /** Titles looked up by name. False when TMDB isn't answering (they wait for another time). */
-    private suspend fun oneByOne(series: Boolean, mask: Long, most: Int): Boolean {
-        val again = ArrayList<Long>()
-        for (t in dao.waiting(series, mask, most)) {
-            val found = try {
-                find(t)
-            } catch (e: NoAnswer) {
-                if (again.isNotEmpty()) save(dao.sumsOf(again))
-                return false
+    private class Answer(val title: VodTitle, val found: TmdbFull?, val answered: Boolean)
+
+    /** Titles looked up by name. False when TMDB isn't answering at all (they wait for another time). */
+    private suspend fun oneByOne(titles: List<VodTitle>): Boolean {
+        for (some in titles.chunked(40)) {
+            val answers = several(some) { t ->
+                try {
+                    Answer(t, find(t), true)
+                } catch (e: NoAnswer) {
+                    Answer(t, null, false)
+                }
             }
+            if (answers.none { it.answered }) {
+                // One or two on their own may be names TMDB can't take; a whole batch is the connection.
+                if (some.size > 3) return false
+            }
+            val again = ArrayList<Long>()
             together {
-                if (found != null) fill(t, found, again)
-                else dao.titles(listOf(t.id)).firstOrNull()?.let { dao.updateTitle(it.copy(state = VodStore.UNKNOWN, askedAt = System.currentTimeMillis())) }
+                for (a in answers) {
+                    // (Put together with another a moment ago: nothing left to do.)
+                    val now = dao.titles(listOf(a.title.id)).firstOrNull() ?: continue
+                    if (a.found != null) fill(now, a.found, again)
+                    // Not there, or no answer for this one alone: asked about again in a month, never holding up the rest.
+                    else dao.updateTitle(now.copy(state = VodStore.UNKNOWN, askedAt = System.currentTimeMillis()))
+                }
             }
+            if (again.isNotEmpty()) save(dao.sumsOf(again.distinct()))
+            moved()
         }
-        if (again.isNotEmpty()) save(dao.sumsOf(again))
         return true
     }
 
@@ -343,17 +403,30 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
 
     private suspend fun find(t: VodTitle): TmdbFull? {
         if (t.tmdbId > 0) tmdb.fullTitle(t.tmdbId, t.series)?.takeIf { it.id == t.tmdbId }?.let { return it }
-        val name = VodNames.withoutRegion(t.name)
         val path = "search/${if (t.series) "tv" else "movie"}"
-        suspend fun search(params: Map<String, String>) = (tmdb.fullPage(path, params + ("query" to name), 1) ?: throw NoAnswer()).first
-        fun best(list: List<TmdbFull>) = list.filter { VodNames.same(t.name, t.year, it.name, it.original, it.year) }
-            .maxByOrNull { (if (it.year == t.year) 1_000_000.0 else 0.0) + it.votes + it.popularity }
-        if (t.year == 0) return best(search(emptyMap()))
-        val dated = search(mapOf((if (t.series) "first_air_date_year" else "primary_release_year") to t.year.toString()))
-        best(dated)?.let { return it }
-        // The only one that year under a name in another language ("Der Pate").
-        dated.singleOrNull()?.takeIf { it.votes >= 10 }?.let { return it }
-        return best(search(emptyMap()))
+        val yearIs = if (t.series) "first_air_date_year" else "primary_release_year"
+        suspend fun search(name: String, params: Map<String, String> = emptyMap()) = (tmdb.fullPage(path, params + ("query" to name), 1) ?: throw NoAnswer()).first
+        fun best(list: List<TmdbFull>) = list.maxByOrNull { (if (it.year == t.year) 1_000_000.0 else 0.0) + it.votes + it.popularity }
+        // As it's called, then without whatever else the provider put in the name.
+        for (name in VodNames.tries(t.name)) {
+            if (t.year != 0) {
+                val dated = search(name, mapOf(yearIs to t.year.toString()))
+                best(dated.filter { VodNames.same(name, t.year, it.name, it.original, it.year) })?.let { return it }
+                best(dated.filter { VodNames.near(name, it.name) || VodNames.near(name, it.original) })?.let { return it }
+                // The only one that year under a name in another language ("Der Pate").
+                dated.singleOrNull()?.takeIf { it.votes >= 10 }?.let { return it }
+            }
+            val any = search(name)
+            best(any.filter { VodNames.same(name, t.year, it.name, it.original, it.year) })?.let { return it }
+            if (t.year != 0) {
+                best(any.filter { kotlin.math.abs(it.year - t.year) <= 1 && (VodNames.near(name, it.name) || VodNames.near(name, it.original)) })?.let { return it }
+                // The year's wrong (some providers put when they added it), and only one title is called this.
+                any.filter { VodNames.same(name, 0, it.name, it.original, it.year) }.singleOrNull()?.takeIf { it.votes >= 50 }?.let { return it }
+            } else {
+                any.firstOrNull()?.takeIf { it.votes >= 50 && VodNames.near(name, it.name) }?.let { return it }
+            }
+        }
+        return null
     }
 
     // ------------------------------------------------------------------ franchises
@@ -388,7 +461,7 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
 
     // ------------------------------------------------------------------ what the pages show
 
-    class Counts(val all: Int, val uhd: Int, val genres: Map<VodNames.Genre, Int>, val languages: List<Pair<Int, Int>>, val other: Int, val adult: Int)
+    class Counts(val all: Int, val uhd: Int, val genres: Map<VodNames.Genre, Int>, val languages: List<Pair<Int, Int>>, val waiting: Int, val other: Int, val adult: Int)
 
     suspend fun counts(series: Boolean): Counts = withContext(Dispatchers.IO) {
         val rows = dao.counts(series)
@@ -401,7 +474,8 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
             // Your own language isn't there: that's what everything else shows.
             languages = VodNames.LANGUAGES.indices.filter { it != 0 && it != myLanguage }.map { i -> i to clean.sumOf { if (it.languages and (1L shl i) != 0L) it.total else 0 } }
                 .filter { it.second > 0 }.sortedByDescending { it.second },
-            other = ours.sumOf { if (it.genres == 0) it.total else 0 },
+            waiting = ours.sumOf { if (it.genres == 0 && it.waiting && tmdb.enabled) it.total else 0 },
+            other = ours.sumOf { if (it.genres == 0 && !(it.waiting && tmdb.enabled)) it.total else 0 },
             adult = rows.sumOf { if (it.adult) it.total else 0 },
         )
     }
@@ -417,7 +491,9 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
         when (shelf) {
             is VodShelf.Of -> { where.append(" AND (genres & ?) != 0"); args += shelf.genre.bit }
             VodShelf.Uhd -> { where.append(" AND (uhd & ?) != 0"); args += mine }
-            VodShelf.Other -> where.append(" AND genres = 0")
+            VodShelf.Waiting -> where.append(" AND genres = 0 AND state = 0")
+            // (Without TMDB nothing is being looked up, so they're all here.)
+            VodShelf.Other -> where.append(if (tmdb.enabled) " AND genres = 0 AND state != 0" else " AND genres = 0")
             // Without TMDB there's only the provider's own rating; a perfect ten there means nobody has rated it.
             VodShelf.TopRated -> where.append(if (tmdb.enabled) " AND votes >= ${if (series) 200 else 500}" else " AND rating < 9.6 AND rating > 0")
             else -> Unit
@@ -581,6 +657,9 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
     companion object {
         private const val BATCH = 500
         private const val NEW_FIRST = 120
+        /** Raised when Axon gets better at finding titles on TMDB. */
+        private const val FINDING = "2"
+        private const val RULES = "rules"
         private const val SYNCED = "synced"
         private const val FROM = "from"
         private const val POPULAR = "popular"

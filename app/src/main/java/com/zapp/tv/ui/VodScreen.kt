@@ -73,6 +73,8 @@ internal object VodLines {
     /** Languages: opens and closes, like a country in the channel list. */
     const val LANGUAGES = 300L
     private const val LANGUAGE = 1_000L
+    /** Not looked up yet. */
+    const val WAITING = 350L
     const val OTHER = 400L
     const val ADULT = 500L
 
@@ -84,6 +86,7 @@ internal object VodLines {
         id == NEW -> VodShelf.New
         id == TOP -> VodShelf.TopRated
         id == UHD -> VodShelf.Uhd
+        id == WAITING -> VodShelf.Waiting
         id == OTHER -> VodShelf.Other
         id == ADULT -> VodShelf.Adult
         id >= LANGUAGE -> VodShelf.Language((id - LANGUAGE).toInt())
@@ -92,7 +95,7 @@ internal object VodLines {
     }
 
     fun sort(id: Long): VodSort = when (id) {
-        NEW, ADULT -> VodSort.New
+        NEW, ADULT, WAITING -> VodSort.New
         TOP -> VodSort.Rating
         else -> VodSort.Popular
     }
@@ -110,6 +113,7 @@ internal object VodLines {
             add(CategoryItem(LANGUAGES, "Languages", c.languages.size, open = languagesOpen))
             if (languagesOpen) c.languages.forEach { (i, n) -> add(CategoryItem(ofLanguage(i), VodNames.LANGUAGES[i].second, n, inside = true)) }
         }
+        if (c.waiting > 0) add(CategoryItem(WAITING, "Being sorted", c.waiting))
         if (c.other > 0) add(CategoryItem(OTHER, "Other", c.other))
         if (c.adult > 0) add(CategoryItem(ADULT, "Adult", c.adult))
     }
@@ -262,6 +266,12 @@ fun VodScreen(
         show(got)
     }
 
+    // The counts follow along as titles find their categories.
+    val sorted by vod.sorted.collectAsState()
+    LaunchedEffect(sorted) {
+        if (sorted > 0 && shownVersion >= 0 && !Motion.held) counts = vod.counts(series)
+    }
+
     fun toCategories() {
         coroutines.launch {
             val i = lines.indexOfFirst { it.id == selected }
@@ -386,6 +396,11 @@ fun VodScreen(
                     posterWall(
                         title = shown.title,
                         sort = shown.sort,
+                        note = when {
+                            shown.line == VodLines.WAITING -> "Axon is looking these up. They go to their own categories by themselves."
+                            shown.line == VodLines.OTHER && !mvm.tmdb.enabled -> "Add your free TMDB key in Settings, Accounts, to have these sorted."
+                            else -> null
+                        },
                         items = shown.grid,
                         width = width,
                         pendingId = pending?.takeIf { it.first == VodPage.GRID }?.second,
@@ -588,6 +603,8 @@ private fun VodCategories(
 private fun LazyListScope.posterWall(
     title: String,
     sort: VodSort,
+    /** A few words beside the sorting. */
+    note: String?,
     items: List<MetaPreview>,
     width: Dp,
     pendingId: String?,
@@ -605,7 +622,7 @@ private fun LazyListScope.posterWall(
     items(count = ceil(items.size / across.toFloat()).toInt(), key = { it }) { r ->
         Column {
             // The name and the sorting, as high as a row's title on Home, so the first posters sit where a row's do.
-            if (r == 0) Row(Modifier.padding(start = RowInset).height(26.dp).padding(bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (r == 0) Row(Modifier.width(width - 28.dp).padding(start = RowInset).height(26.dp).padding(bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(12.dp))
                 FocusSurface(
@@ -623,6 +640,10 @@ private fun LazyListScope.posterWall(
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
                     )
+                }
+                if (note != null) {
+                    Spacer(Modifier.width(12.dp))
+                    Text(note, color = ZappColors.Dim, fontSize = TextSize.Small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(Modifier.padding(start = RowInset, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {

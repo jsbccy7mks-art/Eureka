@@ -86,7 +86,7 @@ data class VodSum(
     val changed: Boolean get() = versions != oldVersions || languages != oldLanguages || uhd != oldUhd || added != oldAdded
 }
 
-data class VodCount(val genres: Int, val languages: Long, val uhd: Long, val adult: Boolean, val total: Int)
+data class VodCount(val genres: Int, val languages: Long, val uhd: Long, val adult: Boolean, val waiting: Boolean, val total: Int)
 
 private const val SUMS = "SELECT i.titleId AS titleId, COUNT(*) AS versions, SUM(DISTINCT (1 << i.language)) AS languages, " +
     "SUM(DISTINCT CASE WHEN i.quality >= 4 THEN (1 << i.language) ELSE 0 END) AS uhd, COALESCE(MIN(NULLIF(i.added, 0)), 0) AS added, " +
@@ -147,10 +147,14 @@ interface VodDao {
     @Query("UPDATE vod_titles SET state = 0 WHERE state = 2 AND askedAt < :before")
     fun askAgain(before: Long)
 
+    /** Those that couldn't be placed, and those TMDB had but in a category Axon didn't have. */
+    @Query("UPDATE vod_titles SET state = 0 WHERE state = 2 OR (state = 1 AND genres = 0)")
+    fun askAllAgain()
+
     @RawQuery
     fun list(query: SupportSQLiteQuery): List<VodTitle>
 
-    @Query("SELECT genres, languages, uhd, adult, COUNT(*) AS total FROM vod_titles WHERE series = :series AND versions > 0 GROUP BY genres, languages, uhd, adult")
+    @Query("SELECT genres, languages, uhd, adult, (state = 0) AS waiting, COUNT(*) AS total FROM vod_titles WHERE series = :series AND versions > 0 GROUP BY genres, languages, uhd, adult, (state = 0)")
     fun counts(series: Boolean): List<VodCount>
 
     @Query("SELECT COUNT(*) FROM vod_titles")

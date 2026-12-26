@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.136
+
+- **Films and series are sorted much faster.** Axon now looks up several at once and carries on while a trailer or a channel plays. Before, it waited for the TV to be completely idle between small batches, so most titles were still sitting in Other.
+- **Being sorted** is a line of its own in Movies and Series, with how many are left. Other is now only for titles that couldn't be found, and those already there are tried again.
+- More names are recognised: extra codes and brackets, slightly different titles, and the wrong year.
+- One title that can't be looked up, or a dropped connection, no longer stops the rest for half an hour.
+- New category: Music and concerts.
+
 ## 0.99.135
 
 - **Movies and Series in Live TV.** Two new tabs, beside the guide, with the films and series that come with your playlist. They look and move like the rest of Axon: the same big picture, rows and posters as Home, and the same category list as your channels.
