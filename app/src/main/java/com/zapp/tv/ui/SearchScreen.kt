@@ -258,7 +258,7 @@ fun SearchScreen(
                 r == null && mediaResults == null -> Hint("Searching…")
                 r != null && r.channels.isEmpty() && r.programmes.isEmpty() && mediaResults.isNullOrEmpty() ->
                     Hint("Nothing found for “${r.query}”.")
-                else -> LazyColumn(
+                else -> TvColumn(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                     contentPadding = PaddingValues(bottom = 30.dp, top = 4.dp),
@@ -270,7 +270,7 @@ fun SearchScreen(
                             val memory = rememberFocusMemory()
                             Column {
                                 SectionTitle("Best matches")
-                                LazyRow(
+                                TvRow(
                                     modifier = Modifier.restoreFocus(memory),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp),
@@ -299,7 +299,7 @@ fun SearchScreen(
                         item(key = "people") {
                             Column {
                                 SectionTitle("People")
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
+                                TvRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
                                     items(people, key = { it.id }) { p ->
                                         Column(Modifier.width(84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                             FocusSurface(
@@ -328,7 +328,7 @@ fun SearchScreen(
                             val memory = rememberFocusMemory()
                             Column {
                                 SectionTitle("With ${p.name}")
-                                LazyRow(modifier = Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
+                                TvRow(modifier = Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 10.dp)) {
                                     items(personWork, key = { it.type + it.id }) { w ->
                                         val preview = com.zapp.tv.addons.MetaPreview("tmdb:${w.id}", w.type, w.name, w.poster, "poster", w.backdrop, null, null, w.year, null, emptyList())
                                         PosterCard(
@@ -353,7 +353,7 @@ fun SearchScreen(
                             val memory = rememberFocusMemory()
                             Column {
                                 SectionTitle((if (ref.def.type == "movie") "Films" else "Series") + " · ${ref.addon.manifest.name}")
-                                LazyRow(
+                                TvRow(
                                     modifier = Modifier.restoreFocus(memory),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp),
@@ -382,7 +382,7 @@ fun SearchScreen(
                             val channelMemory = rememberFocusMemory()
                             Column {
                                 SectionTitle("Channels")
-                                LazyRow(
+                                TvRow(
                                     modifier = Modifier.restoreFocus(channelMemory),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp),
@@ -514,7 +514,7 @@ private fun ProgrammeHitRow(hit: ProgrammeHit, now: Long, timeFormat: java.text.
             .fillMaxWidth()
             .height(64.dp),
         shape = RoundedCornerShape(12.dp),
-        focusScale = 1.015f,
+        focusScale = 1f,
         restColor = ZappColors.Glass,
     ) { focused ->
         Row(

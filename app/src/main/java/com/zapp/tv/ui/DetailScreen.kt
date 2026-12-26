@@ -560,16 +560,19 @@ fun DetailScreen(
             val scope = rememberCoroutineScope()
             val px = with(androidx.compose.ui.platform.LocalDensity.current) { screenHeight.toPx() }.toInt()
             val headerPx = with(androidx.compose.ui.platform.LocalDensity.current) { 92.dp.toPx() }
+            // Where the page is going, so the highlight can be there first.
+            val going = remember(request.id) { androidx.compose.runtime.mutableIntStateOf(0) }
             fun goTo(sec: Int) {
                 section = sec
+                going.intValue = when (sec) {
+                    0 -> 0
+                    1 -> px
+                    2 -> (2 * px).coerceAtMost(scroll.maxValue)
+                    else -> scroll.maxValue
+                }
                 scope.launch {
                     scroll.animateScrollTo(
-                        when (sec) {
-                            0 -> 0
-                            1 -> px
-                            2 -> (2 * px).coerceAtMost(scroll.maxValue)
-                            else -> scroll.maxValue
-                        },
+                        going.intValue,
                         androidx.compose.animation.core.tween(520, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                     )
                 }
@@ -578,7 +581,7 @@ fun DetailScreen(
             Box(Modifier.fillMaxSize().background(ZappColors.Bg.copy(alpha = dim)))
 
             NoAutoScroll {
-                Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                Column(Modifier.fillMaxSize().tvScroll(scroll) { (going.intValue - scroll.value).toFloat() }) {
                     // ================================================= 1. the title
                     Box(
                         Modifier
@@ -850,7 +853,7 @@ fun DetailScreen(
                                         if (i > 0 && seasonState.layoutInfo.visibleItemsInfo.none { it.index == i }) seasonState.scrollToItem((i - 1).coerceAtLeast(0))
                                     }
                                     MinimalScrolling {
-                                        LazyRow(
+                                        TvRow(
                                             state = seasonState,
                                             modifier = Modifier.restoreFocus(seasonMemory),
                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -927,7 +930,7 @@ fun DetailScreen(
                                 // left edge as the row glides along under it.
                                 val extra = EpisodeCardWidth + 24.dp
                                 RowScrolling(56.dp + extra) {
-                                    LazyRow(
+                                    TvRow(
                                         state = episodeState,
                                         modifier = Modifier
                                             .extendLeft(extra)
@@ -998,9 +1001,10 @@ fun DetailScreen(
                         // Each row brings itself into view just under the slim header.
                         onRowFocus = { rowTop ->
                             section = 3
+                            going.intValue = (scroll.value + rowTop - headerPx).toInt().coerceIn(0, scroll.maxValue)
                             scope.launch {
                                 scroll.animateScrollTo(
-                                    (scroll.value + rowTop - headerPx).toInt().coerceIn(0, scroll.maxValue),
+                                    going.intValue,
                                     androidx.compose.animation.core.tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                                 )
                             }
@@ -1513,7 +1517,7 @@ internal fun CastSection(
             Text("Reviews", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, bottom = 8.dp))
             val memory = rememberFocusMemory(startAtFirst = true)
             PivotScrolling(56.dp) {
-                LazyRow(
+                TvRow(
                     modifier = Modifier.fillMaxWidth().softRightEdge().restoreFocus(memory),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(horizontal = 56.dp),
@@ -1560,7 +1564,7 @@ private fun PeopleRow(
     }
     // Full width, starting at the page's margin, so the ring on the first one has room (not cut off).
     RowScrolling(56.dp) {
-        LazyRow(
+        TvRow(
             state = state,
             modifier = Modifier.fillMaxWidth().softRightEdge().restoreFocus(memory),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1746,7 +1750,7 @@ private fun MoreSection(
                 Text("More like this", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, bottom = 10.dp))
                 val memory = rememberFocusMemory(startAtFirst = true)
                 PivotScrolling(56.dp) {
-                    LazyRow(
+                    TvRow(
                         modifier = Modifier.restoreFocus(memory),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(horizontal = 56.dp),
@@ -1780,7 +1784,7 @@ private fun TmdbRow(title: String, items: List<com.zapp.tv.data.TmdbItem>, onOpe
         Text(title, fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, bottom = 10.dp))
         val memory = rememberFocusMemory(startAtFirst = true)
         PivotScrolling(56.dp) {
-            LazyRow(
+            TvRow(
                 modifier = Modifier.fillMaxWidth().softRightEdge().restoreFocus(memory),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(horizontal = 56.dp),

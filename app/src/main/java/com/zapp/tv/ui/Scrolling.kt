@@ -40,7 +40,9 @@ private val TvEasing = CubicBezierEasing(0.25f, 0.9f, 0.3f, 1f)
  * instead of the list jumping only when focus reaches the edge. Near the ends the list stops and
  * focus moves on by itself, as on Google TV.
  */
-private class PivotSpec(private val pivotPx: Float, private val stillAtTop: (() -> Boolean)?) : BringIntoViewSpec {
+private class PivotSpec(pivot: Float, private val stillAtTop: (() -> Boolean)?) : BringIntoViewSpec {
+    // Lists rest on whole pixels, so the highlight does too.
+    private val pivotPx = kotlin.math.round(pivot)
     override val scrollAnimationSpec: AnimationSpec<Float>
         get() = if (Motion.held) tween(durationMillis = 130, easing = androidx.compose.animation.core.LinearEasing) else tween(durationMillis = 170, easing = TvEasing)
 
@@ -66,14 +68,15 @@ fun PivotScrolling(pivot: Dp, stillAtTop: (() -> Boolean)? = null, content: @Com
  * slides the other way. At either end the row stops, so focus walks the rest of the way to the
  * first or last card.
  */
-private class RowSpec(private val startPx: Float, private val middle: Float, private val furtherPx: Float) : BringIntoViewSpec {
+private class RowSpec(start: Float, private val middle: Float, private val furtherPx: Float) : BringIntoViewSpec {
+    private val startPx = kotlin.math.round(start)
     override val scrollAnimationSpec: AnimationSpec<Float>
         get() = if (Motion.held) tween(durationMillis = 130, easing = androidx.compose.animation.core.LinearEasing) else tween(durationMillis = 160, easing = TvEasing)
 
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
         // Never so far along that less than half of the next card shows.
         val further = minOf(furtherPx, containerSize - size * 1.5f - (containerSize * middle - size / 2f))
-        val farthest = maxOf(startPx, containerSize * middle - size / 2f + further.coerceAtLeast(0f))
+        val farthest = kotlin.math.round(maxOf(startPx, containerSize * middle - size / 2f + further.coerceAtLeast(0f)))
         return when {
             offset < startPx -> offset - startPx
             offset > farthest -> offset - farthest
@@ -121,6 +124,22 @@ private object MinimalSpec : BringIntoViewSpec {
 @Composable
 fun MinimalScrolling(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalBringIntoViewSpec provides MinimalSpec, content = content)
+}
+
+/**
+ * What every list does that doesn't say otherwise: the item you're on goes to just under a third of the way along (as
+ * Android TV has it), at the speed of all the others.
+ */
+internal object TvSpec : BringIntoViewSpec {
+    override val scrollAnimationSpec: AnimationSpec<Float>
+        get() = if (Motion.held) tween(durationMillis = 130, easing = androidx.compose.animation.core.LinearEasing) else tween(durationMillis = 170, easing = TvEasing)
+
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val rest = containerSize * 0.3f
+        // Too big to show whole from there: as low as shows all of it.
+        val at = if (size <= containerSize && containerSize - rest < size) containerSize - size else rest
+        return offset - kotlin.math.round(at)
+    }
 }
 
 /** Hide everything above [line] (it stays laid out and focusable, just invisible). */

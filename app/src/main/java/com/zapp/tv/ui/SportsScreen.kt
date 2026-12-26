@@ -168,7 +168,7 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
     val leagueNames = followedLeagues.mapNotNull { c -> com.zapp.tv.data.FootballData.COMPETITIONS.firstOrNull { it.code == c }?.name } +
         com.zapp.tv.data.Sports.FIGHT_SPORTS.filter { it.id in vm.followedFights }.map { it.name }
 
-    LazyColumn(
+    TvColumn(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(22.dp),
         contentPadding = PaddingValues(start = if (showHeader) 40.dp else 28.dp, end = 40.dp, top = if (showHeader) 28.dp else 8.dp, bottom = 40.dp),
@@ -232,7 +232,7 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                     // Moving down into a row lands on its first card (or the one you were on), not the one
                     // nearest the middle of where you came from.
                     val memory = rememberFocusMemory(startAtFirst = true)
-                    LazyRow(Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvRow(Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(events, key = { it.id }) { e ->
                             HomeMatchCard(
                                 e, now, timeFormat, SportsCardWidth,
@@ -267,7 +267,7 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                 Column {
                     SectionLabel(label.uppercase())
                     val memory = rememberFocusMemory(startAtFirst = true)
-                    LazyRow(Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvRow(Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(events, key = { it.id }) { e ->
                             HomeFightCard(
                                 e, now, timeFormat, SportsCardWidth,
@@ -414,7 +414,7 @@ private fun ManageLeagues(vm: AppViewModel, onDone: () -> Unit) {
             ZButton("Done", onDone, style = ButtonStyle.Primary, focusRequester = done)
         }
         Spacer(Modifier.height(14.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
+        TvColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
             item(key = "fight-head") { SectionLabel("FIGHT SPORTS") }
             items(com.zapp.tv.data.Sports.FIGHT_SPORTS, key = { "fight:" + it.id }) { f ->
                 val on = f.id in fights
@@ -472,7 +472,7 @@ private fun ManageServices(vm: AppViewModel, onDone: () -> Unit) {
             ZButton("Done", onDone, style = ButtonStyle.Primary, focusRequester = done)
         }
         Spacer(Modifier.height(14.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
+        TvColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
             items(com.zapp.tv.data.UkServices.ALL, key = { it.first }) { (name, about) ->
                 val on = name in vm.sportsServices
                 SettingRow(
@@ -1209,7 +1209,7 @@ private fun FullTable(t: com.zapp.tv.data.LeagueTable, onBack: () -> Unit) {
         Spacer(Modifier.height(14.dp))
         Box(Modifier.widthIn(max = 720.dp)) { TableHeader() }
         Spacer(Modifier.height(4.dp))
-        LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(bottom = 40.dp), modifier = Modifier.widthIn(max = 720.dp)) {
+        TvColumn(state = state, verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = PaddingValues(bottom = 40.dp), modifier = Modifier.widthIn(max = 720.dp)) {
             items(t.rows.size) { i ->
                 val r = t.rows[i]
                 FocusSurface(
@@ -1255,7 +1255,7 @@ private fun ManageTeams(vm: AppViewModel, onDone: () -> Unit) {
             TvTextField(label = "Find a team", value = query, onValueChange = { query = it }, placeholder = "Arsenal, Lakers, Ferrari…", last = true, focusRequester = field)
         }
         Spacer(Modifier.height(14.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
+        TvColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
             val list = if (query.trim().length >= 2) results else followed
             if (list.isEmpty()) {
                 item { Text(if (query.isBlank()) "Search for a team to follow it." else "No teams found.", color = ZappColors.Dim, fontSize = TextSize.Body) }

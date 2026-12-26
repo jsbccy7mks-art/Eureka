@@ -321,7 +321,8 @@ fun FocusSurface(
     // The Look's corners for buttons and rows (cards keep their own).
     val looked = remember(shape, LookState.look) { lookShape(shape) }
     val cardShape = if (isCard) RoundedCornerShape(corner) else looked
-    val fill by animateColorAsState(
+    // (Read while drawing: a changing colour redraws the card, and doesn't rebuild it.)
+    val fill = animateColorAsState(
         when {
             focused -> focusColor
             selected -> selectedColor
@@ -330,6 +331,24 @@ fun FocusSurface(
         tween(110),
         label = "fill",
     )
+
+    // Where the highlight is drawn while the list it's in is still on its way (see StillHighlight).
+    val still = remember { Highlight() }
+    still.ring = ring
+    still.corner = with(androidx.compose.ui.platform.LocalDensity.current) { corner.toPx() }
+    still.tint = ringTint
+    still.rises = rises
+    still.grow = grow
+    still.rest = if (selected) selectedColor else restColor
+    still.focusFill = focusColor
+    remember {
+        still.scale = { scale }
+        still.pressed = { pressed }
+        still.pulse = { pulse.value }
+        still.fill = { fill.value }
+        still.focused = { focused }
+        true
+    }
 
     Box(
         modifier = modifier
@@ -343,6 +362,7 @@ fun FocusSurface(
             .onFocusChanged {
                 if (it.isFocused != focused) {
                     focused = it.isFocused
+                    still.focus(it.isFocused)
                     if (isCard) {
                         if (it.isFocused) CardSpot.owner = token else if (CardSpot.owner === token) CardSpot.owner = null
                     }
@@ -390,13 +410,13 @@ fun FocusSurface(
                 }
                 // The glow sits behind the card; the ring on top of it.
                 if (ring && (!isCard || FocusStyle.lift)) drawLiftShadow(corner.toPx(), lift)
-                if (ring && ringAlpha > 0.01f) drawFocusGlow(corner.toPx(), pulse.value, ringAlpha)
+                if (ring && !still.framed && ringAlpha > 0.01f) drawFocusGlow(corner.toPx(), pulse.value, ringAlpha)
                 drawContent()
                 if (isCard && FocusStyle.grain && !FocusStyle.lite) drawGrain(corner.toPx())
                 if (isCard && FocusStyle.gloss) drawGloss(corner.toPx(), (1f + 0.4f * ringAlpha) * FocusStyle.glossAmount, FocusStyle.glossStyle)
                 if (sheen > 0f) drawSheen(corner.toPx(), sheen, FocusStyle.glossAmount)
                 if (dim > 0.01f) drawRoundRect(Color.Black.copy(alpha = 0.42f * dim), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.toPx()))
-                if (ring && ringAlpha > 0.01f) drawFocusRing(corner.toPx(), pulse.value, ringAlpha, ringTint)
+                if (ring && !still.framed && ringAlpha > 0.01f) drawFocusRing(corner.toPx(), pulse.value, ringAlpha, ringTint)
                 if (isCard && FocusStyle.cardStyle == 2 && ringAlpha < 0.99f) {
                     drawRoundRect(
                         Color.White.copy(alpha = 0.16f * (1f - ringAlpha)),
@@ -412,8 +432,8 @@ fun FocusSurface(
                     onLongPress = { longState?.invoke() },
                 )
             }
-            .clip(cardShape)
-            .background(fill),
+            .highlight(still, cardShape)
+            .clip(cardShape),
     ) {
         content(focused)
     }

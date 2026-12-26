@@ -102,6 +102,7 @@ val Inter = FontFamily(
     Font(R.font.inter_bold, FontWeight.SemiBold),
 )
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ZappTheme(content: @Composable () -> Unit) {
     MaterialTheme(
@@ -122,6 +123,7 @@ fun ZappTheme(content: @Composable () -> Unit) {
             // Fixed-width digits ("tnum"), so clocks, timers and counts don't shuffle sideways as they change.
             LocalTextStyle provides TextStyle(fontFamily = Inter, color = ZappColors.Text, fontFeatureSettings = "tnum"),
             LocalFocusPulse provides pulse,
+            androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides TvSpec,
             content = content,
         )
     }

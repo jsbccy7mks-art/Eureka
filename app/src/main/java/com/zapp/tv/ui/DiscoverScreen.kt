@@ -491,7 +491,7 @@ private fun DiscoverControls(
     onClear: () -> Unit,
 ) {
     MinimalScrolling {
-        LazyRow(
+        TvRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(horizontal = RowInset),
             verticalAlignment = Alignment.CenterVertically,
@@ -533,7 +533,7 @@ private fun Chip(label: String, chosen: Boolean, requester: FocusRequester? = nu
                 else -> ZappColors.Dim
             },
             fontSize = TextSize.Small,
-            fontWeight = if (chosen || focused) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
@@ -567,7 +567,7 @@ private fun FilterDialog(which: String, kind: DKind, f: DFilters, onPick: (DFilt
                 .padding(horizontal = 12.dp, vertical = 18.dp),
         ) {
             Text(title, fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp, bottom = 10.dp))
-            LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            TvColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(options.size) { i ->
                     val (label, value) = options[i]
                     val chosen = value == f

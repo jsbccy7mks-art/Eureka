@@ -358,7 +358,7 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                             val artistCols = ((maxWidth + 14.dp) / (ArtistSize + 14.dp)).toInt().coerceAtLeast(1)
                             val coverCols = ((maxWidth + 14.dp) / (CoverSize + 14.dp)).toInt().coerceAtLeast(1)
-                            MinimalScrolling { LazyColumn(
+                            MinimalScrolling { TvColumn(
                                 Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                                 contentPadding = PaddingValues(top = 4.dp, bottom = 60.dp),
@@ -367,7 +367,7 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                                     Column {
                                         Text(if (query.isBlank()) "RECENT" else "SUGGESTIONS", color = ZappColors.Faint, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
                                         Spacer(Modifier.height(8.dp))
-                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TvRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             itemsIndexed(searchSuggestions, key = { i, x -> "$i:$x" }) { _, sug ->
                                                 FocusSurface(
                                                     onClick = {
@@ -430,7 +430,7 @@ fun MusicScreen(vm: AppViewModel, music: MusicPlayer, focusTick: Int) {
                             }
                         }
                     }
-                } else PivotScrolling(110.dp, stillAtTop = { homeState.firstVisibleItemIndex == 0 && homeState.firstVisibleItemScrollOffset == 0 }) { LazyColumn(
+                } else PivotScrolling(110.dp, stillAtTop = { homeState.firstVisibleItemIndex == 0 && homeState.firstVisibleItemScrollOffset == 0 }) { TvColumn(
                     state = homeState.also { MusicTestHooks.page = it },
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -579,7 +579,7 @@ private fun MusicRow(content: androidx.compose.foundation.lazy.LazyListScope.() 
     val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }
     RowScrolling(40.dp, middle = 0f) {
         androidx.compose.runtime.CompositionLocalProvider(LocalRowFocus provides rowFocus) {
-        LazyRow(
+        TvRow(
             Modifier
                 .extendLeft(40.dp)
                 .softRightEdge()
@@ -641,24 +641,11 @@ private fun MusicKeys(query: String, onQuery: (String) -> Unit, firstKey: FocusR
 }
 
 /** A row on a page: moving into it shows all of it (names under the covers too), not just the card. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun Modifier.showWholeOnFocus(): Modifier {
-    val r = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    return this
-        .then(Modifier.bringIntoViewRequester(r))
-        .onFocusChanged {
-            if (it.hasFocus) scope.launch {
-                androidx.compose.runtime.withFrameNanos { }
-                r.bringIntoView()
-            }
-        }
-}
+private fun Modifier.showWholeOnFocus(): Modifier = asOneInView()
 
 /** A page's header: coming up to it shows the whole page top, not just its buttons. */
 private fun Modifier.toTopOnFocus(state: androidx.compose.foundation.lazy.LazyListState, scope: kotlinx.coroutines.CoroutineScope): Modifier =
-    onFocusChanged { if (it.hasFocus && (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0)) scope.launch { state.animateScrollToItem(0) } }
+    atPageTop().onFocusChanged { if (it.hasFocus && (state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0)) scope.launch { state.animateScrollToItem(0) } }
 
 /** For the screen tests: made-up Home rows (no network), and where focus is. */
 internal object MusicTestHooks {
@@ -845,7 +832,7 @@ private fun CustomiseRows(rows: List<Pair<String, String>>, hidden: Set<String>,
         Column(Modifier.wrapFocus().width(460.dp).heightIn(max = 560.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(18.dp)) {
             Text("Music Home", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
             Text("OK shows or hides a row.", color = ZappColors.Dim, fontSize = TextSize.Small, modifier = Modifier.padding(start = 8.dp, top = 2.dp, bottom = 10.dp))
-            LazyColumn(Modifier.weight(1f, fill = false).wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            TvColumn(Modifier.weight(1f, fill = false).wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 itemsIndexed(rows, key = { _, r -> r.first }) { i, r ->
                     val off = r.first in hidden
                     FocusSurface(
@@ -1108,7 +1095,7 @@ private fun TrackListPage(music: MusicPlayer, art: String?, round: Boolean, kick
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    MinimalScrolling { LazyColumn(
+    MinimalScrolling { TvColumn(
         Modifier.fillMaxSize(),
         state = listState,
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1231,7 +1218,7 @@ private fun ArtistPage(vm: AppViewModel, music: MusicPlayer, artist: MusicArtist
         val lib = vm.musicLibrary
         val listState = androidx.compose.foundation.lazy.rememberLazyListState().also { MusicTestHooks.list = it }
         val scope = androidx.compose.runtime.rememberCoroutineScope()
-        MinimalScrolling { LazyColumn(
+        MinimalScrolling { TvColumn(
             Modifier.fillMaxSize(),
             state = listState,
             verticalArrangement = Arrangement.spacedBy(2.dp),

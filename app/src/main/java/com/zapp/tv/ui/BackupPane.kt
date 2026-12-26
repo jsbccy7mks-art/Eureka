@@ -80,7 +80,7 @@ internal fun BackupPane(vm: AppViewModel, onPhone: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(Modifier.fillMaxWidth().tvScroll(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         SettingsGroup("Back up", last ?: "Save everything, locked with a passphrase") {
             SettingRow(
                 "Back up now",

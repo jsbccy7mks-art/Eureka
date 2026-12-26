@@ -196,7 +196,7 @@ fun SourcesPane(
         GuideLinkDialog(vm, item, onClose = { editingGuide = null })
     }
 
-    LazyColumn(
+    TvColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(bottom = 24.dp),
@@ -465,7 +465,7 @@ fun PlaylistForm(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .tvScroll()
                     .padding(28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {

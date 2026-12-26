@@ -94,8 +94,13 @@ internal fun ShowcaseLayout(
     CompositionLocalProvider(LocalShowcase provides mvm) {
         // The page moves itself; the list's own follow-the-focus is off.
         NoAutoScroll {
-            LazyColumn(
+            TvColumn(
                 state = listState,
+                left = {
+                    val k = focusRow()
+                    val i = if (k == HERO_ROW) 0 else rowKeys.indexOf(k) + 1
+                    if (k == null || (i <= 0 && k != HERO_ROW)) null else listState.away(i, if (i == 0) 0f else pivot)
+                },
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 420.dp),
             ) {
@@ -271,7 +276,7 @@ internal fun MoodTiles(
         RowHeader("Browse by mood")
         // Slides only as far as needed (the page's own scrolling is off here).
         MinimalScrolling {
-            androidx.compose.foundation.lazy.LazyRow(
+            TvRow(
                 modifier = Modifier.restoreFocus(memory),
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(start = RowInset, end = RowInset),

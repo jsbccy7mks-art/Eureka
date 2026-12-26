@@ -498,7 +498,7 @@ private fun VersionsPanel(versions: List<com.zapp.tv.data.TidyList.Version>, cur
     SidePanel("Versions") {
         Text("The one you choose is used from now on.", color = ZappColors.Dim, fontSize = TextSize.Small)
         Spacer(Modifier.height(8.dp))
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = PanelFade)) {
+        TvColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = PanelFade)) {
             items(versions.size) { i ->
                 val v = versions[i]
                 val on = v.channel.streamUrl == current
@@ -940,7 +940,7 @@ internal fun TrackPanel(
                 fontSize = TextSize.Body,
             )
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = PanelFade)) {
+        TvColumn(verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = PanelFade)) {
             if (offOption != null) {
                 item(key = "off") {
                     TrackRow("Off", "", offOption, if (offOption || choices.none { it.selected }) firstFocus else null, onOff)
@@ -1270,7 +1270,7 @@ private fun ChannelListPanel(
     ) {
         Text("Channels", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(10.dp))
-        LazyColumn(
+        TvColumn(
             state = listState,
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -1302,7 +1302,7 @@ private fun ChannelListPanel(
                         focusRequester = requester,
                         selected = isCurrent,
                         shape = RoundedCornerShape(10.dp),
-                        focusScale = 1.02f,
+                        focusScale = 1f,
                     ) { focused ->
                         Row(
                             Modifier

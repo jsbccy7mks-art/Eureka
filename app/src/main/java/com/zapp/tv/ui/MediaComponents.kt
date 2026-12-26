@@ -368,7 +368,11 @@ fun Artwork(url: String?, title: String, contentScale: ContentScale = ContentSca
             val ctx = androidx.compose.ui.platform.LocalContext.current
             AsyncImage(
                 // A short fade in (pictures already in memory just appear, so scrolling back is instant).
-                model = remember(pic, lite) { coil3.request.ImageRequest.Builder(ctx).data(pic).crossfade(if (lite) 0 else 220).build() },
+                // (Not while you're moving: twenty posters fading at once is what makes a page drag.)
+                model = remember(pic, lite) {
+                    val still = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { !Motion.moving }
+                    coil3.request.ImageRequest.Builder(ctx).data(pic).crossfade(if (lite || !still) 0 else 220).build()
+                },
                 contentDescription = null,
                 contentScale = contentScale,
                 onSuccess = { state = 1 },
@@ -393,7 +397,7 @@ fun LoadingShimmer(modifier: Modifier = Modifier) {
     LaunchedEffect(hidden) {
         if (hidden) return@LaunchedEffect
         // (Marked as never-ending, so tests and battery savers know to pause it.)
-        while (true) androidx.compose.animation.core.withInfiniteAnimationFrameMillis { t -> phase.floatValue = (t % 1700L) / 1700f }
+        while (true) androidx.compose.animation.core.withInfiniteAnimationFrameMillis { t -> if (!Motion.moving) phase.floatValue = (t % 1700L) / 1700f }
     }
     Box(
         modifier.drawBehind {
@@ -938,7 +942,7 @@ fun CatalogRow(
         // Home: one card further along before the row slides.
         val step = width + FocusStyle.rowGap(size)
         RowScrolling(RowInset + extra, further = step) {
-            LazyRow(
+            TvRow(
                 state = listState,
                 modifier = Modifier
                     .extendLeft(extra)

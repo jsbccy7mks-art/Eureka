@@ -410,6 +410,7 @@ fun VodScreen(
                         onFocus = { m, start, nearEnd ->
                             on(VodPage.GRID, HeroItem(m, shown.title), start)
                             val p = page
+                            if (!Motion.held) shown.grid.let { all -> all.indexOf(m).let { at -> mvm.postersAhead(all.drop(at + 5).chunked(9).take(2)) } }
                             val had = p?.grid
                             val shelf = VodLines.shelf(shown.line)
                             if (nearEnd && had != null && shelf != null && p === shown && !p.whole && !loadingMore[0]) {
@@ -454,7 +455,10 @@ fun VodScreen(
                         landscape = false,
                         pendingId = wanted,
                         onPendingDone = { pending = null },
-                        onFocusItem = { m -> on(row.key, HeroItem(m, row.title), m.id == row.items.first().id) },
+                        onFocusItem = { m ->
+                                on(row.key, HeroItem(m, row.title), m.id == row.items.first().id)
+                                if (!Motion.held) mvm.postersAhead(shown.rows.dropWhile { it !== row }.drop(1).take(2).map { it.items })
+                            },
                         onOpen = onOpen,
                         onLongPress = {},
                         onSeeAll = row.all?.let { all ->
@@ -551,7 +555,7 @@ private fun VodCategories(
     val memory = rememberFocusMemory()
     val on = remember { arrayOfNulls<CategoryItem>(1) }
     val heading = remember { FocusRequester() }
-    LazyColumn(
+    TvColumn(
         state = state,
         modifier = modifier
             // Down from the last one stays there.
@@ -636,7 +640,7 @@ private fun LazyListScope.posterWall(
                         sort.label + "  ▾",
                         color = if (focused) ZappColors.OnFocus else ZappColors.Dim,
                         fontSize = TextSize.Small,
-                        fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
                     )

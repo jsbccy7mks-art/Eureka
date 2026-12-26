@@ -780,7 +780,7 @@ private fun QueuePanel(music: MusicPlayer, onClose: () -> Unit) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         Column(Modifier.width(560.dp).heightIn(max = 520.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(18.dp)) {
             Text("Queue", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp, bottom = 10.dp))
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            TvColumn(Modifier.wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(upcoming.size) { k ->
                     val (i, t) = upcoming[k]
                     val now = i == music.index

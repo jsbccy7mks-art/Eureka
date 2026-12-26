@@ -112,7 +112,7 @@ internal fun EpisodesPanel(
                         if (inside) return@LaunchedEffect
                     }
                 }
-                LazyColumn(
+                TvColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize().onFocusChanged { inside = it.hasFocus },
                     verticalArrangement = Arrangement.spacedBy(4.dp),

@@ -142,7 +142,7 @@ fun SettingsScreen(
         Column(Modifier.width(220.dp)) {
             Text("Settings", fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, modifier = Modifier.padding(start = 14.dp))
             Spacer(Modifier.height(22.dp))
-            LazyColumn(
+            TvColumn(
                 modifier = Modifier
                     .onFocusChanged { sectionsHaveFocus = it.hasFocus }
                     .wrapFocus()
@@ -174,7 +174,7 @@ fun SettingsScreen(
                         focusRequester = if (s == section) firstFocus else if (s == SettingsSection.entries.first()) firstItem else null,
                         onFocusChange = { if (it) focusedSection = s },
                         shape = RoundedCornerShape(10.dp),
-                        focusScale = 1.02f,
+                        focusScale = 1f,
                     ) { focused ->
                         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             SectionIcon(
@@ -304,7 +304,7 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .tvScroll(),
     ) {
         SettingsGroup("Watching", listOfNotNull(if (vm.settings.liveRewind) "Pause live TV on" else "Pause live TV off", if (vm.settings.preview) "previews on" else null, if (vm.settings.startLastChannel) "starts on last channel" else null).joinToString(", ")) {
             SettingRow(
@@ -382,7 +382,7 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                     Text("This playlist has no categories.", color = ZappColors.Faint, fontSize = TextSize.Small, modifier = Modifier.padding(start = 16.dp, top = 6.dp))
                 } else {
                     // Long lists are common (some providers have hundreds), so only what's on screen is built.
-                    LazyColumn(
+                    TvColumn(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(max = 400.dp),
@@ -522,7 +522,7 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .tvScroll(),
     ) {
         SettingsGroup("Starting", listOf(if (s.autoPlayFirst) "Plays automatically" else "Shows sources first", if (s.autoRetry) "retries on" else "retries off", if (s.prepareLinks) "prepares in the background" else "").filter { it.isNotEmpty() }.joinToString(", ")) {
             SettingRow(
@@ -858,7 +858,7 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .tvScroll(),
     ) {
         Row(Modifier.padding(start = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             LogoMark(40.dp)
@@ -1043,7 +1043,7 @@ private fun AddonsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: () -> Uni
 
     if (adding) AddAddonDialog(mvm) { adding = false }
 
-    LazyColumn(
+    TvColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
@@ -1166,7 +1166,7 @@ private fun AddonsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: () -> Uni
 /** YouTube Music and music add-ons. */
 @Composable
 private fun MusicPane(vm: AppViewModel, onPhone: () -> Unit) {
-    LazyColumn(
+    TvColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
@@ -1327,7 +1327,7 @@ private fun AccountsPane(vm: AppViewModel, mvm: MediaViewModel, onPhone: (String
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .tvScroll(),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         SettingsCaption("Sync", Modifier.padding(top = 0.dp))
@@ -1898,7 +1898,7 @@ private fun AddAddonDialog(mvm: MediaViewModel, onClose: () -> Unit) {
 @Composable
 private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
     val s = vm.settings
-    Column(Modifier.verticalScroll(rememberScrollState())) {
+    Column(Modifier.tvScroll()) {
         val look = Look.byId(s.look)
         val detailNow = DetailStyle.byId(s.detailStyle)
         val gradientNow = GradientStyle.byId(s.lookGradient) ?: GradientStyle.Aurora
@@ -2186,7 +2186,7 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
 @Composable
 private fun TrailersPane(vm: AppViewModel) {
     val s = vm.settings
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(Modifier.fillMaxSize().tvScroll(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         SettingsCaption("Trailers", Modifier.padding(top = 0.dp))
         SettingRow(
             title = "Trailers",
@@ -2332,7 +2332,7 @@ private fun HomeLayoutPane(mvm: MediaViewModel) {
     var refocus by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
 
-    LazyColumn(
+    TvColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
@@ -2661,7 +2661,7 @@ private fun AddListPane(mvm: MediaViewModel, catalogs: List<com.zapp.tv.addons.C
         }
         notes.forEach { Text(it, color = ZappColors.Faint, fontSize = TextSize.Small, modifier = Modifier.padding(start = 6.dp, top = 8.dp)) }
         Spacer(Modifier.height(10.dp))
-        LazyColumn(Modifier.weight(1f).wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+        TvColumn(Modifier.weight(1f).wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
             if (query.trim().length >= 2 && found.isEmpty() && catalogHits.isEmpty() && !searching) {
                 item { Text("No lists found.", color = ZappColors.Dim, fontSize = TextSize.Body, modifier = Modifier.padding(start = 6.dp)) }
             }
@@ -2819,7 +2819,7 @@ fun SettingRow(
         // Seen once you move off it (so the dot is there while you read it).
         onFocusChange = { if (!it && isNew) NewSettings.markSeen(title) },
         shape = Shapes.Row,
-        focusScale = 1.01f,
+        focusScale = 1f,
     ) { focused ->
         if (focused && atFoot) androidx.compose.runtime.SideEffect { SettingsHelp.show(title, body) }
         Row(
@@ -2958,7 +2958,7 @@ fun SettingsGroup(title: String, summary: String, startOpen: Boolean = false, co
                 },
             onFocusChange = { if (!it) NewSettings.markSeen("group:$id") },
             shape = Shapes.Row,
-            focusScale = 1.01f,
+            focusScale = 1f,
         ) { focused ->
             if (focused && atFoot) androidx.compose.runtime.SideEffect { SettingsHelp.show(title, help.ifBlank { summary }) }
             Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -3111,7 +3111,7 @@ private fun SectionIcon(section: SettingsSection, color: Color) {
 /** The one place with the phone code: everything you can type on your phone instead of the remote. */
 @Composable
 internal fun PhoneSetupPane(vm: AppViewModel, tab: String?) {
-    Row(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    Row(Modifier.fillMaxSize().tvScroll()) {
         Panel {
             PhoneSetupCard(vm, qrSize = 200, modifier = Modifier.padding(24.dp).width(230.dp), tab = tab)
         }
@@ -3274,7 +3274,7 @@ internal fun Top10Pane(mvm: MediaViewModel, onDone: () -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
         if (choosingCountry) {
-            LazyColumn(Modifier.weight(1f).wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+            TvColumn(Modifier.weight(1f).wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
                 items(t.countries, key = { it.id }) { c ->
                     SettingRow(
                         title = c.name,
@@ -3287,7 +3287,7 @@ internal fun Top10Pane(mvm: MediaViewModel, onDone: () -> Unit) {
             }
             return@Column
         }
-        LazyColumn(Modifier.weight(1f).wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+        TvColumn(Modifier.weight(1f).wrapFocus(), verticalArrangement = Arrangement.spacedBy(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
             item(key = "country") {
                 SettingRow(
                     title = "Country",
@@ -3411,7 +3411,7 @@ internal fun ChoiceDropdown(options: List<String>, selected: Int, onSelect: (Int
         onDismissRequest = onClose,
         properties = androidx.compose.ui.window.PopupProperties(focusable = true),
     ) {
-        LazyColumn(
+        TvColumn(
             state = listState,
             modifier = Modifier
                 .wrapFocus()

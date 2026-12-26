@@ -1,0 +1,545 @@
+@file:OptIn(ExperimentalFoundationApi::class)
+
+package com.zapp.tv.ui
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.TraversableNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.node.traverseAncestors
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
+import androidx.compose.ui.relocation.bringIntoView
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/*
+ * One press, one movement.
+ *
+ * When focus moves on and the list then follows, the highlight drops onto the next thing and is pulled back with it: a
+ * small jiggle on every press. Here the highlight is drawn where the thing you're on will come to rest, from the first
+ * frame: the lists say how far they've still got to go ([StillScroller]), and the highlight is drawn that much further
+ * along. So while a list slides under it, the highlight doesn't move at all, and where the list has nowhere to go, it
+ * does the moving. Nothing about where focus goes, or how lists scroll, is different.
+ *
+ * Buttons and lines of a list draw their own highlight there ([HighlightNode]). A poster's outline has to lie over its
+ * neighbours too, so the list around it draws that ([FrameNode]), and it glides from one poster to the next.
+ */
+
+private object StillKey
+
+/** What a scrolling thing has left to scroll in either direction, in pixels. */
+internal interface Reach {
+    val vertical: Boolean
+    val running: Boolean
+    fun back(): Float
+    fun forward(): Float
+}
+
+private class ListReach(private val state: LazyListState) : Reach {
+    override val vertical get() = state.layoutInfo.orientation == Orientation.Vertical
+    override val running get() = state.isScrollInProgress
+
+    /** What a line takes up, going by those in sight. */
+    private fun step(): Float {
+        val shown = state.layoutInfo.visibleItemsInfo
+        return shown.sumOf { it.size }.toFloat() / shown.size + state.layoutInfo.mainAxisItemSpacing
+    }
+
+    override fun back(): Float {
+        val first = state.layoutInfo.visibleItemsInfo.firstOrNull() ?: return 0f
+        return (first.index * (if (first.index == 0) 0f else step()) - first.offset).coerceAtLeast(0f)
+    }
+
+    override fun forward(): Float {
+        val info = state.layoutInfo
+        val last = info.visibleItemsInfo.lastOrNull() ?: return 0f
+        val more = info.totalItemsCount - 1 - last.index
+        return (last.offset + last.size + info.afterContentPadding - info.viewportEndOffset + (if (more > 0) more * step() else 0f)).coerceAtLeast(0f)
+    }
+}
+
+private class GridReach(private val state: LazyGridState) : Reach {
+    override val vertical get() = true
+    override val running get() = state.isScrollInProgress
+
+    override fun back(): Float {
+        val info = state.layoutInfo
+        val first = info.visibleItemsInfo.firstOrNull() ?: return 0f
+        if (first.index == 0) return (-first.offset.y).toFloat().coerceAtLeast(0f)
+        val across = info.visibleItemsInfo.maxOf { it.column } + 1
+        return (first.index / across + 1) * (first.size.height + info.mainAxisItemSpacing).toFloat() - first.offset.y
+    }
+
+    override fun forward(): Float {
+        val info = state.layoutInfo
+        val last = info.visibleItemsInfo.lastOrNull() ?: return 0f
+        val across = info.visibleItemsInfo.maxOf { it.column } + 1
+        val more = (info.totalItemsCount - 1 - last.index + across - 1 - last.column) / across
+        return (last.offset.y + last.size.height + info.afterContentPadding - info.viewportEndOffset + more * (last.size.height + info.mainAxisItemSpacing)).toFloat().coerceAtLeast(0f)
+    }
+}
+
+private class PageReach(private val state: ScrollState) : Reach {
+    override val vertical get() = true
+    override val running get() = state.isScrollInProgress
+    override fun back() = state.value.toFloat()
+    override fun forward() = (state.maxValue - state.value).toFloat()
+}
+
+/** A scrolling thing, on the way up from a highlight. */
+internal class StillScroller(var reach: Reach, var left: (() -> Float?)?) : Modifier.Node(), TraversableNode, CompositionLocalConsumerModifierNode {
+    override val traverseKey: Any get() = StillKey
+
+    /** How far it will still scroll to bring [item] (or, for a page that goes by whole rows, the row it's in) into place. */
+    fun remaining(item: LayoutCoordinates, toTop: Boolean): Float {
+        val own = left
+        val d = when {
+            own != null -> own() ?: return 0f
+            toTop -> return -reach.back()
+            else -> {
+                val here = requireLayoutCoordinates()
+                val r = here.localBoundingBoxOf(item, clipBounds = false)
+                val spec = currentValueOf(LocalBringIntoViewSpec)
+                if (reach.vertical) spec.calculateScrollDistance(r.top, r.height, here.size.height.toFloat())
+                else spec.calculateScrollDistance(r.left, r.width, here.size.width.toFloat())
+            }
+        }
+        return d.coerceIn(-reach.back(), reach.forward())
+    }
+}
+
+private data class ScrollerElement(val state: Any, val left: (() -> Float?)?) : ModifierNodeElement<StillScroller>() {
+    private fun reach(): Reach = when (state) {
+        is LazyListState -> ListReach(state)
+        is LazyGridState -> GridReach(state)
+        else -> PageReach(state as ScrollState)
+    }
+
+    override fun create() = StillScroller(reach(), left)
+    override fun update(node: StillScroller) {
+        node.reach = reach()
+        node.left = left
+    }
+}
+
+/**
+ * Tells the highlights inside how far this list has still got to go. [left]: for pages that scroll themselves (not by
+ * following focus), what's left, or null.
+ */
+internal fun Modifier.stillScroller(state: Any, left: (() -> Float?)? = null): Modifier = this then ScrollerElement(state, left)
+
+/** Everything in here scrolls into place as one: a page moves to the whole row, not just to the card in it. */
+internal class WholeNode : Modifier.Node(), TraversableNode, BringIntoViewModifierNode {
+    override val traverseKey: Any get() = StillKey
+
+    override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
+        bringIntoView { if (isAttached) requireLayoutCoordinates().size.let { Rect(0f, 0f, it.width.toFloat(), it.height.toFloat()) } else null }
+    }
+}
+
+private data object WholeElement : ModifierNodeElement<WholeNode>() {
+    override fun create() = WholeNode()
+    override fun update(node: WholeNode) = Unit
+}
+
+fun Modifier.asOneInView(): Modifier = this then WholeElement
+
+/** A page's header: coming up to it shows the whole top of the page. */
+internal class TopNode : Modifier.Node(), TraversableNode {
+    override val traverseKey: Any get() = StillKey
+}
+
+private data object TopElement : ModifierNodeElement<TopNode>() {
+    override fun create() = TopNode()
+    override fun update(node: TopNode) = Unit
+}
+
+/** (The page itself still scrolls to its top; this is so the highlight knows.) */
+fun Modifier.atPageTop(): Modifier = this then TopElement
+
+// ---------------------------------------------------------------- the highlight of one thing
+
+/** What a [FocusSurface] tells its highlight. Plain values, set as it's composed; the changing ones are read while drawing. */
+internal class Highlight {
+    var ring = false
+    var corner = 0f
+    var tint: Color? = null
+    var rises = false
+    var grow = 1f
+    var scale: () -> Float = { 1f }
+    var pressed: () -> Boolean = { false }
+    var pulse: () -> Float = { 0.5f }
+    /** At rest, its fill when it isn't in a list, and the highlight's. */
+    var rest = Color.Transparent
+    var fill: () -> Color = { Color.Transparent }
+    var focusFill = Color.Transparent
+    var focused: () -> Boolean = { false }
+
+    internal var node: HighlightNode? = null
+    /** Its outline is drawn by the list around it. */
+    val framed: Boolean get() = node?.frame != null
+
+    fun focus(on: Boolean) = node?.focus(on) ?: Unit
+}
+
+internal class HighlightNode(var of: Highlight, var shape: Shape) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
+    private val way = ArrayList<TraversableNode>(4)
+    var frame: FrameNode? = null
+        private set
+    private var inList = false
+    private var focusedAt = 0L
+    /** For each of [way]: null until its list moves for this landing; then true while the highlight goes ahead of it. */
+    private val ahead = HashMap<StillScroller, Boolean>(4)
+
+    override fun onAttach() {
+        of.node = this
+        look()
+    }
+
+    override fun onDetach() {
+        frame?.drop(of, gone = true)
+        if (of.node === this) of.node = null
+        way.clear()
+        frame = null
+    }
+
+    fun swap(to: Highlight) {
+        if (of === to) return
+        if (of.node === this) of.node = null
+        of = to
+        to.node = this
+    }
+
+    private fun look() {
+        way.clear()
+        frame = null
+        inList = false
+        traverseAncestors(StillKey) { n ->
+            // The furthest out draws the outlines, so they can go from one row to another.
+            if (n is FrameNode) frame = n else way += n
+            if (n is StillScroller) inList = true
+            true
+        }
+        if (!of.ring) frame = null
+    }
+
+    fun focus(on: Boolean) {
+        if (on) {
+            look()
+            if (StillHooks.frames != null) StillHooks.on = this
+            ahead.clear()
+            focusedAt = System.nanoTime()
+            if (inList) coroutineScope.launch {
+                // Nothing scrolled after all: where it is, is where it stays.
+                delay(70)
+                redraw()
+            }
+            frame?.take(of)
+        } else {
+            frame?.drop(of)
+        }
+        redraw()
+    }
+
+    private fun redraw() {
+        if (!isAttached) return
+        invalidateDraw()
+        if (frame?.owner === of) frame?.changed()
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        if (of.focused()) redraw()
+    }
+
+    /** How far all the lists it's in are still going to move it (what to take away from where it is now). */
+    fun remaining(): Offset {
+        var x = 0f
+        var y = 0f
+        var whole: LayoutCoordinates? = null
+        var top = false
+        val fresh = System.nanoTime() - focusedAt < 60_000_000L
+        for (n in way) when (n) {
+            is WholeNode -> if (n.isAttached) whole = n.requireLayoutCoordinates()
+            is TopNode -> top = true
+            is StillScroller -> if (n.isAttached) {
+                val vertical = n.reach.vertical
+                // (Just landed: the list is about to start.) Once it has come to rest, or if it never set off, the
+                // highlight stays with its item whatever else scrolls the list. A slide of a whole page isn't gone
+                // ahead of either: there'd be nothing under the highlight for most of it.
+                if (!n.reach.running && !fresh) {
+                    ahead[n] = false
+                } else if (ahead[n] != false) {
+                    val d = n.remaining(if (vertical) whole ?: requireLayoutCoordinates() else requireLayoutCoordinates(), vertical && top)
+                    if (ahead[n] == null && d != 0f) {
+                        val room = n.requireLayoutCoordinates().size.let { if (vertical) it.height else it.width }
+                        ahead[n] = kotlin.math.abs(d) <= room * 0.6f
+                    }
+                    if (ahead[n] == true) {
+                        if (vertical) y += d else x += d
+                    }
+                }
+                if (vertical) {
+                    whole = null
+                    top = false
+                }
+            }
+        }
+        return Offset(x, y)
+    }
+
+    override fun ContentDrawScope.draw() {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        if (of.ring || !inList) {
+            drawOutline(outline, of.fill())
+        } else {
+            val on = of.focused()
+            if (!on && of.rest != Color.Transparent) drawOutline(outline, of.rest)
+            if (on) {
+                val d = remaining()
+                translate(-d.x, -d.y) { drawOutline(outline, of.focusFill) }
+            }
+        }
+        drawContent()
+    }
+}
+
+private data class HighlightElement(val of: Highlight, val shape: Shape, val rest: Color, val focusFill: Color) : ModifierNodeElement<HighlightNode>() {
+    override fun create() = HighlightNode(of, shape)
+    override fun update(node: HighlightNode) {
+        node.swap(of)
+        node.shape = shape
+        node.invalidateDraw()
+    }
+}
+
+internal fun Modifier.highlight(of: Highlight, shape: Shape): Modifier = this then HighlightElement(of, shape, of.rest, of.focusFill)
+
+// ---------------------------------------------------------------- the outline of the poster you're on
+
+/** Draws the outline (and glow) of whichever poster inside has focus. */
+internal class FrameNode : Modifier.Node(), DrawModifierNode, TraversableNode {
+    override val traverseKey: Any get() = StillKey
+
+    var owner: Highlight? = null
+        private set
+    private var leaving: Highlight? = null
+    private var leftAt = 0L
+    private var alpha = 0f
+    /** Where the outline was last drawn, and where it set off from to get to a new poster (null: it's there). */
+    var shown: Rect? = null
+        private set
+    private var from: Rect? = null
+    private var along = 1f
+
+    fun take(h: Highlight) {
+        val still = shown != null && (owner != null || System.nanoTime() - leftAt < 90_000_000L)
+        owner = h
+        leaving = null
+        if (still) {
+            // From poster to poster it's there at once, or glides over if this one is somewhere else.
+            alpha = 1f
+            from = shown
+            along = 0f
+        } else {
+            from = null
+            along = 1f
+            alpha = 0f
+        }
+        coroutineScope.launch {
+            if (still) animate(0f, 1f, animationSpec = tween(if (Motion.held) 70 else 120, easing = FastOutSlowInEasing)) { v, _ -> if (owner === h) { along = v; changed() } }
+            else animate(0f, 1f, animationSpec = tween(110)) { v, _ -> if (owner === h) { alpha = v; changed() } }
+        }
+        changed()
+    }
+
+    fun drop(h: Highlight, gone: Boolean = false) {
+        if (owner !== h) return
+        owner = null
+        leftAt = System.nanoTime()
+        leaving = if (gone) null else h
+        coroutineScope.launch {
+            // (On to the next poster in the same breath: nothing fades.)
+            delay(20)
+            if (owner != null) return@launch
+            animate(alpha, 0f, animationSpec = tween(90)) { v, _ -> if (owner == null) { alpha = v; changed() } }
+            if (owner == null) {
+                shown = null
+                leaving = null
+            }
+        }
+        changed()
+    }
+
+    fun changed() {
+        if (isAttached) invalidateDraw()
+    }
+
+    /** Where [h] will come to rest, as big as it will be. */
+    private fun rest(h: Highlight): Rect? {
+        val n = h.node?.takeIf { it.isAttached } ?: return null
+        val c = n.requireLayoutCoordinates()
+        if (!c.isAttached) return null
+        val size = c.size
+        val k = if (h.grow == 1f || h.pressed()) h.scale() else h.grow
+        val d = n.remaining()
+        val mid = requireLayoutCoordinates().localPositionOf(c, Offset(size.width / 2f, size.height / 2f)) - d
+        val w = size.width * k
+        val t = size.height * k
+        return Rect(Offset(mid.x - w / 2f, mid.y - t / 2f), Size(w, t))
+    }
+
+    private fun DrawScope.on(r: Rect, raise: Float, block: DrawScope.() -> Unit) =
+        inset(r.left, r.top - raise, size.width - r.right, size.height - r.bottom + raise) { block() }
+
+    /** Where the outline is at this moment. */
+    fun place(): Rect? {
+        val goal = owner?.let { rest(it) }
+        val start = from
+        val r = when {
+            goal == null -> shown
+            start == null || along >= 1f -> goal
+            else -> Rect(
+                start.left + (goal.left - start.left) * along, start.top + (goal.top - start.top) * along,
+                start.right + (goal.right - start.right) * along, start.bottom + (goal.bottom - start.bottom) * along,
+            )
+        }
+        shown = r
+        return r
+    }
+
+    override fun onAttach() {
+        StillHooks.frames?.add(this)
+    }
+
+    override fun ContentDrawScope.draw() {
+        val h = owner ?: leaving
+        val r = place()
+        if (h == null || r == null || alpha <= 0.01f) {
+            drawContent()
+            return
+        }
+        val raise = if (h.rises) 4.dp.toPx() else 0f
+        on(r, raise) { drawFocusGlow(h.corner, h.pulse(), alpha) }
+        drawContent()
+        on(r, raise) { drawFocusRing(h.corner, h.pulse(), alpha, h.tint) }
+    }
+}
+
+private data object FrameElement : ModifierNodeElement<FrameNode>() {
+    override fun create() = FrameNode()
+    override fun update(node: FrameNode) = Unit
+}
+
+/** The outline of the poster you're on is drawn here, over all the posters. (The lists below have it already.) */
+internal fun Modifier.focusFrame(): Modifier = this then FrameElement
+
+/** For the tests: the frames there are, and the thing that has focus. */
+internal object StillHooks {
+    var frames: MutableList<FrameNode>? = null
+    var on: HighlightNode? = null
+}
+
+// ---------------------------------------------------------------- lists that do all this
+
+/** [LazyColumn], with a still highlight. */
+@Composable
+fun TvColumn(
+    modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    left: (() -> Float?)? = null,
+    content: LazyListScope.() -> Unit,
+) = LazyColumn(
+    modifier = Modifier.focusFrame().then(modifier).stillScroller(state, left),
+    state = state,
+    contentPadding = contentPadding,
+    verticalArrangement = verticalArrangement,
+    horizontalAlignment = horizontalAlignment,
+    content = content,
+)
+
+/** [LazyRow], with a still highlight. */
+@Composable
+fun TvRow(
+    modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
+    verticalAlignment: Alignment.Vertical = Alignment.Top,
+    left: (() -> Float?)? = null,
+    content: LazyListScope.() -> Unit,
+) = LazyRow(
+    modifier = Modifier.focusFrame().then(modifier).stillScroller(state, left),
+    state = state,
+    contentPadding = contentPadding,
+    horizontalArrangement = horizontalArrangement,
+    verticalAlignment = verticalAlignment,
+    content = content,
+)
+
+/** [LazyVerticalGrid], with a still highlight. */
+@Composable
+fun TvGrid(
+    columns: GridCells,
+    modifier: Modifier = Modifier,
+    state: LazyGridState = rememberLazyGridState(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
+    content: LazyGridScope.() -> Unit,
+) = LazyVerticalGrid(
+    columns = columns,
+    modifier = Modifier.focusFrame().then(modifier).stillScroller(state),
+    state = state,
+    contentPadding = contentPadding,
+    verticalArrangement = verticalArrangement,
+    horizontalArrangement = horizontalArrangement,
+    content = content,
+)
+
+/** [verticalScroll], with a still highlight. */
+@Composable
+fun Modifier.tvScroll(state: ScrollState = rememberScrollState(), left: (() -> Float?)? = null): Modifier =
+    focusFrame().stillScroller(state, left).verticalScroll(state)

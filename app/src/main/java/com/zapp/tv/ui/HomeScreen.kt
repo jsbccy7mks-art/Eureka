@@ -63,6 +63,7 @@ import com.zapp.tv.addons.MetaPreview
 import com.zapp.tv.data.ChannelRow
 import com.zapp.tv.data.WatchProgress
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.sync.withPermit
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 
@@ -265,6 +266,20 @@ fun HomeScreen(
     var focused by focusedState
     val lastFocusState = remember { mutableStateOf<HomeFocus?>(null) }
     var lastFocus by lastFocusState
+    // The posters of the next two rows are ready to be drawn before you come to them.
+    val layoutNow by androidx.compose.runtime.rememberUpdatedState(layout.filter { it.on })
+    val catalogsNow by androidx.compose.runtime.rememberUpdatedState(catalogs)
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { lastFocusState.value?.rowKey }.collectLatest { key ->
+            delay(200)
+            while (Motion.held) delay(80)
+            val i = layoutNow.indexOfFirst { it.id == key }
+            for (r in layoutNow.drop(i + 1).take(2)) {
+                val ref = catalogsNow.firstOrNull { it.key == r.id } ?: continue
+                mvm.cachedPage(ref)?.let { mvm.postersAhead(listOf(it), r.landscape) }
+            }
+        }
+    }
     // (A card that isn't a title, like a match, clears the header: then only [lastFocus] says something has focus.)
     val hasFocused by remember { androidx.compose.runtime.derivedStateOf { focusedState.value != null || lastFocusState.value != null } }
     // The opening animation (and the profile switching screen) waits for this: the first few rows
@@ -410,7 +425,7 @@ fun HomeScreen(
                     RowHeader(row.name ?: "Your teams", "live and the next 24 hours")
                     val now = System.currentTimeMillis()
                     val tf = rememberTimeFormat()
-                    androidx.compose.foundation.lazy.LazyRow(
+                    TvRow(
                         modifier = Modifier.fillMaxWidth().softRightEdge(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(start = RowInset, end = RowInset),
@@ -438,7 +453,7 @@ fun HomeScreen(
                     RowHeader(row.name ?: "Fights", "on now and the week ahead")
                     val now = System.currentTimeMillis()
                     val tf = rememberTimeFormat()
-                    androidx.compose.foundation.lazy.LazyRow(
+                    TvRow(
                         modifier = Modifier.fillMaxWidth().softRightEdge(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(start = RowInset, end = RowInset),
@@ -507,7 +522,7 @@ fun HomeScreen(
                     val w = cardWidth(row.size, true)
                     val extra = w + 24.dp
                     RowScrolling(RowInset + extra, further = w + 12.dp) {
-                        androidx.compose.foundation.lazy.LazyRow(
+                        TvRow(
                             modifier = Modifier.extendLeft(extra).fadeLeftOf(extra + RowInset),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(start = RowInset + extra, end = RowInset),
@@ -1021,7 +1036,7 @@ internal fun ContinueRow(
         RowHeader(title)
         val extra = cardWidth(size, true) + 24.dp
         RowScrolling(RowInset + extra, further = cardWidth(size, true) + 12.dp) {
-            LazyRow(
+            TvRow(
                 state = listState,
                 modifier = Modifier
                     .extendLeft(extra)
@@ -1164,7 +1179,7 @@ internal fun MetaRow(
         RowHeader(title)
         val extra = width + 24.dp
         RowScrolling(RowInset + extra, further = if (slideLater) width + FocusStyle.rowGap(size) else 0.dp) {
-            LazyRow(
+            TvRow(
                 state = listState,
                 modifier = Modifier
                     .extendLeft(extra)
@@ -1309,7 +1324,7 @@ private fun KidsGrid(
                     if (finished) Text("Nothing here right now.", color = ZappColors.Dim, fontSize = TextSize.Body) else ZappLoader(36.dp)
                 }
             }
-            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+            TvGrid(
                 columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(PosterWidth + 10.dp),
                 contentPadding = PaddingValues(end = RowInset, bottom = 40.dp, top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),

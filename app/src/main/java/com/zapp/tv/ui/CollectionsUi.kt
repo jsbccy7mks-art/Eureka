@@ -460,7 +460,7 @@ fun CollectionScreen(
                     first.tryRequest()
                 }
                 PivotScrolling(centre) {
-                    LazyRow(
+                    TvRow(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -775,7 +775,7 @@ fun CollectionsHome(mvm: MediaViewModel, focusTick: Int, onOpen: (Long) -> Unit)
             }
             val firstCard = shelves.first().items.firstOrNull()
             PivotScrolling(52.dp) {
-                androidx.compose.foundation.lazy.LazyColumn(
+                TvColumn(
                     // Like Home: Up/Down stay in the shelves, and coming back (from the sidebar) lands
                     // on the collection you were on.
                     // The shelf you're on always sits at the top with its name; shelves above it are hidden.
@@ -792,7 +792,7 @@ fun CollectionsHome(mvm: MediaViewModel, focusTick: Int, onOpen: (Long) -> Unit)
                             val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
                             val rowStart = rememberRowStart()
                             RowScrolling(RowInset + extra) {
-                                LazyRow(
+                                TvRow(
                                     state = rowState,
                                     // Back from further along goes to the start of the shelf first.
                                     modifier = Modifier.extendLeft(extra).fadeLeftOf(extra + RowInset).backToStart(rowStart, rowState),

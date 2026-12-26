@@ -155,7 +155,7 @@ fun WhoIsWatching(
                         Text(
                             p.name,
                             fontSize = TextSize.Body,
-                            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                            fontWeight = FontWeight.Medium,
                             color = if (focused) ZappColors.Text else ZappColors.Dim,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -289,7 +289,7 @@ fun ProfilesPane(mvm: MediaViewModel) {
     var adding by remember { mutableStateOf(false) }
     val s = mvm.settings
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    TvColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         item {
             Text(
                 "Each profile has its own Continue watching, library, Home rows and accounts. Kids profiles see only family titles.",
@@ -312,7 +312,7 @@ fun ProfilesPane(mvm: MediaViewModel) {
                 onClick = { editing = p },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                focusScale = 1.015f,
+                focusScale = 1f,
                 restColor = ZappColors.Glass,
             ) { focused ->
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

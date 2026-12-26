@@ -1697,7 +1697,7 @@ private fun ChipButton(label: String, value: String?, onClick: () -> Unit, reque
             Text(
                 label,
                 fontSize = TextSize.Body,
-                fontWeight = if (focused || accent) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Medium,
                 color = when {
                     focused -> Color.White
                     accent -> ZappColors.Brand2

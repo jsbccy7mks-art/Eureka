@@ -118,7 +118,7 @@ fun PicksScreen(
     ) {
         item(key = "moods") {
             MinimalScrolling {
-                LazyRow(
+                TvRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = RowInset),
                     verticalAlignment = Alignment.CenterVertically,
@@ -138,7 +138,7 @@ fun PicksScreen(
         item(key = "filters") {
             Spacer(Modifier.height(6.dp))
             MinimalScrolling {
-                LazyRow(
+                TvRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = RowInset),
                     verticalAlignment = Alignment.CenterVertically,
@@ -304,7 +304,7 @@ private fun PickChip(label: String, chosen: Boolean, requester: FocusRequester? 
                 label,
                 color = color,
                 fontSize = TextSize.Small,
-                fontWeight = if (chosen || focused) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )

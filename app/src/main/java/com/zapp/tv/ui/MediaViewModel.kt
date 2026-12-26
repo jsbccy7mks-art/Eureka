@@ -1124,6 +1124,20 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
      * Gets rows ready before you scroll to them: each catalogue's first page, and the pictures of
      * its first cards, so rows further down are already there when they come into view.
      */
+    /** The first posters of the rows you're about to come to, ready to be drawn. */
+    fun postersAhead(rows: List<List<MetaPreview>>, landscape: Boolean = false) {
+        val loader = coil3.SingletonImageLoader.get(getApplication())
+        for (row in rows) for (m in row.take(9)) {
+            val pic = (if (landscape && m.posterShape != "landscape") m.background ?: m.poster else posterPics(m.id, m.posterShape, m.poster).firstOrNull { !it.isNullOrBlank() }) ?: continue
+            if (!ahead.add(pic)) continue
+            loader.enqueue(coil3.request.ImageRequest.Builder(getApplication()).data(pic).size(if (landscape) 480 else 280, if (landscape) 270 else 420).build())
+        }
+        // (Asked for again after a while: memory may have needed the room.)
+        if (ahead.size > 120) ahead.clear()
+    }
+
+    private val ahead = HashSet<String>()
+
     fun warmRows(refs: List<CatalogRef>) {
         val todo = refs.filter { warmed.add(it.key) }
         if (todo.isEmpty()) return
@@ -1134,9 +1148,14 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 async {
                     gate.withPermit {
                         val items = runCatching { page(ref, 0) }.getOrDefault(emptyList())
-                        items.take(8).forEach { m ->
-                            val pic = m.poster ?: return@forEach
-                            loader.enqueue(coil3.request.ImageRequest.Builder(getApplication()).data(pic).size(320, 480).build())
+                        // The posters the cards will show (the plain ones, usually, not the add-on's own), onto the
+                        // box's storage: memory is kept for the rows near you (see [postersAhead]).
+                        items.take(9).forEach { m ->
+                            val pic = posterPics(m.id, m.posterShape, m.poster).firstOrNull { !it.isNullOrBlank() } ?: return@forEach
+                            loader.enqueue(
+                                coil3.request.ImageRequest.Builder(getApplication()).data(pic).size(40, 60)
+                                    .memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build(),
+                            )
                         }
                     }
                 }

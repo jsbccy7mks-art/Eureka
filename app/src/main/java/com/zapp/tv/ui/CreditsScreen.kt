@@ -259,7 +259,7 @@ fun CreditsScreen(
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to ZappColors.Bg.copy(alpha = 0.35f), 0.55f to ZappColors.Bg)))
         }
         PivotScrolling(28.dp, stillAtTop = { grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0 }) {
-            LazyVerticalGrid(
+            TvGrid(
                 columns = GridCells.Fixed(7),
                 state = grid,
                 contentPadding = PaddingValues(start = 56.dp, end = 56.dp, top = 40.dp, bottom = 48.dp),
@@ -268,7 +268,7 @@ fun CreditsScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
-                    Column {
+                    Column(Modifier.atPageTop()) {
                         if (company != null) CompanyHeader(company, tab, total) else PersonHeader(ref, person, films, series)
                         Spacer(Modifier.height(18.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {

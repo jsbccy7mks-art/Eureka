@@ -104,7 +104,7 @@ fun ChannelGuideDialog(vm: AppViewModel, channel: Channel, onClose: () -> Unit) 
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                 )
             }
-            LazyColumn(Modifier.heightIn(max = 210.dp)) {
+            TvColumn(Modifier.heightIn(max = 210.dp)) {
                 items(list.orEmpty(), key = { it.source + "|" + it.guideId }) { g ->
                     val m = now?.first
                     val on = m != null && m.guideId == g.guideId && m.source == g.source.substringBefore(':')
@@ -188,7 +188,7 @@ fun BackupGuidesDialog(vm: AppViewModel, onClose: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(6.dp))
-            LazyColumn(Modifier.heightIn(max = 210.dp)) {
+            TvColumn(Modifier.heightIn(max = 210.dp)) {
                 items(order, key = { it }) { c ->
                     val on = c in countries
                     MenuItem(if (on) "✓" else "", ChannelTags.countryName(c), if (c == order.first()) top else null, trailing = if (on) "On" else "Off") {

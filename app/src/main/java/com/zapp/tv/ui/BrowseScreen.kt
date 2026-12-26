@@ -149,7 +149,7 @@ fun LibraryScreen(
                 modifier = Modifier.padding(start = 40.dp),
             )
         }
-        LazyVerticalGrid(
+        TvGrid(
             columns = GridCells.Adaptive(PosterWidth + 10.dp),
             contentPadding = PaddingValues(start = 40.dp, end = 40.dp, bottom = 40.dp, top = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),

@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,26 +94,32 @@ internal class ShowcaseExtras(
 internal suspend fun LazyListState.chaseItem(index: Int, pivotPx: Float, fast: Boolean = false) {
     if (layoutInfo.visibleItemsInfo.none { it.index == index }) scrollToItem(index)
     val tau = if (fast) 26f else 50f
-    val began = System.nanoTime()
-    var last = 0L
-    var calm = 0
-    repeat(80) {
-        val now = androidx.compose.runtime.withFrameNanos { it }
-        val dt = if (last == 0L) 16f else ((now - last) / 1_000_000f).coerceIn(1f, 50f)
-        last = now
-        val info = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
-        val delta = info.offset - pivotPx
-        if (abs(delta) < 1f) {
-            calm++
-            // Not done until the cards have finished opening and closing.
-            if (calm >= 3 && System.nanoTime() - began > 260_000_000L) return
-        } else {
-            calm = 0
-            val step = delta * (1f - exp(-dt / tau))
-            scrollBy(if (abs(step) < 1f) sign(delta) else step)
+    // (One scroll from start to finish, not one for each frame.)
+    scroll {
+        val began = System.nanoTime()
+        var last = 0L
+        var calm = 0
+        repeat(80) {
+            val now = androidx.compose.runtime.withFrameNanos { it }
+            val dt = if (last == 0L) 16f else ((now - last) / 1_000_000f).coerceIn(1f, 50f)
+            last = now
+            val delta = away(index, pivotPx) ?: return@scroll
+            if (abs(delta) < 1f) {
+                calm++
+                // Not done until the cards have finished opening and closing.
+                if (calm >= 3 && System.nanoTime() - began > 260_000_000L) return@scroll
+            } else {
+                calm = 0
+                val step = delta * (1f - exp(-dt / tau))
+                scrollBy(if (abs(step) < 1f) sign(delta) else step)
+            }
         }
     }
 }
+
+/** How far item [index] is from [pivotPx]; null when it isn't on screen. */
+internal fun LazyListState.away(index: Int, pivotPx: Float): Float? =
+    layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.let { it.offset - kotlin.math.round(pivotPx) }
 
 /**
  * A row for Home in the Showcase look: the card the remote is on opens up wide (backdrop, logo and,
@@ -174,8 +179,9 @@ internal fun ShowcaseRow(
                 if (panel != null) {
                     Box(Modifier.padding(start = RowInset).width(panelWidth).height(cardHeight)) { panel() }
                 }
-                LazyRow(
+                TvRow(
                     state = listState,
+                    left = { items.indexOfFirst { it.id == focusedId }.takeIf { it >= 0 }?.let { listState.away(it, 0f) } },
                     modifier = Modifier
                         .weight(1f)
                         .then(if (panel != null) Modifier else Modifier.fadeLeftOf(RowInset))

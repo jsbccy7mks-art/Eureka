@@ -207,7 +207,7 @@ private fun NavPill(
             Text(
                 label,
                 fontSize = TextSize.Heading,
-                fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = ink,
                 maxLines = 1,
             )

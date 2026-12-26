@@ -112,8 +112,8 @@ fun ImmersiveLayout(
     LaunchedEffect(Unit) {
         androidx.compose.runtime.snapshotFlow { focusedNow() }.collectLatest { f ->
             if (hero != null) {
-                delay(220)
-                // Holding a direction: the header waits until you let go.
+                // Only once you've stopped: a new picture and its colours are the heaviest thing on the page.
+                delay(340)
                 while (Motion.held) delay(60)
             }
             hero = f
@@ -173,7 +173,7 @@ fun ImmersiveLayout(
         // above the one you're on is therefore still laid out (just invisible), so Up always finds it
         // instead of jumping to the sidebar.
         PivotScrolling(heroHeight + 30.dp) {
-            LazyColumn(
+            TvColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()

@@ -116,7 +116,7 @@ fun CategoryList(
         else if (i >= last) state.scrollToItem((i - (last - first) + 2).coerceAtLeast(0))
     }
 
-    LazyColumn(
+    TvColumn(
         state = state,
         modifier = modifier
             .restoreFocus(memory)
@@ -236,7 +236,7 @@ internal fun CategoryItemRow(
         focusRequester = focusRequester,
         onFocusChange = { if (it) onFocus() },
         shape = RoundedCornerShape(9.dp),
-        focusScale = 1.03f,
+        focusScale = 1f,
         restColor = if (moving) ZappColors.GlassHigh else androidx.compose.ui.graphics.Color.Transparent,
     ) { focused ->
         Row(
@@ -275,7 +275,7 @@ internal fun CategoryItemRow(
                     else -> ZappColors.Dim
                 },
                 fontSize = if (header) TextSize.Small else TextSize.Body,
-                fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),

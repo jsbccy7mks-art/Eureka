@@ -160,7 +160,7 @@ fun RateAFewScreen(
                         modifier = Modifier.padding(bottom = 12.dp),
                     )
                 }
-                LazyVerticalGrid(
+                TvGrid(
                     state = gridState,
                     columns = GridCells.Adaptive(PosterWidth + 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),

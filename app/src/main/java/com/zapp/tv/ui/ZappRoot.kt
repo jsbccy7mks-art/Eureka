@@ -1807,8 +1807,8 @@ private fun Sidebar(
                                     color = labelColor,
                                     fontSize = when (look) { Look.Cinema -> TextSize.Label; Look.Bold -> TextSize.Body * 0.92f; else -> TextSize.Body },
                                     letterSpacing = if (look == Look.Cinema) 1.2.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-                                    fontWeight = if (look == Look.Bold) (if (selected || focused) FontWeight.Bold else FontWeight.Medium)
-                                    else if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontWeight = if (look == Look.Bold) (if (selected) FontWeight.Bold else FontWeight.Medium)
+                                    else if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                     maxLines = 1,
                                     modifier = Modifier.padding(start = 14.dp),
                                 )

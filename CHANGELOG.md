@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.137
+
+- **A still highlight everywhere.** On every press the highlight used to jump to the next thing and get pulled back as the list caught up. Now it stays put and the list glides under it, as in the channel list: Home, Discover, Movies and Series, Collections, Library, a title's page, cast pages, Search, Music, Sports, Sources, the player's panels, channel categories and all of Settings.
+- **From poster to poster,** where a row isn't moving, the outline glides across instead of fading out and in.
+- **Lighter scrolling on Home.** Posters don't fade or shimmer while you're moving, and the big picture and its colours change only once you've stopped.
+- **Posters are ready sooner.** The next two rows' posters are loaded before you reach them. Axon was also getting the wrong versions of them ready, so they had to load again as you arrived.
+- Buttons and list lines no longer get bolder or swell when highlighted, which nudged everything beside them.
+- Music and cast pages no longer start two scrolls at once.
+
 ## 0.99.136
 
 - **Films and series are sorted much faster.** Axon now looks up several at once and carries on while a trailer or a channel plays. Before, it waited for the TV to be completely idle between small batches, so most titles were still sitting in Other.

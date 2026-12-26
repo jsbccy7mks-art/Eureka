@@ -335,7 +335,7 @@ fun SourcesOverlay(
                                 exit = { d -> if (d == androidx.compose.ui.focus.FocusDirection.Up || d == androidx.compose.ui.focus.FocusDirection.Down) FocusRequester.Cancel else FocusRequester.Default }
                             }
                             .focusGroup()
-                            .verticalScroll(rememberScrollState()),
+                            .tvScroll(),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         AddonEntry("All add-ons", all.size.toString(), null, only == null, true, entryFor(ALL_ADDONS), { only = null }, toList)
@@ -386,7 +386,7 @@ fun SourcesOverlay(
                         }
                     }
                 } else {
-                    LazyColumn(
+                    TvColumn(
                         Modifier.focusProperties { enter = { if (listMemory.last == null) firstFocus.orDefault() else listMemory.target() } },
                         state = listState,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -444,7 +444,7 @@ private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?
         modifier = modifier.fillMaxWidth(),
         focusRequester = requester,
         shape = RoundedCornerShape(12.dp),
-        focusScale = 1.01f,
+        focusScale = 1f,
         restColor = ZappColors.Glass,
     ) { focused ->
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.Top) {
@@ -562,7 +562,7 @@ private fun AddonEntry(
                         else -> ZappColors.Dim
                     },
                     fontSize = TextSize.Small,
-                    fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Medium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -585,7 +585,7 @@ private fun AddonEntry(
         focusRequester = requester,
         onFocusChange = { if (it) onFocused() },
         shape = RoundedCornerShape(10.dp),
-        focusScale = 1.02f,
+        focusScale = 1f,
     ) { focused -> Body(focused) }
 }
 
