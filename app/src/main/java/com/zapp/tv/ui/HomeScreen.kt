@@ -152,7 +152,7 @@ fun HomeScreen(
     var seeAll by remember { mutableStateOf<Pair<String, String>?>(null) }
     var gridTick by remember { mutableIntStateOf(0) }
     // Rows further down are got ready now, so they're already there when you scroll to them.
-    LaunchedEffect(layout) { mvm.warmRows(catalogs.filter { c -> layout.any { it.id == c.key && it.on } }) }
+    LaunchedEffect(layout) { mvm.warmRows(catalogs.filter { c -> layout.any { it.id == c.key && it.on } }, layout.filter { it.landscape }.mapTo(HashSet()) { it.id }) }
     // Smart rows: what to suggest from what you've watched and saved.
     val libraryItems by mvm.library.collectAsState()
     val seed = continueItems.firstOrNull()?.asPreview() ?: libraryItems.firstOrNull()?.let { MetaPreview(it.metaId, it.type, it.name, it.poster, "poster", null, null, null, null, null, emptyList()) }
@@ -276,7 +276,7 @@ fun HomeScreen(
             val i = layoutNow.indexOfFirst { it.id == key }
             for (r in layoutNow.drop(i + 1).take(2)) {
                 val ref = catalogsNow.firstOrNull { it.key == r.id } ?: continue
-                mvm.cachedPage(ref)?.let { mvm.postersAhead(listOf(it), r.landscape) }
+                mvm.cachedPage(ref)?.let { mvm.postersAhead(listOf(it), r.landscape, r.size) }
             }
         }
     }

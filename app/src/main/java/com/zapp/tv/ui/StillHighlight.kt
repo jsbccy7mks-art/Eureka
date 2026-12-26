@@ -24,11 +24,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
@@ -36,8 +37,12 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -48,7 +53,9 @@ import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.node.traverseAncestors
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.relocation.bringIntoView
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -106,8 +113,7 @@ private class GridReach(private val state: LazyGridState) : Reach {
         val info = state.layoutInfo
         val first = info.visibleItemsInfo.firstOrNull() ?: return 0f
         if (first.index == 0) return (-first.offset.y).toFloat().coerceAtLeast(0f)
-        val across = info.visibleItemsInfo.maxOf { it.column } + 1
-        return (first.index / across + 1) * (first.size.height + info.mainAxisItemSpacing).toFloat() - first.offset.y
+        return first.row.coerceAtLeast(1) * (first.size.height + info.mainAxisItemSpacing).toFloat() - first.offset.y
     }
 
     override fun forward(): Float {
@@ -199,41 +205,108 @@ fun Modifier.atPageTop(): Modifier = this then TopElement
 
 // ---------------------------------------------------------------- the highlight of one thing
 
-/** What a [FocusSurface] tells its highlight. Plain values, set as it's composed; the changing ones are read while drawing. */
+/**
+ * The highlight of one [FocusSurface]: what it looks like (plain values, set as it's composed), and how far it has come
+ * (read only while drawing). Its movements are run by [HighlightNode] when there's something to move: a page has dozens
+ * of cards, and only ever one with focus, so the others set nothing up at all.
+ */
 internal class Highlight {
     var ring = false
     var corner = 0f
     var tint: Color? = null
     var rises = false
     var grow = 1f
-    var scale: () -> Float = { 1f }
-    var pressed: () -> Boolean = { false }
+    var scaleMs = 140
+    var sheens = false
+    /** For a card that opens wide: how wide it will be, so its outline is there from the start. */
+    var opensTo: Float? = null
     var pulse: () -> Float = { 0.5f }
-    /** At rest, its fill when it isn't in a list, and the highlight's. */
+    /** Its fill at rest, and with focus. */
     var rest = Color.Transparent
-    var fill: () -> Color = { Color.Transparent }
     var focusFill = Color.Transparent
     var focused: () -> Boolean = { false }
+
+    /** 0 to 1 as it gets focus: its fill, outline and lift. */
+    val lit = mutableFloatStateOf(0f)
+    val scale = mutableFloatStateOf(1f)
+    val sheen = mutableFloatStateOf(0f)
+    var pressed = false
+        private set
 
     internal var node: HighlightNode? = null
     /** Its outline is drawn by the list around it. */
     val framed: Boolean get() = node?.frame != null
 
-    fun focus(on: Boolean) = node?.focus(on) ?: Unit
+    fun focus(on: Boolean) {
+        if (!on) pressed = false
+        node?.focus(on)
+        node?.move()
+    }
+
+    fun press(down: Boolean) {
+        if (pressed == down) return
+        pressed = down
+        node?.move()
+    }
 }
 
-internal class HighlightNode(var of: Highlight, var shape: Shape) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
+/** Says when it's been moved. (Only things that have had focus have one: with one on every card, every card hears of every frame of a scroll.) */
+private class MovedNode(private val tell: () -> Unit) : Modifier.Node(), GlobalPositionAwareModifierNode {
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) = tell()
+}
+
+internal class HighlightNode(var of: Highlight, var shape: Shape) : DelegatingNode(), DrawModifierNode {
     private val way = ArrayList<TraversableNode>(4)
     var frame: FrameNode? = null
         private set
     private var inList = false
-    private var focusedAt = 0L
+    /** Just landed: the lists around it are about to set off. (Counted in frames, so a box that's slow with one is given longer.) */
+    private var fresh = false
+    private var settling: Job? = null
+    private var moved: MovedNode? = null
     /** For each of [way]: null until its list moves for this landing; then true while the highlight goes ahead of it. */
     private val ahead = HashMap<StillScroller, Boolean>(4)
+
+    private var scaling: Job? = null
+    private var scaleTo = 1f
+    private var lighting: Job? = null
+    private var litTo = 0f
+    private var shining: Job? = null
 
     override fun onAttach() {
         of.node = this
         look()
+        // As it should be by now: it may have lost focus while it was away.
+        val on = of.focused()
+        scaleTo = if (on) of.grow else 1f
+        litTo = if (on) 1f else 0f
+        of.scale.floatValue = scaleTo
+        of.lit.floatValue = litTo
+        of.sheen.floatValue = 0f
+    }
+
+    /** Takes its size, light and sheen to where they should be now. */
+    fun move() {
+        if (!isAttached) return
+        val h = of
+        val on = h.focused()
+        val size = if (on && h.pressed) h.grow * 0.96f else if (on) h.grow else 1f
+        if (size != scaleTo) {
+            scaleTo = size
+            scaling?.cancel()
+            // A subtle dip while OK is held, then back up: feels like a real button.
+            scaling = coroutineScope.launch { animate(h.scale.floatValue, size, animationSpec = tween(if (h.pressed) 80 else h.scaleMs)) { v, _ -> h.scale.floatValue = v } }
+        }
+        val light = if (on) 1f else 0f
+        if (light != litTo) {
+            litTo = light
+            lighting?.cancel()
+            lighting = coroutineScope.launch { animate(h.lit.floatValue, light, animationSpec = tween(110)) { v, _ -> h.lit.floatValue = v } }
+            // Sheen: a streak of light crosses the card once as you land on it (and is gone at once when you leave).
+            shining?.cancel()
+            h.sheen.floatValue = 0f
+            if (on && h.sheens) shining = coroutineScope.launch { animate(0f, 1f, animationSpec = tween(750, delayMillis = 60, easing = FastOutSlowInEasing)) { v, _ -> h.sheen.floatValue = v } }
+        }
     }
 
     override fun onDetach() {
@@ -241,6 +314,7 @@ internal class HighlightNode(var of: Highlight, var shape: Shape) : Modifier.Nod
         if (of.node === this) of.node = null
         way.clear()
         frame = null
+        fresh = false
     }
 
     fun swap(to: Highlight) {
@@ -248,6 +322,11 @@ internal class HighlightNode(var of: Highlight, var shape: Shape) : Modifier.Nod
         if (of.node === this) of.node = null
         of = to
         to.node = this
+        scaling?.cancel()
+        lighting?.cancel()
+        shining?.cancel()
+        scaleTo = 1f
+        litTo = 0f
     }
 
     private fun look() {
@@ -264,15 +343,21 @@ internal class HighlightNode(var of: Highlight, var shape: Shape) : Modifier.Nod
     }
 
     fun focus(on: Boolean) {
-        if (on) {
+        settling?.cancel()
+        fresh = false
+        if (on && isAttached) {
             look()
             if (StillHooks.frames != null) StillHooks.on = this
             ahead.clear()
-            focusedAt = System.nanoTime()
-            if (inList) coroutineScope.launch {
-                // Nothing scrolled after all: where it is, is where it stays.
-                delay(70)
-                redraw()
+            if (moved == null) moved = delegate(MovedNode { if (of.focused()) redraw() })
+            if (inList) {
+                fresh = true
+                settling = coroutineScope.launch {
+                    repeat(6) { withFrameNanos { } }
+                    // If nothing has scrolled by now: where it is, is where it stays.
+                    fresh = false
+                    redraw()
+                }
             }
             frame?.take(of)
         } else {
@@ -287,17 +372,12 @@ internal class HighlightNode(var of: Highlight, var shape: Shape) : Modifier.Nod
         if (frame?.owner === of) frame?.changed()
     }
 
-    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
-        if (of.focused()) redraw()
-    }
-
     /** How far all the lists it's in are still going to move it (what to take away from where it is now). */
     fun remaining(): Offset {
         var x = 0f
         var y = 0f
         var whole: LayoutCoordinates? = null
         var top = false
-        val fresh = System.nanoTime() - focusedAt < 60_000_000L
         for (n in way) when (n) {
             is WholeNode -> if (n.isAttached) whole = n.requireLayoutCoordinates()
             is TopNode -> top = true
@@ -330,7 +410,8 @@ internal class HighlightNode(var of: Highlight, var shape: Shape) : Modifier.Nod
     override fun ContentDrawScope.draw() {
         val outline = shape.createOutline(size, layoutDirection, this)
         if (of.ring || !inList) {
-            drawOutline(outline, of.fill())
+            val c = if (of.lit.floatValue <= 0f) of.rest else if (of.lit.floatValue >= 1f) of.focusFill else lerp(of.rest, of.focusFill, of.lit.floatValue)
+            if (c != Color.Transparent) drawOutline(outline, c)
         } else {
             val on = of.focused()
             if (!on && of.rest != Color.Transparent) drawOutline(outline, of.rest)
@@ -343,16 +424,17 @@ internal class HighlightNode(var of: Highlight, var shape: Shape) : Modifier.Nod
     }
 }
 
-private data class HighlightElement(val of: Highlight, val shape: Shape, val rest: Color, val focusFill: Color) : ModifierNodeElement<HighlightNode>() {
+private data class HighlightElement(val of: Highlight, val shape: Shape, val rest: Color, val focusFill: Color, val grow: Float) : ModifierNodeElement<HighlightNode>() {
     override fun create() = HighlightNode(of, shape)
     override fun update(node: HighlightNode) {
         node.swap(of)
         node.shape = shape
+        node.move()
         node.invalidateDraw()
     }
 }
 
-internal fun Modifier.highlight(of: Highlight, shape: Shape): Modifier = this then HighlightElement(of, shape, of.rest, of.focusFill)
+internal fun Modifier.highlight(of: Highlight, shape: Shape): Modifier = this then HighlightElement(of, shape, of.rest, of.focusFill, of.grow)
 
 // ---------------------------------------------------------------- the outline of the poster you're on
 
@@ -363,16 +445,16 @@ internal class FrameNode : Modifier.Node(), DrawModifierNode, TraversableNode {
     var owner: Highlight? = null
         private set
     private var leaving: Highlight? = null
-    private var leftAt = 0L
     private var alpha = 0f
     /** Where the outline was last drawn, and where it set off from to get to a new poster (null: it's there). */
     var shown: Rect? = null
         private set
     private var from: Rect? = null
     private var along = 1f
+    private var going: Job? = null
 
     fun take(h: Highlight) {
-        val still = shown != null && (owner != null || System.nanoTime() - leftAt < 90_000_000L)
+        val still = shown != null && (owner != null || alpha > 0.2f)
         owner = h
         leaving = null
         if (still) {
@@ -385,7 +467,8 @@ internal class FrameNode : Modifier.Node(), DrawModifierNode, TraversableNode {
             along = 1f
             alpha = 0f
         }
-        coroutineScope.launch {
+        going?.cancel()
+        going = coroutineScope.launch {
             if (still) animate(0f, 1f, animationSpec = tween(if (Motion.held) 70 else 120, easing = FastOutSlowInEasing)) { v, _ -> if (owner === h) { along = v; changed() } }
             else animate(0f, 1f, animationSpec = tween(110)) { v, _ -> if (owner === h) { alpha = v; changed() } }
         }
@@ -395,9 +478,9 @@ internal class FrameNode : Modifier.Node(), DrawModifierNode, TraversableNode {
     fun drop(h: Highlight, gone: Boolean = false) {
         if (owner !== h) return
         owner = null
-        leftAt = System.nanoTime()
         leaving = if (gone) null else h
-        coroutineScope.launch {
+        going?.cancel()
+        going = coroutineScope.launch {
             // (On to the next poster in the same breath: nothing fades.)
             delay(20)
             if (owner != null) return@launch
@@ -420,12 +503,22 @@ internal class FrameNode : Modifier.Node(), DrawModifierNode, TraversableNode {
         val c = n.requireLayoutCoordinates()
         if (!c.isAttached) return null
         val size = c.size
-        val k = if (h.grow == 1f || h.pressed()) h.scale() else h.grow
+        if (size.width == 0 || size.height == 0) return null
+        val now = h.scale.floatValue
+        val k = if (h.grow == 1f || h.pressed) now else h.grow
         val d = n.remaining()
-        val mid = requireLayoutCoordinates().localPositionOf(c, Offset(size.width / 2f, size.height / 2f)) - d
-        val w = size.width * k
-        val t = size.height * k
-        return Rect(Offset(mid.x - w / 2f, mid.y - t / 2f), Size(w, t))
+        // (With whatever the page itself does to it: the poster in the middle of a collection is a little bigger.)
+        val box = requireLayoutCoordinates().localBoundingBoxOf(c, clipBounds = false)
+        val tall = box.height / now * k
+        val top = box.center.y - tall / 2f - d.y
+        val opens = h.opensTo
+        if (opens != null) {
+            val start = box.center.x - box.width / now / 2f - d.x - (k - 1f) * opens / 2f
+            return Rect(start, top, start + opens * k, top + tall)
+        }
+        val wide = box.width / now * k
+        val left = box.center.x - wide / 2f - d.x
+        return Rect(left, top, left + wide, top + tall)
     }
 
     private fun DrawScope.on(r: Rect, raise: Float, block: DrawScope.() -> Unit) =
@@ -471,7 +564,9 @@ private data object FrameElement : ModifierNodeElement<FrameNode>() {
 }
 
 /** The outline of the poster you're on is drawn here, over all the posters. (The lists below have it already.) */
-internal fun Modifier.focusFrame(): Modifier = this then FrameElement
+internal fun Modifier.focusFrame(): Modifier =
+    // On a layer of its own: as the outline moves and glows only this is drawn again, not the page around it.
+    this.graphicsLayer {} then FrameElement
 
 /** For the tests: the frames there are, and the thing that has focus. */
 internal object StillHooks {
@@ -543,3 +638,17 @@ fun TvGrid(
 @Composable
 fun Modifier.tvScroll(state: ScrollState = rememberScrollState(), left: (() -> Float?)? = null): Modifier =
     focusFrame().stillScroller(state, left).verticalScroll(state)
+
+/** A width that changes while it's on screen: only the layout is done again for it, nothing is rebuilt. */
+fun Modifier.movingWidth(width: () -> Dp): Modifier = layout { m, c ->
+    val w = width().roundToPx().coerceIn(c.minWidth, c.maxWidth)
+    val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+    layout(w, p.height) { p.place(0, 0) }
+}
+
+/** As [movingWidth], for a height. */
+fun Modifier.movingHeight(height: () -> Dp): Modifier = layout { m, c ->
+    val h = height().roundToPx().coerceIn(c.minHeight, c.maxHeight)
+    val p = m.measure(c.copy(minHeight = h, maxHeight = h))
+    layout(p.width, h) { p.place(0, 0) }
+}

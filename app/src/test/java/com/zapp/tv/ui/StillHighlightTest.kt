@@ -224,6 +224,61 @@ class StillHighlightTest {
         assertEquals("75", focused)
     }
 
+    /** The things it takes from the thing with focus itself, for pages with cards of their own. */
+    private fun onIt(): Rect = StillHooks.on!!.requireLayoutCoordinates().let { Rect(it.positionInRoot(), androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())) }
+
+    @Test
+    fun cardsThatOpenWideDoItUnderAStillOutline() {
+        val items = List(14) { com.zapp.tv.data.TmdbItem(id = 100L + it, type = "movie", name = "Film $it", poster = null, backdrop = "file:///none/$it.jpg", year = "2020", rating = null) }
+        show {
+            Column(Modifier.fillMaxSize()) {
+                Thing("0", Modifier.size(200.dp, 60.dp), false)
+                TmdbRow("More", items) {}
+            }
+        }
+        press(down)
+        val home = highlight(true)!!
+        assertEquals(onIt(), home)
+        assertEquals(600f, home.width, 1f)
+        repeat(7) { n ->
+            val seen = press(right)
+            seen.forEachIndexed { i, r -> assertTrue("card ${n + 1}, frame $i: $home then $r", kotlin.math.abs(r.left - home.left) <= 1f && kotlin.math.abs(r.width - home.width) <= 1f) }
+            assertEquals(onIt(), highlight(true))
+        }
+        // The last ones can't get to the front: there the outline does the going.
+        repeat(6) { press(right) }
+        val last = onIt()
+        assertEquals(last, highlight(true))
+        assertTrue("$last", last.left > home.left && last.right <= 1920f - 111f)
+    }
+
+    /** A press on a page of its own cards, and every place the outline was in. */
+    private fun press(code: Int): List<Rect> {
+        rule.runOnUiThread {
+            rule.activity.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+            rule.activity.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+        }
+        val seen = ArrayList<Rect>()
+        frames(50) { highlight(true)?.let { seen += it } }
+        return seen
+    }
+
+    @Test
+    fun theOneYouLeaveGoesBackCompletely() {
+        lateinit var state: androidx.compose.foundation.lazy.LazyListState
+        show {
+            state = androidx.compose.foundation.lazy.rememberLazyListState()
+            TvColumn(Modifier.fillMaxSize(), state = state) { items(60) { i -> Thing("$i", Modifier.fillMaxWidth().height(44.dp), true) } }
+        }
+        repeat(4) { press(down, true) }
+        val of = StillHooks.on!!.of
+        assertEquals(1f, of.lit.floatValue, 0f)
+        press(down, true)
+        // The one you left has faded back completely, and nothing of it is still moving.
+        assertEquals(0f, of.lit.floatValue, 0f)
+        assertEquals(1f, of.scale.floatValue, 0f)
+    }
+
     @Test
     fun scrollingAPageByItselfTakesTheHighlightAlong() {
         lateinit var state: androidx.compose.foundation.lazy.LazyListState
@@ -232,8 +287,6 @@ class StillHighlightTest {
             TvColumn(Modifier.fillMaxSize(), state = state) { items(60) { i -> Thing("$i", Modifier.fillMaxWidth().height(44.dp), false) } }
         }
         repeat(8) { press(down, false) }
-        // (Tests run faster than the clock: a moment since the last press.)
-        Thread.sleep(120)
         frames(10) { highlight(false) }
         rule.runOnUiThread { state.dispatchRawDelta(60f) }
         frames(4) { assertEquals(card(focused), highlight(false)) }

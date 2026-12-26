@@ -272,6 +272,8 @@ fun FocusSurface(
     ringCorner: Dp = 10.dp,
     /** How quickly it grows on focus (the player's buttons use a quicker one). */
     scaleMs: Int = 140,
+    /** A card that opens wide on focus: how wide. */
+    opensTo: Dp? = null,
     content: @Composable BoxScope.(focused: Boolean) -> Unit,
 ) {
     val pulse = LocalFocusPulse.current
@@ -281,35 +283,15 @@ fun FocusSurface(
     val clickState by rememberUpdatedState(onClick)
     val longState by rememberUpdatedState(onLongClick)
     val focusState by rememberUpdatedState(onFocusChange)
-    var pressed by remember { mutableStateOf(false) }
     // Card style (Appearance): square corners, or a thin border at rest.
     val isCard = ring && ringCorner <= 14.dp // cards, not round swatches
     // Cards grow by the Focus zoom setting (never less than they asked for).
     val grow = if (isCard) maxOf(focusScale, FocusStyle.zoomScale) else focusScale
-    // A subtle dip while OK is held, then back up: feels like a real button.
-    val scale by animateFloatAsState(
-        when {
-            focused && pressed -> grow * 0.96f
-            focused -> grow
-            else -> 1f
-        },
-        tween(if (pressed) 80 else scaleMs),
-        label = "scale",
-    )
-    val ringAlpha by animateFloatAsState(if (ring && focused) 1f else 0f, tween(110), label = "ring")
     val ringTint = LocalRingTint.current
-    // The focused card rises a touch, its soft shadow dropping further beneath it.
-    val lift by animateFloatAsState(if (ring && focused) 1f else 0f, tween(110, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "lift")
-    // Sheen: a streak of light crosses the card once as you land on it (and is gone at once when you leave).
     val sheenOn = isCard && FocusStyle.gloss && FocusStyle.glossStyle == 2 && !FocusStyle.lite
-    val sheen by animateFloatAsState(
-        if (sheenOn && focused) 1f else 0f,
-        if (sheenOn && focused) tween(750, delayMillis = 60, easing = androidx.compose.animation.core.FastOutSlowInEasing) else androidx.compose.animation.core.snap(),
-        label = "sheen",
-    )
     // Spotlight: the other cards dim while one has focus. Only read when on, so it costs nothing otherwise.
     val spotOn = isCard && FocusStyle.spotlight && !FocusStyle.lite
-    val dim by animateFloatAsState(if (spotOn && !focused && CardSpot.any.value) 1f else 0f, tween(200), label = "spot")
+    val dimmed = if (spotOn) animateFloatAsState(if (!focused && CardSpot.any.value) 1f else 0f, tween(200), label = "spot") else null
     val token = remember { Any() }
     if (isCard) {
         androidx.compose.runtime.DisposableEffect(Unit) {
@@ -321,31 +303,20 @@ fun FocusSurface(
     // The Look's corners for buttons and rows (cards keep their own).
     val looked = remember(shape, LookState.look) { lookShape(shape) }
     val cardShape = if (isCard) RoundedCornerShape(corner) else looked
-    // (Read while drawing: a changing colour redraws the card, and doesn't rebuild it.)
-    val fill = animateColorAsState(
-        when {
-            focused -> focusColor
-            selected -> selectedColor
-            else -> restColor
-        },
-        tween(110),
-        label = "fill",
-    )
-
-    // Where the highlight is drawn while the list it's in is still on its way (see StillHighlight).
+    // Its fill, outline, lift and size, and where they're drawn while the list is still on its way (see StillHighlight).
     val still = remember { Highlight() }
     still.ring = ring
     still.corner = with(androidx.compose.ui.platform.LocalDensity.current) { corner.toPx() }
     still.tint = ringTint
     still.rises = rises
     still.grow = grow
+    still.scaleMs = scaleMs
+    still.sheens = sheenOn
+    still.opensTo = opensTo?.let { with(androidx.compose.ui.platform.LocalDensity.current) { it.toPx() } }
     still.rest = if (selected) selectedColor else restColor
     still.focusFill = focusColor
     remember {
-        still.scale = { scale }
-        still.pressed = { pressed }
         still.pulse = { pulse.value }
-        still.fill = { fill.value }
         still.focused = { focused }
         true
     }
@@ -353,8 +324,8 @@ fun FocusSurface(
     Box(
         modifier = modifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = still.scale.floatValue
+                scaleY = still.scale.floatValue
             }
             // Always one focusRequester node (ours if none given): adding or removing it would rebuild
             // the focus node below and drop focus.
@@ -369,7 +340,7 @@ fun FocusSurface(
                     focusState(it.isFocused)
                 }
                 if (!it.isFocused) {
-                    pressed = false
+                    still.press(false)
                     press.down = false
                     press.longFired = false
                 }
@@ -381,7 +352,7 @@ fun FocusSurface(
                         if (e.nativeKeyEvent.repeatCount == 0) {
                             press.down = true
                             press.longFired = false
-                            pressed = true
+                            still.press(true)
                         } else if (press.down && !press.longFired && longState != null) {
                             press.longFired = true
                             longState?.invoke()
@@ -389,7 +360,7 @@ fun FocusSurface(
                         true
                     }
                     KeyEventType.KeyUp -> {
-                        pressed = false
+                        still.press(false)
                         val fire = press.down && !press.longFired
                         press.down = false
                         press.longFired = false
@@ -403,23 +374,26 @@ fun FocusSurface(
             .drawWithContent {
                 // The lift is drawn, not laid out: the card looks raised, but where it is (which the
                 // remote's Up and Down go by) stays put.
-                val raise = if (rises) 4.dp.toPx() * lift else 0f
+                val lit = still.lit.floatValue
+                val sheen = still.sheen.floatValue
+                val dim = dimmed?.value ?: 0f
+                val raise = if (rises) 4.dp.toPx() * lit else 0f
                 if (raise > 0f) {
                     drawContext.canvas.save()
                     drawContext.canvas.translate(0f, -raise)
                 }
                 // The glow sits behind the card; the ring on top of it.
-                if (ring && (!isCard || FocusStyle.lift)) drawLiftShadow(corner.toPx(), lift)
-                if (ring && !still.framed && ringAlpha > 0.01f) drawFocusGlow(corner.toPx(), pulse.value, ringAlpha)
+                if (ring && (!isCard || FocusStyle.lift)) drawLiftShadow(corner.toPx(), lit)
+                if (ring && !still.framed && lit > 0.01f) drawFocusGlow(corner.toPx(), pulse.value, lit)
                 drawContent()
                 if (isCard && FocusStyle.grain && !FocusStyle.lite) drawGrain(corner.toPx())
-                if (isCard && FocusStyle.gloss) drawGloss(corner.toPx(), (1f + 0.4f * ringAlpha) * FocusStyle.glossAmount, FocusStyle.glossStyle)
+                if (isCard && FocusStyle.gloss) drawGloss(corner.toPx(), (1f + 0.4f * lit) * FocusStyle.glossAmount, FocusStyle.glossStyle)
                 if (sheen > 0f) drawSheen(corner.toPx(), sheen, FocusStyle.glossAmount)
                 if (dim > 0.01f) drawRoundRect(Color.Black.copy(alpha = 0.42f * dim), cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.toPx()))
-                if (ring && !still.framed && ringAlpha > 0.01f) drawFocusRing(corner.toPx(), pulse.value, ringAlpha, ringTint)
-                if (isCard && FocusStyle.cardStyle == 2 && ringAlpha < 0.99f) {
+                if (ring && !still.framed && lit > 0.01f) drawFocusRing(corner.toPx(), pulse.value, lit, ringTint)
+                if (isCard && FocusStyle.cardStyle == 2 && lit < 0.99f) {
                     drawRoundRect(
-                        Color.White.copy(alpha = 0.16f * (1f - ringAlpha)),
+                        Color.White.copy(alpha = 0.16f * (1f - lit)),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner.toPx()),
                         style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
                     )

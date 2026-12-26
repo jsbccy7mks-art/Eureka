@@ -2,6 +2,7 @@ package com.zapp.tv.ui
 
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.mutableIntStateOf
@@ -300,6 +301,7 @@ fun DetailScreen(
     }
     val textAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 0f else 1f, androidx.compose.animation.core.tween(250), label = "detailText")
     val logoAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 1f else 0f, androidx.compose.animation.core.tween(if (breathe) 700 else 200), label = "detailLogo")
+    val logoShows by remember { androidx.compose.runtime.derivedStateOf { logoAlpha > 0f } }
     // Once the trailer is really playing it fills the whole screen, edge to edge, with a shade in
     // the theme's colour behind the logo; any press brings the page back. It fades across to full
     // screen in one step: growing there re-laid out the page and resized the video on every frame.
@@ -578,7 +580,7 @@ fun DetailScreen(
                 }
             }
             val dim by androidx.compose.animation.core.animateFloatAsState(if (section >= 2) 0.88f else 0f, androidx.compose.animation.core.tween(500), label = "dim")
-            Box(Modifier.fillMaxSize().background(ZappColors.Bg.copy(alpha = dim)))
+            Box(Modifier.fillMaxSize().drawBehind { if (dim > 0f) drawRect(ZappColors.Bg.copy(alpha = dim)) })
 
             NoAutoScroll {
                 Column(Modifier.fillMaxSize().tvScroll(scroll) { (going.intValue - scroll.value).toFloat() }) {
@@ -590,7 +592,7 @@ fun DetailScreen(
                             .onFocusChanged { if (it.hasFocus && section != 0) goTo(0) },
                     ) {
                         // While the trailer plays: just the title's logo, top left.
-                        if (logoAlpha > 0f) {
+                        if (logoShows) {
                             Box(
                                 Modifier
                                     .align(Alignment.TopStart)
@@ -1779,12 +1781,21 @@ private fun MoreSection(
 
 /** A row of TMDB titles; the one you're on opens wide, like the episodes. */
 @Composable
-private fun TmdbRow(title: String, items: List<com.zapp.tv.data.TmdbItem>, onOpen: (com.zapp.tv.data.TmdbItem) -> Unit) {
+internal fun TmdbRow(title: String, items: List<com.zapp.tv.data.TmdbItem>, onOpen: (com.zapp.tv.data.TmdbItem) -> Unit) {
     Column {
         Text(title, fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 56.dp, bottom = 10.dp))
         val memory = rememberFocusMemory(startAtFirst = true)
-        PivotScrolling(56.dp) {
+        val state = androidx.compose.foundation.lazy.rememberLazyListState()
+        // The card you're on goes to the front, wherever it is by then: the one before it is closing and it is opening.
+        var on by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(on) {
+            val i = items.indexOfFirst { it.type + it.id == on }
+            if (i >= 0) state.chaseItem(i, 0f, Motion.held)
+        }
+        NoAutoScroll {
             TvRow(
+                state = state,
+                left = { items.indexOfFirst { it.type + it.id == on }.takeIf { it >= 0 }?.let { state.away(it, 0f) } },
                 modifier = Modifier.fillMaxWidth().softRightEdge().restoreFocus(memory),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(horizontal = 56.dp),
@@ -1793,13 +1804,17 @@ private fun TmdbRow(title: String, items: List<com.zapp.tv.data.TmdbItem>, onOpe
                 items(items, key = { it.type + it.id }) { item ->
                     var focused by remember { mutableStateOf(false) }
                     val wide = focused && item.backdrop != null
-                    val w by androidx.compose.animation.core.animateDpAsState(if (wide) 300.dp else 114.dp, androidx.compose.animation.core.tween(220), label = "tw")
+                    val w = androidx.compose.animation.core.animateDpAsState(if (wide) 300.dp else 114.dp, androidx.compose.animation.core.tween(220), label = "tw")
                     FocusSurface(
                         onClick = { onOpen(item) },
-                        onFocusChange = { focused = it },
+                        onFocusChange = {
+                            focused = it
+                            if (it) on = item.type + item.id else if (on == item.type + item.id) on = null
+                        },
+                        opensTo = if (item.backdrop != null) 300.dp else null,
                         modifier = Modifier
                             .rememberFocus(memory, item.type + item.id)
-                            .width(w)
+                            .movingWidth { w.value }
                             .height(171.dp),
                         shape = RoundedCornerShape(10.dp),
                         focusScale = 1f,

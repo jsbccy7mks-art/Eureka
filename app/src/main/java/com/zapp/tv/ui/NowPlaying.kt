@@ -1085,7 +1085,7 @@ private fun SeekBar(music: MusicPlayer, positionState: androidx.compose.runtime.
             .focusable(),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.fillMaxWidth().height(thickness.dp).clip(if (cinema) RoundedCornerShape(1.dp) else RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.22f))) {
+        Box(Modifier.fillMaxWidth().movingHeight { thickness.dp }.clip(if (cinema) RoundedCornerShape(1.dp) else RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.22f))) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(if (cinema) LookState.Gold else Color.White.copy(alpha = if (focused) 1f else 0.85f)))
         }
     }

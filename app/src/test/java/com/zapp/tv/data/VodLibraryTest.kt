@@ -1,6 +1,7 @@
 package com.zapp.tv.data
 
 import androidx.room.Room
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -36,6 +37,8 @@ class VodLibraryTest {
         /** TMDB can't be reached; or answers "no" to anything with this in it. */
         var offline = false
         var refuses: String? = null
+        /** As [refuses], but only the first time it's asked. */
+        var hiccup: String? = null
         fun movie(id: Int, name: String, cat: String = "1", added: Long = 1_700_000_000L + id) {
             movies += JSONObject().put("stream_id", id).put("name", name).put("category_id", cat).put("added", "$added").put("container_extension", "mkv").put("rating", "7.1").put("stream_icon", "http://p/$id.jpg")
         }
@@ -47,6 +50,10 @@ class VodLibraryTest {
             val u = chain.request().url
             val body: Any = if (u.host == "api.themoviedb.org") {
                 asked += u.toString()
+                if (hiccup?.let { it in u.toString() } == true) {
+                    hiccup = null
+                    return Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(400).message("no").body("{}".toResponseBody("application/json".toMediaType())).build()
+                }
                 if (offline || refuses?.let { it in u.toString() } == true)
                     return Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(400).message("no").body("{}".toResponseBody("application/json".toMediaType())).build()
                 when {
@@ -178,6 +185,29 @@ class VodLibraryTest {
         lookAllUp()
         assertEquals(0, vod.counts(false).waiting)
         assertEquals(1, vod.counts(false).other)
+    }
+
+    @Test
+    fun oneMissedAnswerIsAskedForAgain() = runBlocking {
+        vod.refresh()
+        server.hiccup = "Heat"
+        lookAllUp()
+        assertNull(server.hiccup)
+        assertEquals(listOf("Heat 1995"), names(VodShelf.Of(VodNames.Genre.Crime)))
+        assertEquals(1, vod.counts(false).other)
+    }
+
+    @Test
+    fun itWaitsForAGoodMoment() = runBlocking {
+        vod.refresh()
+        val go = kotlinx.coroutines.CompletableDeferred<Unit>()
+        vod.calm = { go.await() }
+        val step = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch { vod.lookUpSome() }
+        kotlinx.coroutines.delay(400)
+        assertTrue(server.asked.isEmpty())
+        go.complete(Unit)
+        step.join()
+        assertTrue(server.asked.isNotEmpty())
     }
 
     @Test

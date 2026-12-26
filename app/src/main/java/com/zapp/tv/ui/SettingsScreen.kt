@@ -2906,7 +2906,7 @@ private fun Switch(checked: Boolean, focused: Boolean) {
     ) {
         Box(
             Modifier
-                .padding(start = knobX)
+                .graphicsLayer { translationX = knobX.toPx() }
                 .size(11.dp)
                 .clip(Shapes.Pill)
                 .background(

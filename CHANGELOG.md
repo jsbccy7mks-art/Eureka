@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.99.138
+
+A second look at the last few updates, putting right what wasn't good enough.
+
+- **Lighter cards.** Every poster and button used to keep six animations ready, just in case. Now only the one you're on has any, so pages open and scroll with much less work.
+- **The highlight keeps still on a slow TV too.** It judged by the clock whether a list was about to move, so one heavy moment could bring the jiggle back.
+- **Cards that open wide** (More like this, and Home in the Showcase look) open under a still outline, and the rest of the page isn't rebuilt while they do.
+- **Posters got ready for wide rows and large cards** were the wrong picture or too small, so they loaded twice. Fixed.
+- **Sorting films and series steps aside** the moment you press a button, and always gives way to what's on screen.
+- **Fewer films in Other.** A title TMDB didn't answer for was put in Other for a month. Now it's asked again a moment later, and the next day if need be. Everything in Other gets another go with this update.
+- The sidebar, the seek bars and the switches in Settings move without rebuilding what's around them.
+
 ## 0.99.137
 
 - **A still highlight everywhere.** On every press the highlight used to jump to the next thing and get pulled back as the list caught up. Now it stays put and the list glides under it, as in the channel list: Home, Discover, Movies and Series, Collections, Library, a title's page, cast pages, Search, Music, Sports, Sources, the player's panels, channel categories and all of Settings.

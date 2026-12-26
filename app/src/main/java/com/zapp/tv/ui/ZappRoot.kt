@@ -1518,10 +1518,13 @@ private fun Sidebar(
     // (The corners themselves follow the Look inside FocusSurface.)
     val itemShape = RoundedCornerShape(12.dp)
     val scrimBase = if (look == Look.Adaptive) androidx.compose.ui.graphics.lerp(ZappColors.Bg, sideTint, 0.16f) else ZappColors.Bg
-    val markBrush: Brush = when (look) {
-        Look.Cinema -> androidx.compose.ui.graphics.SolidColor(LookState.Gold)
-        Look.Bold -> androidx.compose.ui.graphics.SolidColor(ZappColors.Brand1)
-        else -> Brush.verticalGradient(listOf(sideTint, ZappColors.Brand2))
+    // (Asked for only while drawing: the colour is on the move for a second after every title you rest on.)
+    val markBrush: () -> Brush = {
+        when (look) {
+            Look.Cinema -> androidx.compose.ui.graphics.SolidColor(LookState.Gold)
+            Look.Bold -> androidx.compose.ui.graphics.SolidColor(ZappColors.Brand1)
+            else -> Brush.verticalGradient(listOf(sideTint, ZappColors.Brand2))
+        }
     }
     // Adaptive art: where each item is, so the edge line can glow beside the page you're on.
     val mids = remember { androidx.compose.runtime.mutableStateMapOf<Dest, Float>() }
@@ -1631,7 +1634,7 @@ private fun Sidebar(
         }
         Column(
             Modifier
-                .width(width)
+                .movingWidth { width }
                 .fillMaxHeight()
                 // The whole sidebar (destinations, Settings and the profile) opens while the remote
                 // is anywhere on it, and closes the moment focus leaves it.
@@ -1781,10 +1784,7 @@ private fun Sidebar(
                                     .width(when (look) { Look.Cinema -> 2.dp; Look.Bold -> 3.dp; else -> 3.dp })
                                     .height(when (look) { Look.Cinema -> 16.dp; Look.Bold -> 18.dp; Look.Adaptive -> 18.dp; Look.Axon, Look.Showcase -> 16.dp })
                                     .clip(RoundedCornerShape(50))
-                                    .background(
-                                        if (selected && !focused) markBrush
-                                        else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)),
-                                    ),
+                                    .drawBehind { if (selected && !focused) drawRect(markBrush()) },
                             )
                             Box(Modifier.padding(start = 8.dp)) {
                                 GlyphIcon(

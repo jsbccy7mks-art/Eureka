@@ -410,7 +410,7 @@ fun VodScreen(
                         onFocus = { m, start, nearEnd ->
                             on(VodPage.GRID, HeroItem(m, shown.title), start)
                             val p = page
-                            if (!Motion.held) shown.grid.let { all -> all.indexOf(m).let { at -> mvm.postersAhead(all.drop(at + 5).chunked(9).take(2)) } }
+                            if (!Motion.held) mvm.postersAhead(shown.grid.drop(shown.grid.indexOfFirst { it.id == m.id } + 5).take(18).chunked(9))
                             val had = p?.grid
                             val shelf = VodLines.shelf(shown.line)
                             if (nearEnd && had != null && shelf != null && p === shown && !p.whole && !loadingMore[0]) {

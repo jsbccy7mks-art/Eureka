@@ -371,12 +371,12 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
     }
 
     /** One page of a list, and how many pages it has; null when TMDB didn't answer. */
-    suspend fun fullPage(path: String, params: Map<String, String>, page: Int): Pair<List<TmdbFull>, Int>? = withContext(Dispatchers.IO) {
+    suspend fun fullPage(path: String, params: Map<String, String>, page: Int): Pair<List<TmdbFull>, Int>? = withContext(Quiet.io) {
         val o = get(path, params + ("page" to page.toString())) ?: return@withContext null
         o.optJSONArray("results").objects().map { full(it) } to o.optInt("total_pages")
     }
 
-    suspend fun fullTitle(id: Long, tv: Boolean): TmdbFull? = withContext(Dispatchers.IO) { get("${if (tv) "tv" else "movie"}/$id")?.let { full(it) } }
+    suspend fun fullTitle(id: Long, tv: Boolean): TmdbFull? = withContext(Quiet.io) { get("${if (tv) "tv" else "movie"}/$id")?.let { full(it) } }
 
     /** Well rated but less famous titles in these genres ("Hidden gems for you"). */
     suspend fun gems(genreIds: List<Int>, tv: Boolean = false): List<TmdbItem> = withContext(Dispatchers.IO) {

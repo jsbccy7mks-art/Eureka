@@ -90,7 +90,8 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
 
     // (Never beside looking titles up, which can put two of them together while their versions are being written.)
     suspend fun refresh() = matching.withLock {
-        withContext(Dispatchers.IO) {
+        // (Only the very first time is anyone waiting.)
+        withContext(if (isEmpty()) Dispatchers.IO else Quiet.io) {
             try {
                 val lists = repo.playlistsOnce().filter { it.type == TYPE_XTREAM }
                 val from = sources()
@@ -220,10 +221,20 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
         sortedFlow.value++
     }
 
+    /** Waits for a good moment, before each question to TMDB while the titles are being sorted. */
+    @Volatile var calm: suspend () -> Unit = {}
+
     /** Several at once (but not all of TMDB's patience: Home asks it things too), the answers in the same order. */
     private suspend fun <T, A> several(list: List<T>, ask: suspend (T) -> A): List<A> = coroutineScope {
         val room = Semaphore(5)
-        list.map { async { room.withPermit { ask(it) } } }.awaitAll()
+        list.map {
+            async {
+                room.withPermit {
+                    calm()
+                    ask(it)
+                }
+            }
+        }.awaitAll()
     }
 
     /**
@@ -233,7 +244,7 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
      */
     suspend fun lookUpSome(): Step = matching.withLock {
         if (!tmdb.enabled) return@withLock Step.Done
-        withContext(Dispatchers.IO) {
+        withContext(Quiet.io) {
             if (dao.size() == 0) return@withContext Step.Done
             // Better at finding them than the last time: those it couldn't place get another go.
             if (dao.state(RULES) != FINDING) {
@@ -372,12 +383,19 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
     /** Titles looked up by name. False when TMDB isn't answering at all (they wait for another time). */
     private suspend fun oneByOne(titles: List<VodTitle>): Boolean {
         for (some in titles.chunked(40)) {
-            val answers = several(some) { t ->
+            suspend fun ask(list: List<VodTitle>) = several(list) { t ->
                 try {
                     Answer(t, find(t), true)
                 } catch (e: NoAnswer) {
                     Answer(t, null, false)
                 }
+            }
+            var answers = ask(some)
+            val silent = answers.filter { !it.answered }
+            if (silent.isNotEmpty() && silent.size < answers.size) {
+                // Some got through: the others once more, in a moment.
+                kotlinx.coroutines.delay(1_500)
+                answers = answers.filter { it.answered } + ask(silent.map { it.title })
             }
             if (answers.none { it.answered }) {
                 // One or two on their own may be names TMDB can't take; a whole batch is the connection.
@@ -389,8 +407,8 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
                     // (Put together with another a moment ago: nothing left to do.)
                     val now = dao.titles(listOf(a.title.id)).firstOrNull() ?: continue
                     if (a.found != null) fill(now, a.found, again)
-                    // Not there, or no answer for this one alone: asked about again in a month, never holding up the rest.
-                    else dao.updateTitle(now.copy(state = VodStore.UNKNOWN, askedAt = System.currentTimeMillis()))
+                    // Not there: asked about again in a month. No answer for this one: tomorrow. Never holding up the rest.
+                    else dao.updateTitle(now.copy(state = VodStore.UNKNOWN, askedAt = System.currentTimeMillis() - if (a.answered) 0L else 30 * 86_400_000L))
                 }
             }
             if (again.isNotEmpty()) save(dao.sumsOf(again.distinct()))
@@ -414,7 +432,7 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
                 best(dated.filter { VodNames.same(name, t.year, it.name, it.original, it.year) })?.let { return it }
                 best(dated.filter { VodNames.near(name, it.name) || VodNames.near(name, it.original) })?.let { return it }
                 // The only one that year under a name in another language ("Der Pate").
-                dated.singleOrNull()?.takeIf { it.votes >= 10 }?.let { return it }
+                dated.singleOrNull()?.takeIf { it.votes >= 10 && (' ' in name || name == t.name) }?.let { return it }
             }
             val any = search(name)
             best(any.filter { VodNames.same(name, t.year, it.name, it.original, it.year) })?.let { return it }
@@ -658,7 +676,7 @@ class VodLibrary(private val store: VodStore, private val repo: PlaylistReposito
         private const val BATCH = 500
         private const val NEW_FIRST = 120
         /** Raised when Axon gets better at finding titles on TMDB. */
-        private const val FINDING = "2"
+        private const val FINDING = "3"
         private const val RULES = "rules"
         private const val SYNCED = "synced"
         private const val FROM = "from"

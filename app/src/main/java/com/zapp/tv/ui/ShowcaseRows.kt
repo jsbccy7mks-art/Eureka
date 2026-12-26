@@ -96,22 +96,26 @@ internal suspend fun LazyListState.chaseItem(index: Int, pivotPx: Float, fast: B
     val tau = if (fast) 26f else 50f
     // (One scroll from start to finish, not one for each frame.)
     scroll {
-        val began = System.nanoTime()
+        var began = 0L
         var last = 0L
         var calm = 0
+        var stuck = 0
         repeat(80) {
             val now = androidx.compose.runtime.withFrameNanos { it }
             val dt = if (last == 0L) 16f else ((now - last) / 1_000_000f).coerceIn(1f, 50f)
             last = now
+            if (began == 0L) began = now
             val delta = away(index, pivotPx) ?: return@scroll
             if (abs(delta) < 1f) {
                 calm++
                 // Not done until the cards have finished opening and closing.
-                if (calm >= 3 && System.nanoTime() - began > 260_000_000L) return@scroll
+                if (calm >= 3 && now - began > 260_000_000L) return@scroll
             } else {
                 calm = 0
                 val step = delta * (1f - exp(-dt / tau))
-                scrollBy(if (abs(step) < 1f) sign(delta) else step)
+                // (At the end of the row it can't go any further.)
+                if (abs(scrollBy(if (abs(step) < 1f) sign(delta) else step)) < 0.5f) stuck++ else stuck = 0
+                if (stuck >= 4 && now - began > 300_000_000L) return@scroll
             }
         }
     }
@@ -245,11 +249,11 @@ internal fun ShowcaseRow(
             }
         }
         // The facts and synopsis of the title you're on. Only the row with the remote opens this room.
-        val infoHeight by animateDpAsState(if (rowFocused) InfoHeight else 0.dp, tween(if (FocusStyle.lite) 0 else 180), label = "info")
+        val infoHeight = animateDpAsState(if (rowFocused) InfoHeight else 0.dp, tween(if (FocusStyle.lite) 0 else 180), label = "info")
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(infoHeight)
+                .movingHeight { infoHeight.value }
                 .clipToBounds()
                 .padding(start = RowInset, end = 150.dp),
         ) {
@@ -339,12 +343,12 @@ private fun ShowcaseCard(
     onLongClick: (() -> Unit)?,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val open by animateFloatAsState(if (focused) 1f else 0f, tween(if (FocusStyle.lite) 0 else 260, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "open")
+    val opening = animateFloatAsState(if (focused) 1f else 0f, tween(if (FocusStyle.lite) 0 else 260, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "open")
     FocusSurface(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier
-            .width(posterWidth + (expandedWidth - posterWidth) * open)
+            .movingWidth { posterWidth + (expandedWidth - posterWidth) * opening.value }
             .height(cardHeight),
         onFocusChange = { f ->
             focused = f
@@ -355,13 +359,15 @@ private fun ShowcaseCard(
         restColor = ZappColors.Glass,
         focusColor = ZappColors.Glass,
         ring = true,
+        opensTo = expandedWidth,
     ) { _ ->
+        val isOpen by remember { androidx.compose.runtime.derivedStateOf { opening.value > 0.01f } }
         // The poster, giving way to the wide card as it opens.
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - open }) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - opening.value }) {
             PosterArt(meta.id, meta.posterShape, meta.poster, meta.name)
         }
-        if (open > 0.01f) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = open }) {
+        if (isOpen) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = opening.value }) {
                 Artwork(meta.background ?: detail?.preview?.background ?: meta.poster, meta.name)
                 // Plays inside the card, once it has opened and the wait is over (never cropped: the card is 16:9).
                 if (focused) {

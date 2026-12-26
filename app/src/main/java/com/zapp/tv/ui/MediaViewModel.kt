@@ -1125,12 +1125,15 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
      * its first cards, so rows further down are already there when they come into view.
      */
     /** The first posters of the rows you're about to come to, ready to be drawn. */
-    fun postersAhead(rows: List<List<MetaPreview>>, landscape: Boolean = false) {
+    fun postersAhead(rows: List<List<MetaPreview>>, landscape: Boolean = false, size: Int = 1) {
         val loader = coil3.SingletonImageLoader.get(getApplication())
+        // As big as the card will draw it, so it isn't read a second time.
+        val w = (cardWidth(size, landscape).value * getApplication<android.app.Application>().resources.displayMetrics.density).toInt() + 2
+        val h = if (landscape) (w / WideAspect).toInt() + 2 else w * 3 / 2 + 2
         for (row in rows) for (m in row.take(9)) {
-            val pic = (if (landscape && m.posterShape != "landscape") m.background ?: m.poster else posterPics(m.id, m.posterShape, m.poster).firstOrNull { !it.isNullOrBlank() }) ?: continue
+            val pic = cardPicture(m, landscape) ?: continue
             if (!ahead.add(pic)) continue
-            loader.enqueue(coil3.request.ImageRequest.Builder(getApplication()).data(pic).size(if (landscape) 480 else 280, if (landscape) 270 else 420).build())
+            loader.enqueue(coil3.request.ImageRequest.Builder(getApplication()).data(pic).size(w, h).scale(coil3.size.Scale.FILL).build())
         }
         // (Asked for again after a while: memory may have needed the room.)
         if (ahead.size > 120) ahead.clear()
@@ -1138,7 +1141,12 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     private val ahead = HashSet<String>()
 
-    fun warmRows(refs: List<CatalogRef>) {
+    /** The picture a card draws first (see PosterCard). */
+    private fun cardPicture(m: MetaPreview, landscape: Boolean): String? =
+        if (landscape && m.posterShape != "landscape") (m.background ?: m.poster)?.takeIf { it.isNotBlank() } else posterPics(m.id, m.posterShape, m.poster).firstOrNull { !it.isNullOrBlank() }
+
+    /** [wide]: the rows (by key) that show wide cards. */
+    fun warmRows(refs: List<CatalogRef>, wide: Set<String> = emptySet()) {
         val todo = refs.filter { warmed.add(it.key) }
         if (todo.isEmpty()) return
         viewModelScope.launch {
@@ -1151,7 +1159,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                         // The posters the cards will show (the plain ones, usually, not the add-on's own), onto the
                         // box's storage: memory is kept for the rows near you (see [postersAhead]).
                         items.take(9).forEach { m ->
-                            val pic = posterPics(m.id, m.posterShape, m.poster).firstOrNull { !it.isNullOrBlank() } ?: return@forEach
+                            val pic = cardPicture(m, ref.key in wide) ?: return@forEach
                             loader.enqueue(
                                 coil3.request.ImageRequest.Builder(getApplication()).data(pic).size(40, 60)
                                     .memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build(),
@@ -1252,6 +1260,11 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun keepVod() {
+        // Between one question to TMDB and the next: not while you're moving about, or a film's on.
+        vod.calm = {
+            Backstage.awaitNoFilm(5_000)
+            while (Motion.moving || Motion.held) delay(150)
+        }
         while (true) {
             try {
                 val first = vod.isEmpty()

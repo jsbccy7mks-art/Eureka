@@ -785,7 +785,7 @@ internal fun SeekBar(
             focusColor = Color.Transparent,
         ) { focused ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(thick + 10.dp)) {
+                androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().movingHeight { thick + 10.dp }) {
                     val h = thick.toPx()
                     val y = size.height / 2f
                     // Inline, the track sits a halo's width in from each end, so the playhead never gets cut off.
@@ -1586,7 +1586,7 @@ internal fun LiveTimeshiftBar(playback: Playback, active: Boolean, requester: Fo
             restColor = Color.Transparent,
             focusColor = Color.Transparent,
         ) { focused ->
-            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(thick + 10.dp).align(Alignment.Center)) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().movingHeight { thick + 10.dp }.align(Alignment.Center)) {
                 val h = thick.toPx()
                 val y = size.height / 2f
                 // The track sits a halo's width in from each end, so the playhead is never cut off.

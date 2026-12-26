@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.sp
@@ -347,11 +348,17 @@ fun Artwork(url: String?, title: String, contentScale: ContentScale = ContentSca
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         // The pictures to try in order, without repeats; if one won't load the next is used.
         val chain = remember(url, fallback, lastResort) { listOfNotNull(url, fallback, lastResort).filter { it.isNotBlank() }.distinct() }
-        // 0 loading, 1 showing, 2 no picture.
-        var state by remember(chain) { mutableStateOf(if (chain.isEmpty()) 2 else 0) }
+        var none by remember(chain) { mutableStateOf(chain.isEmpty()) }
         var step by remember(chain) { androidx.compose.runtime.mutableIntStateOf(0) }
+        // Still not there after a moment. (Most are at once, so for those there's no light to set up and take away again.)
+        var slow by remember(chain) { mutableStateOf(false) }
+        val there = remember(chain) { BooleanArray(1) }
+        LaunchedEffect(chain) {
+            delay(120)
+            if (!there[0] && !none) slow = true
+        }
         val lite = FocusStyle.lite
-        if (state == 2 || (state == 0 && lite)) {
+        if (none || (slow && lite)) {
             Text(
                 title,
                 color = ZappColors.Faint,
@@ -362,7 +369,7 @@ fun Artwork(url: String?, title: String, contentScale: ContentScale = ContentSca
                 modifier = Modifier.padding(10.dp),
             )
         }
-        if (state == 0 && !lite) LoadingShimmer(Modifier.fillMaxSize())
+        if (slow && !none && !lite) LoadingShimmer(Modifier.fillMaxSize())
         val pic = chain.getOrNull(step)
         if (pic != null) {
             val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -375,10 +382,11 @@ fun Artwork(url: String?, title: String, contentScale: ContentScale = ContentSca
                 },
                 contentDescription = null,
                 contentScale = contentScale,
-                onSuccess = { state = 1 },
-                onError = {
-                    if (step < chain.lastIndex) step++ else state = 2
+                onSuccess = {
+                    there[0] = true
+                    if (slow) slow = false
                 },
+                onError = { if (step < chain.lastIndex) step++ else none = true },
                 modifier = Modifier.fillMaxSize(),
             )
         }
