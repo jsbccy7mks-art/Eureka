@@ -232,7 +232,9 @@ class StillHighlightTest {
             TvColumn(Modifier.fillMaxSize(), state = state) { items(60) { i -> Thing("$i", Modifier.fillMaxWidth().height(44.dp), false) } }
         }
         repeat(8) { press(down, false) }
-        frames(10)
+        // (Tests run faster than the clock: a moment since the last press.)
+        Thread.sleep(120)
+        frames(10) { highlight(false) }
         rule.runOnUiThread { state.dispatchRawDelta(60f) }
         frames(4) { assertEquals(card(focused), highlight(false)) }
     }
