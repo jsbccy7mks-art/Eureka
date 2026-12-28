@@ -1016,6 +1016,13 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Whether a title has a version that isn't Dolby Vision to go to instead ([not]: the ones already tried). */
+    fun hasPlainVersion(type: String, videoId: String, not: Set<String>): Boolean = prefetchStreams(type, videoId).batches.any { b ->
+        b.streams.any { s ->
+            s.pictureKind < 2 && s.qualityRank >= 720 && s.markedReady != false && (s.playable || (debridConnected && s.infoHash != null)) && (s.url ?: s.infoHash) !in not
+        }
+    }
+
     /** Turns a torrent source into a playable link through the connected debrid service(s). */
     private var resolveJob: kotlinx.coroutines.Job? = null
     private var resolveTurn = 0

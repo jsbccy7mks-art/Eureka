@@ -333,6 +333,8 @@ fun ZappRoot(vm: AppViewModel) {
     // For "sources that learn": the source now starting or playing, and when Play was pressed.
     var currentStream by remember { mutableStateOf<com.zapp.tv.addons.StreamItem?>(null) }
     var streamPickedAt by remember { mutableStateOf(0L) }
+    /** You chose it from the list yourself, so it plays whatever it is. */
+    var pickedByHand by remember { mutableStateOf(false) }
     var streamStartedAt by remember { mutableStateOf(0L) }
 
     // Each start of a film gets a number; backing out moves it on, so anything still on its way for an
@@ -367,8 +369,8 @@ fun ZappRoot(vm: AppViewModel) {
      * the next best one by itself, from the same place, up to [MAX_TRIES] tries. After that, or with
      * retries off, the sources list comes back with a note saying so.
      */
-    fun versionFailed(req: PlayRequest, why: String, at: Long) {
-        currentStream?.let { mvm.sourceStats.failed(it) }
+    fun versionFailed(req: PlayRequest, why: String, at: Long, fault: Boolean = true) {
+        if (fault) currentStream?.let { mvm.sourceStats.failed(it) }
         val failed = req.failed + listOfNotNull(currentSourceKey)
         val tries = req.attempt + 1
         startGen[0]++
@@ -1235,7 +1237,10 @@ fun ZappRoot(vm: AppViewModel) {
             SourcesOverlay(
                 mvm = mvm,
                 request = pr,
-                onPick = { stream -> startStream(pr, stream) },
+                onPick = { stream, byHand ->
+                    pickedByHand = byHand
+                    startStream(pr, stream)
+                },
                 onClose = {
                     cancelStart()
                     lockRail()
@@ -1293,6 +1298,12 @@ fun ZappRoot(vm: AppViewModel) {
                         failed = pr.failed + listOfNotNull(currentSourceKey),
                         lighter = s?.let { LighterThan(it.addonName, it.sizeBytes, it.qualityRank) } ?: LighterThan("", 0L, Int.MAX_VALUE),
                     )
+                },
+                onDolbyVisionOnly = {
+                    val others = !pickedByHand && mvm.settings.autoRetry && pr.attempt + 1 < MAX_TRIES &&
+                        mvm.hasPlainVersion(pr.meta.type, pr.videoId, pr.failed + listOfNotNull(currentSourceKey))
+                    if (others) versionFailed(pr, "That version is only in Dolby Vision.", pr.resumeMs, fault = false)
+                    else vm.showToast("This version is only in Dolby Vision.")
                 },
                 onSourceFailed = {
                     val at = playback.player.currentPosition.takeIf { streamStartedAt > 0 && it > 0 } ?: pr.resumeMs

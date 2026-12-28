@@ -41,6 +41,34 @@ class SourcesOnceTest {
     }
 
     @Test
+    fun noDolbyVisionWaitsForTheOtherAddOns() {
+        val mvm = MediaViewModel(RuntimeEnvironment.getApplication() as ZappApp)
+        mvm.settings.hdrMode = 3
+        val film = MetaPreview("tt901", "movie", "A Film", null, "poster", null, null, null, null, null, emptyList())
+        fun version(addon: String, name: String) = StreamItem(addon, "http://x.example/$name", null, null, null, null, name, "", emptyMap(), name, null)
+        val before = mvm.prefetchStreams("movie", "tt901")
+        val dv = version("One", "Film.2160p.WEB-DL.Dolby.Vision.HDR.H265.mkv")
+        before.batches.add(StreamBatch("One", listOf(dv), null))
+        // You watched the Dolby Vision one before you changed the setting.
+        mvm.rememberSource("tt901", "tt901", dv)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            ZappTheme {
+                SourcesOverlay(
+                    mvm, PlayRequest(film, null, emptyList(), 60_000L, autoPlay = true, useLast = true),
+                    onPick = { s, _ -> picks += s; starting = true }, onClose = {}, starting = starting,
+                )
+            }
+        }
+        wait(3_000)
+        assertEquals(emptyList<StreamItem>(), picks)
+        val plain = version("Two", "Film.2160p.WEB-DL.HDR10.H265.mkv")
+        rule.runOnUiThread { before.batches.add(StreamBatch("Two", listOf(plain), null)) }
+        wait(13_000)
+        assertEquals(listOf(plain), picks)
+    }
+
+    @Test
     fun aFilmIsStartedOnceAndTheListStaysAway() {
         val mvm = MediaViewModel(RuntimeEnvironment.getApplication() as ZappApp)
         val film = MetaPreview("tt900", "movie", "A Film", null, "poster", null, null, null, null, null, emptyList())
@@ -53,7 +81,7 @@ class SourcesOnceTest {
             ZappTheme {
                 SourcesOverlay(
                     mvm, PlayRequest(film, null, emptyList(), 60_000L, autoPlay = true, useLast = true),
-                    onPick = { picks += it; starting = true }, onClose = {}, starting = starting,
+                    onPick = { s, _ -> picks += s; starting = true }, onClose = {}, starting = starting,
                 )
             }
         }

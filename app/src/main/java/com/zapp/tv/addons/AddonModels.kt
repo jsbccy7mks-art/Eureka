@@ -105,7 +105,7 @@ data class StreamItem(
     val playable: Boolean get() = !url.isNullOrBlank()
 
     // Worked out once per source (they were re-read with regular expressions on every redraw of the list).
-    private val text: String by lazy { "$name\n$description\n${filename.orEmpty()}" }
+    private val text: String by lazy { plainLetters("$name\n$description\n${filename.orEmpty()}") }
 
     val quality: String? by lazy { run {
             val t = text.lowercase()
@@ -156,8 +156,8 @@ data class StreamItem(
      * with an HDR fallback (DV HDR10), 3 Dolby Vision only (often no fallback: odd colours without DV).
      */
     val pictureKind: Int by lazy { run {
-            val t = text.lowercase()
-            val dv = "dolby vision" in t || "dovi" in t || Regex("\\bdv\\b").containsMatchIn(t)
+            val t = text.lowercase() + "\n" + bingeGroup.orEmpty().lowercase()
+            val dv = DOLBY_VISION.containsMatchIn(t)
             val hdr = "hdr" in t || "hlg" in t
             return@lazy when {
                 dv && hdr -> 2
@@ -171,13 +171,36 @@ data class StreamItem(
     val tags: List<String> by lazy { run {
             val t = text.lowercase()
             return@lazy buildList {
-                if ("dolby vision" in t || Regex("\\bdv\\b").containsMatchIn(t)) add("Dolby Vision")
+                if (DOLBY_VISION.containsMatchIn(t)) add("Dolby Vision")
                 if ("hdr" in t) add("HDR")
                 if ("hevc" in t || "x265" in t || "h265" in t || "h.265" in t) add("HEVC")
                 if ("atmos" in t) add("Atmos")
                 if ("remux" in t) add("Remux")
             }
         } }
+}
+
+/**
+ * Dolby Vision in a release's name, however it's written: "Dolby.Vision", "DoVi", "DV", "DV.HDR10", "DVHDR", "DV P8", "dvhe".
+ * (Not inside another word: DVDRip, Ludovico.)
+ */
+private val DOLBY_VISION = Regex(
+    "dolby[\\s._-]*vision|(?<![a-z])dovi(?![a-z])|(?<![a-z0-9])dv(?:[\\s._-]?p?\\d{1,2})?(?![a-z0-9])|" +
+        "(?<![a-z0-9])dv[\\s._+&|/-]*hdr|hdr(?:10)?\\+?[\\s._+&|/-]*dv(?![a-z0-9])|(?<![a-z0-9])dvh[e1](?![a-z0-9])",
+)
+
+private const val SMALL_CAPITALS = "\u1D00\u0299\u1D04\u1D05\u1D07\uA730\u0262\u029C\u026A\u1D0A\u1D0B\u029F\u1D0D\u0274\u1D0F\u1D18\u01EB\u0280\uA731\u1D1B\u1D1C\u1D20\u1D21\u028F\u1D22"
+private const val THEIR_LETTERS = "abcdefghijklmnopqrstuvwyz"
+
+/** Some add-ons dress their text up in small capitals or bold symbols: the same in ordinary letters, so it can be read. */
+internal fun plainLetters(s: String): String {
+    if (s.none { it > '\u2000' || it in SMALL_CAPITALS }) return s
+    return buildString {
+        for (c in java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC)) {
+            val i = SMALL_CAPITALS.indexOf(c)
+            append(if (i >= 0) THEIR_LETTERS[i] else c)
+        }
+    }
 }
 
 /** A subtitle file offered by a subtitles add-on (OpenSubtitles and similar). */

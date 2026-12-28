@@ -578,7 +578,7 @@ private fun PlaybackSettingsPane(vm: AppViewModel) {
             )
             SettingRow(
                 title = "HDR",
-                body = "Auto hides Dolby Vision your TV can't show and puts HDR last if your TV has none. Prefer Dolby Vision or Prefer HDR puts those versions above normal ones of the same quality. Prefer SDR lists normal versions first. SDR only hides HDR and Dolby Vision. No Dolby Vision hides only Dolby Vision.",
+                body = "Auto hides Dolby Vision your TV can't show and puts HDR last if your TV has none. Prefer Dolby Vision or Prefer HDR puts those versions above normal ones of the same quality. Prefer SDR lists normal versions first. SDR only hides HDR and Dolby Vision. No Dolby Vision hides those versions, and any file that turns out to be Dolby Vision plays as ordinary HDR10.",
                 value = SettingValue.Choice(com.zapp.tv.data.PictureFilter.label(s.hdrMode)),
                 options = com.zapp.tv.data.PictureFilter.choices.map { com.zapp.tv.data.PictureFilter.label(it) },
                 onSelect = { s.hdrMode = com.zapp.tv.data.PictureFilter.choices[it] },

@@ -260,7 +260,11 @@ object DolbyVisionP7 {
      * One video frame (start-code separated NAL units): the enhancement layer dropped and the RPU
      * converted. Keeps the last good RPU, used again if one frame's can't be converted.
      */
-    class FrameConverter(private val keepFelMapping: Boolean = false) {
+    class FrameConverter(
+        private val keepFelMapping: Boolean = false,
+        /** Takes the Dolby Vision data out altogether, leaving the ordinary HDR10 picture. */
+        val strip: Boolean = false,
+    ) {
         var converted = 0
             private set
         var failed = 0
@@ -299,7 +303,7 @@ object DolbyVisionP7 {
             }
             when ((src[nalStart].toInt() shr 1) and 0x3F) {
                 NAL_EL -> Unit
-                NAL_RPU -> {
+                NAL_RPU -> if (!strip) {
                     val rpu = convertRpuNal(src, nalStart, nalEnd - nalStart, keepFelMapping)
                     if (rpu != null) {
                         converted++

@@ -61,7 +61,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 fun SourcesOverlay(
     mvm: MediaViewModel,
     request: PlayRequest,
-    onPick: (StreamItem) -> Unit,
+    /** The version to play, and whether you chose it from the list yourself. */
+    onPick: (StreamItem, byHand: Boolean) -> Unit,
     onClose: () -> Unit,
     /** The chosen version is being got ready (TV switching, subtitles) and the player isn't open yet. */
     starting: Boolean = false,
@@ -70,7 +71,7 @@ fun SourcesOverlay(
     var picked by remember(request.videoId) { mutableStateOf(false) }
     val pick: (StreamItem) -> Unit = {
         picked = true
-        onPick(it)
+        onPick(it, false)
     }
     BackHandler(onBack = onClose)
     val addons by mvm.addons.collectAsState()
@@ -106,10 +107,16 @@ fun SourcesOverlay(
     }
     val cap = when (settings.maxQuality) { 1 -> 1080; 2 -> 720; else -> Int.MAX_VALUE }
     val context = androidx.compose.ui.platform.LocalContext.current
-    // If the HDR setting would leave nothing at all, it steps aside rather than leave an empty list.
-    val hdrMode = remember(batches.size, settings.hdrMode) {
+    // If the HDR setting would leave nothing at all, it steps aside rather than leave an empty list. (Not before the
+    // other add-ons have had their say: the first to answer may have nothing but Dolby Vision.)
+    var late by remember(request.videoId, request.attempt) { mutableStateOf(false) }
+    LaunchedEffect(request.videoId, request.attempt) {
+        delay(10_000)
+        late = true
+    }
+    val hdrMode = remember(batches.size, settings.hdrMode, finished || late) {
         settings.hdrMode.let { m ->
-            if (batches.any { b -> b.streams.any { com.zapp.tv.data.PictureFilter.keep(context, m, it) } } || batches.none { it.streams.isNotEmpty() }) m else -1
+            if (!(finished || late) || batches.any { b -> b.streams.any { com.zapp.tv.data.PictureFilter.keep(context, m, it) } } || batches.none { it.streams.isNotEmpty() }) m else -1
         }
     }
     fun keep(s: StreamItem): Boolean {
@@ -124,7 +131,9 @@ fun SourcesOverlay(
     }
     // Ready first, then quality, nudged by how each add-on and release has done on this box.
     val stats = mvm.sourceStats
-    fun rank(s: StreamItem): Int = com.zapp.tv.data.SourceRank.score(context, settings, stats, s, isReady(s) == true, hdrMode)
+    // (No Dolby Vision, and only Dolby Vision to be had: one with an HDR10 picture underneath, which is what will play.)
+    fun rank(s: StreamItem): Int = com.zapp.tv.data.SourceRank.score(context, settings, stats, s, isReady(s) == true, hdrMode) -
+        (if (hdrMode < 0 && settings.hdrMode == 3 && s.pictureKind == 3) 5_000 else 0)
 
     // Worked out only when the sources or what's ready change (not on every move down the list).
     val sorted = remember(batches.size, order) { batches.sortedBy { b -> order.indexOf(b.addonName).let { if (it < 0) Int.MAX_VALUE else it } } }
@@ -218,6 +227,8 @@ fun SourcesOverlay(
         } else if (finished || firstAddonDone) {
             val style = last?.let { l -> all.firstOrNull { canPlay(it) && it.addonName == l.addon && it.qualityRank == l.quality } }
             val best = bestPlayable()
+            // Nothing yet, and others still to answer.
+            if (style == null && best == null && !finished) return@LaunchedEffect
             // Only a first answer without 4K waits (for a few seconds, or until every add-on is in).
             if (style == null && !finished && !waited && settings.bestFirst && best != null && best.qualityRank < 2160) return@LaunchedEffect
             (style ?: best)?.let { pick(it) } ?: run { autoPlay = false }
@@ -437,7 +448,10 @@ fun SourcesOverlay(
                                     badge = badge,
                                 ) {
                                     // Picking one by hand is allowed even if it failed a moment ago.
-                                    if (canPlay(s) || (didntPlay && (s.playable || (viaDebrid && s.infoHash != null)))) pick(s)
+                                    if (canPlay(s) || (didntPlay && (s.playable || (viaDebrid && s.infoHash != null)))) {
+                                        picked = true
+                                        onPick(s, true)
+                                    }
                                 }
                             }
                         }

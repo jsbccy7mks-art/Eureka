@@ -110,6 +110,8 @@ fun VodPlayer(
     onSuggestionDetails: (com.zapp.tv.addons.MetaPreview) -> Unit = {},
     onClose: () -> Unit,
     onSourceFailed: () -> Unit = {},
+    /** The version playing is only in Dolby Vision, and Settings says not to play that. */
+    onDolbyVisionOnly: () -> Unit = {},
     /** Switch to a lighter version, from where you are (this one keeps stopping to load). */
     onLighter: (() -> Unit)? = null,
 ) {
@@ -283,6 +285,7 @@ fun VodPlayer(
     }
 
     LaunchedEffect(panel) { if (panel == VodPanel.None) focus.tryRequest() }
+    LaunchedEffect(playback.dolbyVisionOnly) { if (playback.dolbyVisionOnly) onDolbyVisionOnly() }
     LaunchedEffect(playback.error) {
         if (playback.error == null) return@LaunchedEffect
         // With autoplay on, a source that stops working is swapped for the next one by itself.

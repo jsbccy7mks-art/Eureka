@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.99.142
+
+**No Dolby Vision now means no Dolby Vision** (Settings, Playback, HDR). It let some through in three ways:
+
+- **It didn't recognise some names.** Files marked "Dolby.Vision" or "DolbyVision", or written in fancy lettering, got past it. It now knows them all.
+- **It gave up too soon.** If the first add-on to answer had only Dolby Vision, Axon played that without waiting for the others. It now waits for them.
+- **It trusted the name.** A file that is Dolby Vision without saying so still played that way. Now the Dolby Vision part is taken out as it plays, leaving the ordinary HDR10 picture.
+
+Some files have no ordinary picture underneath. For those, Axon goes to another version, and only plays one if there's nothing else or you chose it from the list yourself.
+
+- The format check no longer suggests switching this setting back to Auto.
+- If the first add-on has nothing to play, Play waits for the others rather than showing the list.
+
 ## 0.99.141
 
 - **The list of sources no longer flashes up when you press Play or Resume.** Axon went on choosing a source after it had already chosen one: each time another add-on answered, and again after six and twelve seconds. That threw away the start it was in the middle of, showed the list for a moment, and began the film again.

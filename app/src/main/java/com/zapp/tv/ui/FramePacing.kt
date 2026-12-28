@@ -19,14 +19,16 @@ class VideoFormatOptions(
     val frameRateHint: () -> Float?,
     /** Play a Dolby Vision profile 8 film as its HDR10 base layer. */
     val dvAsHdr10: () -> Boolean,
+    /** Settings, Playback, HDR says no Dolby Vision: whatever a file is called, it's played as the HDR10 picture underneath. */
+    val noDolbyVision: () -> Boolean = { false },
 ) {
     companion object {
         val OFF = VideoFormatOptions({ null }, { false })
     }
 }
 
-/** Carried by a video track's Format (customData) when Dolby Vision profile 8 is being played as HDR10, for Stream info. */
-object Hdr10BaseMark
+/** Carried by a video track's Format (customData) when Dolby Vision is being played as HDR10, for Stream info. */
+class Hdr10BaseMark(val profile: Int)
 
 /** What the extractor saw of the video track, for Stream info (set on the loading thread). */
 object VideoFormatNotes {

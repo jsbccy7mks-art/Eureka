@@ -136,10 +136,21 @@ class Playback(
     /** Whether the player in use was made with the synchronous decoder option (it takes a new player to change). */
     private var builtWithSyncCodec = settings.syncCodec
 
+    /** Settings, Playback, HDR: No Dolby Vision, or SDR only. */
+    private val noDolbyVision: Boolean get() = settings.hdrMode == 3 || settings.hdrMode == 2
+
+    /** The film playing is Dolby Vision with no ordinary picture underneath, and Settings says not to play that. */
+    var dolbyVisionOnly by mutableStateOf(false)
+        private set
+
+    private fun isDolbyVision(v: Format): Boolean =
+        v.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || v.codecs?.startsWith("dvh") == true || v.codecs?.startsWith("dva") == true
+
     /** The changes the extractor may make to a film's video format (Settings, Playback, Advanced). */
     private fun videoOptions(): VideoFormatOptions = VideoFormatOptions(
         frameRateHint = { if (settings.frameRateHint) DisplayMatch.videoFps else null },
         dvAsHdr10 = { settings.dvAsHdr10 },
+        noDolbyVision = { noDolbyVision },
     )
 
     // ---- pause and rewind live TV (see Timeshift)
@@ -908,6 +919,8 @@ class Playback(
 
         override fun onTracksChanged(t: Tracks) {
             tracks = t
+            dolbyVisionOnly = noDolbyVision && media != null && replay == null &&
+                t.groups.any { g -> g.type == C.TRACK_TYPE_VIDEO && (0 until g.length).any { g.isTrackSelected(it) && isDolbyVision(g.getTrackFormat(it)) } }
             // Late subtitles just loaded because one was picked from the menu: turn that one on.
             // (Several can share a name, "English · OpenSubtitles", so it's the nth of that name.)
             val (want, nth) = pickWhenLoaded ?: return
@@ -1169,6 +1182,7 @@ class Playback(
             replayPending = null
         }
         FilmStartBuffer.film = true
+        dolbyVisionOnly = false
         lateSubtitles = emptyList()
         pickWhenLoaded = null
         pendingPercent = if (startMs <= 0 && startPercent != null && startPercent > 1 && startPercent < 95) startPercent else null
@@ -1372,8 +1386,9 @@ class Playback(
             if (media != null) rows.add("File says" to (VideoFormatNotes.declaredFps?.let { FramePacing.rate(it) + " fps" } ?: "no frame rate"))
             rows.add("Video" to codecName(v.sampleMimeType, v.codecs))
             val converted = v.customData as? Profile7Mark
-            if (v.customData is Hdr10BaseMark) {
-                rows.add("Dolby Vision" to "Profile 8, played as HDR10")
+            val plain = v.customData as? Hdr10BaseMark
+            if (plain != null) {
+                rows.add("Dolby Vision" to "Profile ${plain.profile}, played as HDR10")
             } else if (converted != null) {
                 rows.add("Dolby Vision" to (converted.layer?.let { "Profile 7 ($it), converted to 8.1" } ?: "Profile 7, converted to 8.1"))
             } else {

@@ -84,7 +84,7 @@ private class Profile7Extractor(delegate: Extractor, private val enabled: () -> 
  * Holds each video sample until it's complete, converts it, and passes it on. Untouched (straight
  * through) for anything that isn't profile 7.
  */
-private class Profile7TrackOutput(private val down: TrackOutput, private val enabled: () -> Boolean, private val options: VideoFormatOptions) : TrackOutput {
+internal class Profile7TrackOutput(private val down: TrackOutput, private val enabled: () -> Boolean, private val options: VideoFormatOptions) : TrackOutput {
     private var active = false
     private var original: Format? = null
     private var mark = Profile7Mark()
@@ -102,15 +102,19 @@ private class Profile7TrackOutput(private val down: TrackOutput, private val ena
     override fun durationUs(durationUs: Long) = down.durationUs(durationUs)
 
     override fun format(format: Format) {
-        val p7 = DolbyVisionP7.isProfile7(format.codecs) && runCatching { enabled() }.getOrDefault(false)
-        if (p7 && !active) {
-            converter = DolbyVisionP7.FrameConverter()
+        val seven = DolbyVisionP7.isProfile7(format.codecs)
+        // No Dolby Vision wanted: its data never reaches the decoder, so the TV can't be put into it.
+        val strip = (seven || DolbyVisionP7.isProfile8(format.codecs)) && runCatching { options.noDolbyVision() }.getOrDefault(false)
+        val p7 = !strip && seven && runCatching { enabled() }.getOrDefault(false)
+        if ((p7 || strip) && (!active || converter.strip != strip)) {
+            converter = DolbyVisionP7.FrameConverter(strip = strip)
             mark = Profile7Mark()
             len = 0
         }
-        active = p7
+        active = p7 || strip
         original = format
         val announced = when {
+            strip -> hdr10Base(format)
             p7 -> {
                 val b = format.buildUpon().setCodecs(DolbyVisionP7.profile8Codecs(format.codecs!!))
                 if (format.customData == null) b.setCustomData(mark)
@@ -131,7 +135,7 @@ private class Profile7TrackOutput(private val down: TrackOutput, private val ena
      */
     private fun hdr10Base(f: Format): Format {
         val b = f.buildUpon().setSampleMimeType(MimeTypes.VIDEO_H265).setCodecs(null)
-        if (f.customData == null) b.setCustomData(Hdr10BaseMark)
+        if (f.customData == null) b.setCustomData(Hdr10BaseMark(if (DolbyVisionP7.isProfile7(f.codecs)) 7 else 8))
         return b.build()
     }
 
