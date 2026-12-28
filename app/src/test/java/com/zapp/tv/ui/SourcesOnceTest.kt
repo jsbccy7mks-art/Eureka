@@ -47,6 +47,15 @@ class SourcesOnceTest {
         val film = MetaPreview("tt901", "movie", "A Film", null, "poster", null, null, null, null, null, emptyList())
         fun version(addon: String, name: String) = StreamItem(addon, "http://x.example/$name", null, null, null, null, name, "", emptyMap(), name, null)
         val before = mvm.prefetchStreams("movie", "tt901")
+        // (With no add-ons set up here it's done at once: put back to still waiting for one.)
+        repeat(200) {
+            if (!before.finished.value) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                Thread.sleep(20)
+            }
+        }
+        assertTrue(before.finished.value)
+        before.finished.value = false
         val dv = version("One", "Film.2160p.WEB-DL.Dolby.Vision.HDR.H265.mkv")
         before.batches.add(StreamBatch("One", listOf(dv), null))
         // You watched the Dolby Vision one before you changed the setting.
