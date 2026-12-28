@@ -234,14 +234,20 @@ fun SourcesOverlay(
             (style ?: best)?.let { pick(it) } ?: run { autoPlay = false }
         }
     }
+    // Long enough: the best of what's there. (Chosen in an effect of its own, which sees the sources as they are now; the
+    // one that waited still had the list from when it began, usually an empty one.)
+    var timeUp by remember(request.videoId, request.attempt) { mutableStateOf(false) }
     LaunchedEffect(autoPlay) {
         if (autoPlay) {
             delay(12_000)
-            if (picked) return@LaunchedEffect
-            if (lighter != null) lighterPick()?.let { pick(it) } ?: run { noLighter = true }
-            else bestPlayable()?.let { pick(it) }
-            autoPlay = false
+            timeUp = true
         }
+    }
+    LaunchedEffect(timeUp) {
+        if (!timeUp || !autoPlay || picked) return@LaunchedEffect
+        if (lighter != null) lighterPick()?.let { pick(it) } ?: run { noLighter = true }
+        else bestPlayable()?.let { pick(it) }
+        autoPlay = false
     }
     val resolving = mvm.resolving
     LaunchedEffect(resolving) { if (resolving == null && picked) autoPlay = false }

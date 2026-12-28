@@ -12,6 +12,7 @@ Some files have no ordinary picture underneath. For those, Axon goes to another 
 
 - The format check no longer suggests switching this setting back to Auto.
 - If the first add-on has nothing to play, Play waits for the others rather than showing the list.
+- When an add-on is slow, Play goes ahead after 12 seconds with the best version found so far. Before, it could miss the ones that had just come in and show the list instead.
 
 ## 0.99.141
 
