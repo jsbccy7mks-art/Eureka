@@ -130,6 +130,9 @@ fun hiRes(url: String?): String? = url
     // 1280 wide is plenty for a TV and far quicker than TMDB's originals (often 4K).
     ?.replace(Regex("image\\.tmdb\\.org/t/p/(w\\d+|original)/"), "image.tmdb.org/t/p/w1280/")
 
+/** TMDB's full-size copy of one of its pictures (null for anyone else's). */
+fun fullRes(url: String?): String? = url?.takeIf { "image.tmdb.org/t/p/" in it }?.replace(Regex("image\\.tmdb\\.org/t/p/(w\\d+|original)/"), "image.tmdb.org/t/p/original/")
+
 @Composable
 fun StartingScreen(background: String?, title: String, subtitle: String? = null, status: String? = null) {
     val tint = rememberArtColor(background)

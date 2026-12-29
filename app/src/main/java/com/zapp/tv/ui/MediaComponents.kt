@@ -692,7 +692,7 @@ fun prettyRuntime(runtime: String?): String? {
 
 /** Year, runtime, genres and rating on one quiet line. */
 @Composable
-fun FactsLine(year: String?, rating: String?, runtime: String?, genres: List<String>, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.TextUnit = 12.5.sp) {
+fun FactsLine(year: String?, rating: String?, runtime: String?, genres: List<String>, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.TextUnit = 12.5.sp, match: Int? = null, color: Color = ZappColors.Dim) {
     val parts = listOfNotNull(year, prettyRuntime(runtime), genres.take(3).joinToString(", ").ifBlank { null })
     val text = androidx.compose.ui.text.buildAnnotatedString {
         append(parts.joinToString("   ·   "))
@@ -703,8 +703,12 @@ fun FactsLine(year: String?, rating: String?, runtime: String?, genres: List<Str
             append(rating)
             pop()
         }
+        if (match != null) {
+            if (parts.isNotEmpty() || rating != null) append("   ·   ")
+            append("$match% match")
+        }
     }
-    Text(text, color = ZappColors.Dim, fontSize = size, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
+    Text(text, color = color, fontSize = size, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = modifier)
 }
 
 private const val ICONS = "https://cdn.jsdelivr.net/gh/selfhst/icons@df07d93a4b9e1c3930007971a1dfa6203ea02aea/png/"

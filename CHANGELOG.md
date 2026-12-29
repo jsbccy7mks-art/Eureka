@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.99.143
+
+**A calmer details page**, for films and series, in every theme and every layout.
+
+- **Better pictures.** TMDB's best-liked picture without writing on it, in full size. Your add-on's is used when TMDB has none (it needs your TMDB key).
+- **A dark, neutral left side,** so the words read over any picture. The theme's coloured haze is gone from this page; Adaptive art keeps a faint glow.
+- **The story is on the first page,** three lines of it. The rest is one press down, as before.
+- **A smaller title,** by about a third, and soft white lettering for who made it instead of the theme's colour.
+- **The facts are on one line:** age rating, year, length, genres, IMDb score and your match.
+- **The buttons match:** one height, one shape. Play is the bright one.
+- The 4K, Dolby Vision and Atmos badges are gone. They said what was on offer, not what would play.
+
 ## 0.99.142
 
 **No Dolby Vision now means no Dolby Vision** (Settings, Playback, HDR). It let some through in three ways:

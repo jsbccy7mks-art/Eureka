@@ -198,6 +198,23 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
     /** Checks a key by asking TMDB for its configuration. */
     suspend fun check(): Boolean = withContext(Dispatchers.IO) { get("configuration") != null }
 
+    /**
+     * The best of a title's wide pictures: one with no writing on it, sharp enough for a TV, and the best liked. (A single
+     * vote of ten doesn't beat dozens of eights; with no votes, TMDB's own order.)
+     */
+    internal fun bestBackdrop(all: JSONArray?): String? {
+        val plain = all.objects().filter { (it.isNull("iso_639_1") || it.optString("iso_639_1").isBlank()) && it.optString("file_path").isNotBlank() }
+        return plain.filter { it.optInt("width") >= 1920 }.ifEmpty { plain }.maxByOrNull {
+            val votes = it.optInt("vote_count")
+            ((it.optDouble("vote_average").takeIf { v -> !v.isNaN() } ?: 0.0) * votes + 5.0 * 4) / (votes + 4)
+        }?.optString("file_path")
+    }
+
+    /** For tests: what TMDB would say about a title. */
+    internal fun know(imdbId: String, type: String, d: TmdbDetails) {
+        details["$type|$imdbId"] = d
+    }
+
     suspend fun details(imdbId: String, type: String): TmdbDetails? = withContext(Dispatchers.IO) {
         val cacheKey = "$type|$imdbId"
         details[cacheKey]?.let { return@withContext it }
@@ -281,10 +298,7 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
         val logo = images?.optJSONArray("logos").objects()
             .filter { it.optString("iso_639_1") == "en" }
             .maxByOrNull { it.optDouble("vote_average") }?.optString("file_path")
-        val backdrop = images?.optJSONArray("backdrops").objects()
-            .filter { it.isNull("iso_639_1") || it.optString("iso_639_1").isBlank() }
-            .maxByOrNull { it.optDouble("vote_average") }?.optString("file_path")
-            ?: o.optString("backdrop_path").takeIf { it.isNotBlank() }
+        val backdrop = bestBackdrop(images?.optJSONArray("backdrops")) ?: o.optString("backdrop_path").takeIf { it.isNotBlank() }
         val d = TmdbDetails(
             tmdbId = id,
             type = kind,
