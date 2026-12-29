@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.144
+
+**The TV guide fills its gaps from all your playlists.**
+
+- **Your playlists help each other.** A channel with no listings gets them from the same channel in another of your playlists. The order is its own guide, then your other playlists, then the backup guides.
+- **Holes in the day are filled too.** If a channel's guide stops early, skips a few hours or says "No information" for some of the day, only that part comes from another guide. The rest stays as it is.
+- **Only when it's sure.** The channel has to match by name and country, and for part of a day the two guides have to keep the same times. Otherwise it's left blank. Guides you chose yourself aren't touched.
+- **Updating several playlists** reads every playlist's own guide first and fills the gaps afterwards, so their order doesn't matter. Adding a playlist gives the others a chance to use its guide.
+- **The guide is checked each time you open Axon.** It already loaded in the background after a full start, but if the box had only been asleep it could take another half hour to notice that the guide was old.
+
 ## 0.99.143
 
 **A calmer details page**, for films and series, in every theme and every layout.

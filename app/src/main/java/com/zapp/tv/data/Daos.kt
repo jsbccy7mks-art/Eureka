@@ -447,6 +447,10 @@ interface ProgrammeDao {
     )
     suspend fun promoteStaging(playlistId: Long)
 
+    /** A guide's "No information" makes way for what another one filled in. */
+    @Query("DELETE FROM programmes WHERE playlistId = :playlistId AND channelEpgId = :epgId AND start < :to AND stop > :from AND title = :nothing")
+    suspend fun deleteNothing(playlistId: Long, epgId: String, from: Long, to: Long, nothing: String = GuideMatch.NOTHING)
+
     @Query("DELETE FROM programmes WHERE playlistId = :playlistId")
     suspend fun deleteForPlaylist(playlistId: Long)
 

@@ -61,7 +61,7 @@ data class CategoryItem(val id: Long?, val name: String, val count: Int, val ref
 const val HIDDEN_CATEGORIES = -4L
 
 /** Raised when the guide is put together in a new way (1: backup guides), so it is fetched again. */
-private const val GUIDE_RULES = 2
+private const val GUIDE_RULES = 3
 
 /** A line in the Country list: [code] is null for every country. */
 data class CountryOption(val code: String?, val label: String, val count: Int)
@@ -813,17 +813,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         viewModelScope.launch {
             delay(20_000)
             while (true) {
+                opened.tryReceive()
                 // The heaviest job (downloading and reading guide files): never during a film, nor
                 // beside another job, and only once you've stopped moving around.
                 val hours = settings.guideHours
                 if (hours > 0) Backstage.quietly {
-                    // The first time with backup guides, straight away rather than when the old guide runs out.
+                    // The first time with new ways to fill it, straight away rather than when the old guide runs out.
                     val changed = settings.guideRules < GUIDE_RULES
                     val stale = repo.playlistsOnce().filter { changed || System.currentTimeMillis() - it.epgUpdated > hours * 3_600_000L }
                     refreshGuide(stale.map { it.id }, manual = false)?.join()
                     if (changed) settings.guideRules = GUIDE_RULES
                 }
-                delay(30 * 60_000L)
+                // Or as soon as Axon is opened again: the half hour stands still while the box sleeps.
+                kotlinx.coroutines.withTimeoutOrNull(30 * 60_000L) {
+                    opened.receive()
+                    delay(15_000)
+                }
             }
         }
         // Matches and fights about to start are looked for in the guide once more.
@@ -1109,14 +1114,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         launchBusy("Downloading channels…", onDone) {
             val id = repo.addXtream(name, server, user, pass, format, epg)
             selectPlaylist(id)
-            refreshGuide(listOf(id), manual = false)
+            guideForNew(id)
         }
 
     fun addM3u(name: String, url: String, epg: String, onDone: () -> Unit) =
         launchBusy("Downloading channels…", onDone) {
             val id = repo.addM3u(name, url, epg)
             selectPlaylist(id)
-            refreshGuide(listOf(id), manual = false)
+            guideForNew(id)
         }
 
     fun refresh(playlistId: Long) = launchBusy("Refreshing channels…") {
@@ -1144,23 +1149,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     fun refreshGuideFor(playlistId: Long) =
         refreshGuide(if (playlistId == ALL_PLAYLISTS) playlists.value.map { it.playlist.id } else listOf(playlistId), manual = true)
 
+    private val opened = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    /** Axon is on the screen (again): the guide is looked at now, and updated if it's old. */
+    fun onShown() {
+        opened.trySend(Unit)
+    }
+
+    /** A new playlist's guide, and then the others', which may have been waiting for something it has. */
+    private fun guideForNew(id: Long) {
+        viewModelScope.launch {
+            refreshGuide(listOf(id), manual = false)?.join()
+            val others = repo.playlistsOnce().map { it.id } - id
+            if (others.isNotEmpty()) Backstage.quietly { refreshGuide(others, manual = false)?.join() }
+        }
+    }
+
     /** Guide downloads run in the background; the top bar shows a small status while they do. */
     private fun refreshGuide(ids: List<Long>, manual: Boolean): kotlinx.coroutines.Job? {
         if (ids.isEmpty()) return null
         return viewModelScope.launch {
-            for (id in ids) {
-                guideStatus = "Updating guide"
-                try {
-                    val n = repo.refreshGuide(id, fresh = manual)
-                    if (manual) {
-                        showToast(if (n < 0) "This playlist has no guide link" else repo.guideProblem?.let { "Guide updated, but: $it." } ?: "Guide updated", if (repo.guideProblem != null) 5_000 else 2_600)
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (manual) showToast("Guide update failed: ${e.message ?: "unknown error"}")
-                } finally {
-                    guideStatus = null
+            guideStatus = "Updating guide"
+            // All of them together: each playlist's own guide first, then the gaps, which one may fill for another.
+            val stored = ArrayList<Int>()
+            val errors = LinkedHashMap<Long, Exception>()
+            try {
+                repo.refreshGuides(ids, fresh = manual) { id, n, e -> if (e != null) errors[id] = e else stored.add(n) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errors[0] = e
+            } finally {
+                guideStatus = null
+            }
+            if (manual) {
+                val why = errors.values.firstOrNull()?.message ?: "unknown error"
+                val names = errors.keys.mapNotNull { id -> playlists.value.firstOrNull { it.playlist.id == id }?.playlist?.name }.joinToString(", ")
+                when {
+                    errors.isNotEmpty() && stored.none { it >= 0 } -> showToast("Guide update failed: $why")
+                    errors.isNotEmpty() -> showToast("Guide updated, but not for $names: $why", 5_000)
+                    stored.none { it >= 0 } -> showToast("This playlist has no guide link")
+                    else -> showToast(repo.guideProblem?.let { "Guide updated, but: $it." } ?: "Guide updated", if (repo.guideProblem != null) 5_000 else 2_600)
                 }
             }
             repo.refreshNowPlaying()
@@ -1620,7 +1649,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
             }
             val count = repo.channelCount(id)
             selectPlaylist(id)
-            refreshGuide(listOf(id), manual = false)
+            guideForNew(id)
             showToast("Playlist added from your phone")
             "Added ${formatCount(count)} channels. They're ready on your TV."
         } finally {

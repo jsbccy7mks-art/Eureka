@@ -113,6 +113,9 @@ class PlaylistRepository(
     @Volatile
     private var activeSource: PagingSource<Int, ChannelRow>? = null
 
+    /** The playlists' names, to say whose guide a channel uses. */
+    private val names = ConcurrentHashMap<Long, String>()
+
     /** Decrypted Xtream logins, kept in memory only, used to build playable links. */
     private val logins = ConcurrentHashMap<Long, XtreamLogin>()
 
@@ -406,7 +409,7 @@ class PlaylistRepository(
         }
         val p = db.playlistDao().get(playlistId) ?: return GuideInfo(hasSource = false, programmes = 0, updated = 0)
         return GuideInfo(
-            hasSource = guideUrlFor(p) != null || backupGuides().isNotEmpty(),
+            hasSource = guideUrlFor(p) != null || backupGuides().isNotEmpty() || db.playlistDao().getAll().any { it.id != p.id && guideUrlFor(it) != null },
             programmes = db.programmeDao().count(playlistId),
             updated = p.epgUpdated,
         )
@@ -634,6 +637,7 @@ class PlaylistRepository(
     fun cacheLogins(playlists: List<Playlist>) {
         val ids = HashSet<Long>()
         for (p in playlists) {
+            names[p.id] = p.name
             if (p.type != TYPE_XTREAM) continue
             ids.add(p.id)
             logins[p.id] = XtreamLogin(p.url, Secrets.decrypt(p.username).orEmpty(), Secrets.decrypt(p.password).orEmpty())
@@ -992,61 +996,240 @@ class PlaylistRepository(
         }
     }
 
-    /**
-     * Reads the programmes of the guide channels in [targets] (lower-case id to what to store it under, and how many
-     * minutes to move it) into the staging table, or to [into]. Returns how many there were.
-     */
-    private fun readProgrammes(
-        input: InputStream,
-        playlistId: Long,
-        targets: Map<String, List<Pair<String, Int>>>,
-        onChannel: (id: String, names: List<String>) -> Unit = { _, _ -> },
-        /** Days of past programmes to keep for what's stored under a key (channels with catch-up). */
-        days: (key: String) -> Int = { 0 },
-        into: (List<StagedProgramme>) -> Unit = { db.programmeDao().insertStagingBlocking(it) },
-    ): Int {
-        val now = System.currentTimeMillis()
-        val from = now - 3 * HOUR
-        val to = now + 48 * HOUR
-        fun from(key: String) = minOf(from, CatchupGaps.oldest(days(key), now))
-        // Moved times can come from a little outside the usual two days.
-        val most = targets.values.maxOfOrNull { l -> l.maxOfOrNull { kotlin.math.abs(it.second) } ?: 0 }?.times(60_000L) ?: 0L
-        val batch = ArrayList<StagedProgramme>(2000)
+    /** One playlist's guide while it's being put together. */
+    private class Making(val p: Playlist, val channels: List<GuideRow>, before: List<GuideMap>, val now: Long) {
+        val byHand = before.filter { it.byHand }.associateBy { it.streamUrl }
+        val old = before.filter { !it.byHand }.associateBy { it.streamUrl }
+
+        /** Channels without a guide id, found in the playlist's own guide by name, and the ones found in other guides. */
+        val namedHere = HashMap<Long, String>()
+        val found = HashMap<Long, GuideMap>()
+
+        /** By what programmes are stored under: when there's something on, what was filled in from elsewhere, and the channels using it. */
+        val covers = HashMap<String, Cover>()
+        val filled = HashMap<String, Cover>()
+        val users = LinkedHashMap<String, MutableList<GuideRow>>()
+
+        /** Channels with catch-up keep their past programmes for as long as the provider does. */
+        val back = HashMap<String, Int>()
         var total = 0
+        var problem: String? = null
+        var ownError: Exception? = null
+
+        fun own(c: GuideRow): String? = (c.ownEpgId ?: c.epgId?.takeIf { !it.startsWith("g|") })?.takeIf { it.isNotBlank() }
+
+        fun keeps(key: String, c: GuideRow) {
+            if (c.catchupDays > 0) back[key] = maxOf(back[key] ?: 0, c.catchupDays)
+        }
+
+        /** The channel of the playlist's own guide that [c] uses; null when it has none, or you chose it another guide. */
+        fun ownInUse(c: GuideRow): String? {
+            val hand = byHand[c.streamUrl] ?: return own(c) ?: namedHere[c.id]
+            return hand.guideId.takeIf { hand.source == BackupGuides.OWN && hand.shift == 0 }
+        }
+
+        fun holes(key: String): List<Span> = covers[key]?.holes(now).orEmpty()
+
+        fun trouble(what: String) {
+            problem = listOfNotNull(problem, what).joinToString(". ")
+        }
+    }
+
+    /**
+     * Takes programmes to the staging table (or to [into]), a couple of thousand at a time. Under a key in [holes] only
+     * the parts that fall in those are kept: the guide that's there stays as it is.
+     */
+    private inner class Stager(
+        private val playlistId: Long,
+        private val now: Long,
+        private val making: Making? = null,
+        private val holes: Map<String, List<Span>> = emptyMap(),
+        /** Days of past programmes to keep for what's stored under a key (channels with catch-up). */
+        private val days: (key: String) -> Int = { 0 },
+        private val into: (List<StagedProgramme>) -> Unit = { db.programmeDao().insertStagingBlocking(it) },
+    ) {
+        val to = now + 48 * HOUR
+        private val batch = ArrayList<StagedProgramme>(2000)
+        var total = 0
+            private set
+
+        fun from(key: String): Long = minOf(now - 3 * HOUR, CatchupGaps.oldest(days(key), now))
+
+        fun add(key: String, start: Long, stop: Long, title: String, description: String?, icon: String?) {
+            if (stop <= from(key) || start >= to) return
+            val says = !GuideMatch.nothing(title, description)
+            fun row(a: Long, b: Long) {
+                batch.add(StagedProgramme(playlistId = playlistId, channelEpgId = key, start = a, stop = b, title = if (says) title.ifBlank { "Untitled" } else GuideMatch.NOTHING, description = description, icon = icon))
+            }
+            val gaps = holes[key]
+            if (gaps == null) {
+                if (says) making?.covers?.getOrPut(key) { Cover() }?.add(start, stop)
+                row(start, stop)
+            } else if (says) {
+                for (s in Cover.pieces(gaps, start, stop)) {
+                    making?.covers?.getOrPut(key) { Cover() }?.add(s.start, s.stop)
+                    making?.filled?.getOrPut(key) { Cover() }?.add(s.start, s.stop)
+                    row(s.start, s.stop)
+                }
+            }
+            if (batch.size >= 2000) flush()
+        }
+
         fun flush() {
             if (batch.isEmpty()) return
             into(ArrayList(batch))
             total += batch.size
             batch.clear()
         }
+    }
+
+    /**
+     * Reads the programmes of the guide channels in [targets] (lower-case id to what to store it under, and how many
+     * minutes to move it) from a guide file. Returns how many there were.
+     */
+    private fun readProgrammes(
+        input: InputStream,
+        targets: Map<String, List<Pair<String, Int>>>,
+        stager: Stager,
+        onChannel: (id: String, names: List<String>) -> Unit = { _, _ -> },
+    ): Int {
+        val from = System.currentTimeMillis() - 3 * HOUR
+        // Moved times can come from a little outside the usual two days.
+        val most = furthest(targets)
         input.use {
             EpgParser.parse(
                 input = it,
                 onChannel = onChannel,
-                wanted = { channel, start, stop -> start < to + most && targets[channel.lowercase()].let { l -> l != null && (stop > from - most || l.any { stop > from(it.first) - most }) } },
+                wanted = { channel, start, stop -> start < stager.to + most && targets[channel.lowercase()].let { l -> l != null && (stop > from - most || l.any { t -> stop > stager.from(t.first) - most }) } },
                 onProgramme = { channel, start, stop, title, description, icon ->
-                    targets[channel.lowercase()]?.forEach { (key, shift) ->
-                        val move = shift * 60_000L
-                        if (stop + move > from(key) && start + move < to) {
-                            batch.add(
-                                StagedProgramme(
-                                    playlistId = playlistId,
-                                    channelEpgId = key,
-                                    start = start + move,
-                                    stop = stop + move,
-                                    title = title.ifBlank { "Untitled" },
-                                    description = description,
-                                    icon = icon,
-                                ),
-                            )
-                        }
-                    }
-                    if (batch.size >= 2000) flush()
+                    targets[channel.lowercase()]?.forEach { (key, shift) -> stager.add(key, start + shift * 60_000L, stop + shift * 60_000L, title, description, icon) }
                 },
             )
         }
-        flush()
-        return total
+        stager.flush()
+        return stager.total
+    }
+
+    private fun furthest(targets: Map<String, List<Pair<String, Int>>>): Long =
+        targets.values.maxOfOrNull { l -> l.maxOfOrNull { kotlin.math.abs(it.second) } ?: 0 }?.times(60_000L) ?: 0L
+
+    /** What to take from one guide: the channel ids there with where each goes, and the guides that only have holes filled. */
+    private class Plan(val targets: Map<String, List<Pair<String, Int>>>, val holes: Map<String, List<Span>>, val whole: List<Pair<String, GuideRow>>)
+
+    /**
+     * Works out what [w] can use of the guide called [source]: all of a channel for the ones in [here], which have
+     * nothing, and the missing hours for those whose guide has holes in it. [find] looks a channel up there, and [starts]
+     * has when each of its channels' programmes begin: hours are only added from a guide that keeps the same times.
+     */
+    private fun plan(
+        w: Making,
+        source: String,
+        here: List<GuideRow>,
+        picked: List<GuideMap>,
+        starts: Map<String, Minutes>,
+        id: (String) -> String,
+        fits: (GuideRow) -> Boolean,
+        find: (GuideRow) -> GuideMatch.Found?,
+    ): Plan {
+        val targets = HashMap<String, MutableList<Pair<String, Int>>>()
+        fun want(guideId: String, key: String, shift: Int) {
+            val l = targets.getOrPut(id(guideId)) { ArrayList(1) }
+            if (l.none { it.first == key }) l.add(key to shift)
+        }
+        val whole = ArrayList<Pair<String, GuideRow>>()
+        for (c in here) {
+            val f = find(c) ?: continue
+            val m = GuideMap(w.p.id, c.streamUrl, source, f.id, f.shift, byHand = false)
+            w.found[c.id] = m
+            w.keeps(m.key, c)
+            want(m.guideId, m.key, m.shift)
+            whole.add(m.key to c)
+        }
+        val holes = HashMap<String, List<Span>>()
+        for ((key, users) in w.users) {
+            val gaps = w.holes(key)
+            if (gaps.isEmpty()) continue
+            for (c in users.take(8)) {
+                if (!fits(c)) continue
+                val f = find(c) ?: continue
+                val times = starts[f.id] ?: continue
+                if (w.covers[key]?.agrees(times, f.shift) != true) continue
+                want(f.id, key, f.shift)
+                holes[key] = gaps
+                break
+            }
+        }
+        picked.forEach { want(it.guideId, it.key, it.shift) }
+        return Plan(targets, holes, whole)
+    }
+
+    /** What was found in a guide can have holes of its own, for the next guide to fill. */
+    private fun settle(w: Making, plan: Plan, chosen: Set<String>) {
+        for ((key, c) in plan.whole) if (key !in chosen) w.users.getOrPut(key) { ArrayList(1) }.add(c)
+    }
+
+    /**
+     * Fills from another playlist's guide, which is here already: in the staging table if it was read in this round
+     * ([other]), otherwise as it was last stored.
+     */
+    private fun borrow(w: Making, q: Playlist, other: Making?, channels: List<GuideRow>, here: List<GuideRow>, picked: List<GuideMap>, chosen: Set<String>) {
+        val now = w.now
+        val table = if (other != null) "programmes_staging" else "programmes"
+        val byId = HashMap<String, MutableList<GuideRow>>()
+        for (c in channels) {
+            val id = (if (other != null) other.ownInUse(c) else c.epgId?.takeIf { it.isNotBlank() && !it.startsWith("g|") }) ?: continue
+            byId.getOrPut(id) { ArrayList(1) }.add(c)
+        }
+        if (byId.isEmpty()) return
+
+        // Which of its channels say something, and when.
+        val starts = HashMap<String, Minutes>()
+        val live = HashSet<String>()
+        val title = HashMap<String, String>()
+        val varied = HashSet<String>()
+        db.query(
+            "SELECT channelEpgId, start, stop, title FROM $table WHERE playlistId = ? AND stop > ? AND start < ? AND channelEpgId NOT LIKE 'g|%'",
+            arrayOf<Any?>(q.id, now - 3 * HOUR, now + 48 * HOUR),
+        ).use { c ->
+            while (c.moveToNext()) {
+                val t = c.getString(3)
+                if (GuideMatch.nothing(t, null)) continue
+                val id = c.getString(0)
+                starts.getOrPut(id) { Minutes() }.add(c.getLong(1))
+                if (c.getLong(2) > now && c.getLong(1) < now + 24 * HOUR) live.add(id)
+                if (title.getOrPut(id) { t } != t) varied.add(id)
+            }
+        }
+        val index = GuideMatch.Index(null, strict = true)
+        for ((id, cs) in byId) {
+            if (id !in live || (id !in varied && cs.any { GuideMatch.saysNothing(title[id].orEmpty(), it.name) })) continue
+            index.add(id, cs.map { it.name }.distinct(), cs.mapNotNullTo(HashSet()) { it.tagCountry })
+        }
+        val source = PLAYLIST + q.id
+        val plan = plan(w, source, here, picked, starts, id = { it }, fits = { true }) { c ->
+            // Two providers can use the same number for different channels; an id with its country in it is the channel's own.
+            index.find(c.name, w.own(c)?.takeIf { GuideMatch.idCountryOf(it) != null }, sure = c.tagCountry != null, from = c.tagCountry)
+        }
+        if (plan.targets.isEmpty()) return
+
+        // Which rows those are, and then only those with their words (which are most of the size).
+        val most = furthest(plan.targets)
+        val rows = ArrayList<Long>()
+        db.query(
+            "SELECT id, channelEpgId FROM $table WHERE playlistId = ? AND stop > ? AND start < ? AND channelEpgId NOT LIKE 'g|%'",
+            arrayOf<Any?>(q.id, now - 3 * HOUR - most, now + 48 * HOUR + most),
+        ).use { c -> while (c.moveToNext()) if (plan.targets.containsKey(c.getString(1))) rows.add(c.getLong(0)) }
+        val stager = Stager(w.p.id, now, w, plan.holes, days = { w.back[it] ?: 0 })
+        for (part in rows.chunked(400)) {
+            val read = ArrayList<StagedProgramme>(part.size)
+            db.query("SELECT channelEpgId, start, stop, title, description, icon FROM $table WHERE id IN (${part.joinToString(",")})", null).use { c ->
+                while (c.moveToNext()) read.add(StagedProgramme(playlistId = q.id, channelEpgId = c.getString(0), start = c.getLong(1), stop = c.getLong(2), title = c.getString(3), description = c.getString(4), icon = c.getString(5)))
+            }
+            for (r in read) plan.targets[r.channelEpgId]?.forEach { (key, shift) -> stager.add(key, r.start + shift * 60_000L, r.stop + shift * 60_000L, r.title, r.description, r.icon) }
+        }
+        stager.flush()
+        w.total += stager.total
+        settle(w, plan, chosen)
     }
 
     private suspend fun rememberChannels(source: String, found: List<Pair<String, List<String>>>) {
@@ -1063,175 +1246,242 @@ class PlaylistRepository(
         }
     }
 
+    /** [refreshGuides] for one playlist: how many programmes were stored, or -1 when there is no guide to read at all. */
+    suspend fun refreshGuide(playlistId: Long, fresh: Boolean = false): Int {
+        var stored = 0
+        refreshGuides(listOf(playlistId), fresh) { _, n, e ->
+            if (e != null) throw e
+            stored = n
+        }
+        return stored
+    }
+
     /**
-     * Downloads and stores the guide for one playlist: its own first, then the backup guides for the channels that
-     * have nothing in it. Returns the number of programmes stored, or -1 when there is no guide to read at all.
+     * Downloads and stores the guides of [ids]. Every playlist's own guide is read first. Then each gets what it's
+     * missing, whole channels and the holes in the others, from the other playlists' guides and after that from the
+     * backup guides. [done] is told how each playlist went.
      *
      * New rows go into a separate staging table and are swapped in with one transaction at the end:
      * the old guide stays visible meanwhile, and open channel lists only reload once.
      */
-    suspend fun refreshGuide(playlistId: Long, fresh: Boolean = false): Int = guideLock.withLock {
+    suspend fun refreshGuides(ids: List<Long>, fresh: Boolean = false, done: suspend (id: Long, stored: Int, error: Exception?) -> Unit) = guideLock.withLock {
         withContext(Dispatchers.IO) {
-            val p = db.playlistDao().get(playlistId) ?: return@withContext 0
-            val url = guideUrlFor(p)
-            val sources = if (guideDir == null) emptyList() else backupGuides()
-            if (url == null && sources.isEmpty()) return@withContext -1
             guideProblem = null
-
-            val now = System.currentTimeMillis()
-            val programmeDao = db.programmeDao()
-            programmeDao.clearStaging(playlistId)
-
-            val channels = db.channelDao().forGuide(playlistId)
-            val before = db.guideMapDao().all(playlistId)
-            val byHand = before.filter { it.byHand }.associateBy { it.streamUrl }
-            fun own(c: GuideRow): String? = (c.ownEpgId ?: c.epgId?.takeIf { !it.startsWith("g|") })?.takeIf { it.isNotBlank() }
-            var total = 0
-            // Channels with catch-up keep their past programmes for as long as the provider does: by what they're stored under.
-            val back = HashMap<String, Int>()
-            fun keeps(key: String, c: GuideRow) {
-                if (c.catchupDays > 0) back[key] = maxOf(back[key] ?: 0, c.catchupDays)
+            val sources = if (guideDir == null) emptyList() else backupGuides()
+            val all = db.playlistDao().getAll()
+            val round = LinkedHashMap<Long, Making>()
+            try {
+                for (id in ids.distinct()) {
+                    val p = all.firstOrNull { it.id == id }
+                    if (p == null) {
+                        done(id, 0, null)
+                        continue
+                    }
+                    try {
+                        round[id] = readOwn(p, alone = sources.isEmpty() && all.size < 2)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        db.programmeDao().clearStaging(id)
+                        done(id, 0, e)
+                    }
+                }
+                for ((id, w) in round) {
+                    val stored = try {
+                        complete(w, round, all.filter { it.id != id }, sources, fresh)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        done(id, 0, e)
+                        continue
+                    }
+                    w.problem?.let { p -> if (guideProblem?.contains(p) != true) guideProblem = listOfNotNull(guideProblem, p).joinToString(". ") }
+                    done(id, stored, null)
+                }
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable) { round.keys.forEach { db.programmeDao().clearStaging(it) } }
             }
-            val byUrl = channels.associateBy { it.streamUrl }
-            for (m in byHand.values) byUrl[m.streamUrl]?.let { keeps(m.key, it) }
+        }
+    }
 
-            // 1. The playlist's own guide. Its ids are matched without regard to case, and channels without one by name.
-            val namedHere = HashMap<Long, String>()
-            var ownError: Exception? = null
-            if (url != null) {
-                try {
-                    val targets = HashMap<String, MutableList<Pair<String, Int>>>()
-                    fun want(id: String, key: String, shift: Int) {
-                        val l = targets.getOrPut(id.lowercase()) { ArrayList(1) }
-                        if (l.none { it.first == key }) l.add(key to shift)
+    /** The playlist's own guide, into the staging table. Its ids are matched without regard to case, and channels without one by name. */
+    private suspend fun readOwn(p: Playlist, alone: Boolean): Making {
+        val playlistId = p.id
+        val now = System.currentTimeMillis()
+        val programmeDao = db.programmeDao()
+        programmeDao.clearStaging(playlistId)
+        val channels = db.channelDao().forGuide(playlistId)
+        val w = Making(p, channels, db.guideMapDao().all(playlistId), now)
+        val byUrl = channels.associateBy { it.streamUrl }
+        for (m in w.byHand.values) byUrl[m.streamUrl]?.let { w.keeps(m.key, it) }
+        val url = guideUrlFor(p) ?: return w
+        try {
+            val targets = HashMap<String, MutableList<Pair<String, Int>>>()
+            fun want(id: String, key: String, shift: Int) {
+                val l = targets.getOrPut(id.lowercase()) { ArrayList(1) }
+                if (l.none { it.first == key }) l.add(key to shift)
+            }
+            val unnamed = HashMap<String, MutableList<Long>>()
+            for (c in channels) {
+                if (w.byHand.containsKey(c.streamUrl)) continue
+                val id = w.own(c)
+                if (id == null) {
+                    val key = EpgParser.normalizeName(c.name)
+                    if (key.isNotEmpty()) unnamed.getOrPut(key) { ArrayList() }.add(c.id)
+                } else {
+                    want(id, id, 0)
+                    w.keeps(id, c)
+                }
+            }
+            val byId = channels.associateBy { it.id }
+            w.byHand.values.filter { it.source == BackupGuides.OWN }.forEach { want(it.guideId, it.key, it.shift) }
+            val seen = ArrayList<Pair<String, List<String>>>()
+            w.total += quietly {
+                readProgrammes(openOwnGuide(url), targets, Stager(playlistId, now, w, days = { w.back[it] ?: 0 })) { id, names ->
+                    seen.add(id to names.take(1))
+                    if (unnamed.isNotEmpty()) for (n in names) {
+                        val ids = unnamed.remove(EpgParser.normalizeName(n)) ?: continue
+                        ids.forEach { n1 -> w.namedHere[n1] = id; byId[n1]?.let { w.keeps(id, it) } }
+                        want(id, id, 0)
                     }
-                    val unnamed = HashMap<String, MutableList<Long>>()
-                    for (c in channels) {
-                        if (byHand.containsKey(c.streamUrl)) continue
-                        val id = own(c)
-                        if (id == null) {
-                            val key = EpgParser.normalizeName(c.name)
-                            if (key.isNotEmpty()) unnamed.getOrPut(key) { ArrayList() }.add(c.id)
-                        } else {
-                            want(id, id, 0)
-                            keeps(id, c)
-                        }
-                    }
-                    val byId = channels.associateBy { it.id }
-                    byHand.values.filter { it.source == BackupGuides.OWN }.forEach { want(it.guideId, it.key, it.shift) }
-                    val seen = ArrayList<Pair<String, List<String>>>()
-                    total += quietly {
-                        readProgrammes(openOwnGuide(url), playlistId, targets, days = { back[it] ?: 0 }, onChannel = { id, names ->
-                            seen.add(id to names.take(1))
-                            if (unnamed.isNotEmpty()) for (n in names) {
-                                val ids = unnamed.remove(EpgParser.normalizeName(n)) ?: continue
-                                ids.forEach { n1 -> namedHere[n1] = id; byId[n1]?.let { keeps(id, it) } }
-                                want(id, id, 0)
-                            }
+                }
+            }
+            rememberChannels(ownSource(playlistId), seen.distinctBy { it.first })
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (alone) throw e
+            // It didn't answer: what it said last time stays, and the other guides still have their turn.
+            w.ownError = e
+            w.trouble("Your provider's guide didn't answer")
+            w.covers.clear()
+            w.total = 0
+            programmeDao.clearStaging(playlistId)
+            programmeDao.keepOldOwn(playlistId, now)
+            programmeDao.keepOld(playlistId, now, "g|${BackupGuides.OWN}|%")
+        }
+        return w
+    }
+
+    /** What [w]'s own guide leaves out, from the other playlists and the backup guides, and then the swap. */
+    private suspend fun complete(w: Making, round: Map<Long, Making>, others: List<Playlist>, sources: List<GuideSource>, fresh: Boolean): Int {
+        val playlistId = w.p.id
+        val now = w.now
+        val programmeDao = db.programmeDao()
+
+        // Channels with nothing in it: no programmes, ones that are over, or only "No information".
+        val health = programmeDao.stagedHealth(playlistId, now).associateBy { it.id }
+        if (w.ownError != null) w.total += health.size
+        val empty = w.channels.filterTo(ArrayList()) { c ->
+            if (w.byHand.containsKey(c.streamUrl)) return@filterTo false
+            val h = (w.own(c) ?: w.namedHere[c.id])?.let { health[it] }
+            h == null || h.ends < now + HOUR / 2 || (h.titles < 2 && GuideMatch.saysNothing(h.title, c.name))
+        }
+        // The others may still have holes in their day. (Not a guide you chose yourself, which stays as it is, nor last time's.)
+        val hands = w.byHand.values.mapTo(HashSet()) { it.key }
+        if (w.ownError == null) {
+            val none = empty.mapTo(HashSet()) { it.id }
+            for (c in w.channels) {
+                if (c.id in none || w.byHand.containsKey(c.streamUrl)) continue
+                val key = w.own(c) ?: w.namedHere[c.id] ?: continue
+                if (key !in hands) w.users.getOrPut(key) { ArrayList(1) }.add(c)
+            }
+        }
+        val chosen = w.byHand.values.filter { it.source != BackupGuides.OWN }.groupBy { it.source }
+
+        // 1. Your other playlists.
+        for (q in others) {
+            val here = empty.filter { !w.found.containsKey(it.id) }
+            val picked = chosen[PLAYLIST + q.id].orEmpty()
+            if (here.isEmpty() && picked.isEmpty() && w.users.keys.none { w.holes(it).isNotEmpty() }) continue
+            val other = round[q.id]
+            val channels = other?.channels ?: db.channelDao().forGuide(q.id)
+            quietly { borrow(w, q, other, channels, here, picked, hands) }
+        }
+
+        // 2. The backup guides, one after another, each for what is still missing.
+        var failed = false
+        val every = sources + chosen.keys.filter { k -> sources.none { it.key == k } }.mapNotNull { k -> knownSource(k) }
+        for (source in every) {
+            val inUse = sources.any { it.key == source.key }
+            fun fits(c: GuideRow) = inUse && (source.country == null || c.tagCountry == null || c.tagCountry == source.country)
+            val here = empty.filter { c -> !w.found.containsKey(c.id) && fits(c) }
+            val picked = chosen[source.key].orEmpty()
+            if (here.isEmpty() && picked.isEmpty() && w.users.none { (key, cs) -> cs.any(::fits) && w.holes(key).isNotEmpty() }) continue
+            try {
+                val file = BackupGuides.file(http, guideDir!!, source, if (fresh) HOUR else 6 * HOUR)
+                val seen = ArrayList<Pair<String, List<String>>>()
+                val live = HashSet<String>()
+                val starts = HashMap<String, Minutes>()
+                quietly {
+                    // Once for its channels and when they have something on, then again for the programmes.
+                    BackupGuides.unzipped(file.inputStream()).use { input ->
+                        EpgParser.parse(input, { id, names -> seen.add(id to names) }, { _, _, _, _, _, _ -> }, { id, start, stop ->
+                            if (stop > now && start < now + 24 * HOUR) live.add(id)
+                            if (stop > now - 3 * HOUR && start < now + 48 * HOUR) starts.getOrPut(id) { Minutes() }.add(start)
+                            false
                         })
                     }
-                    rememberChannels(ownSource(playlistId), seen.distinctBy { it.first })
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (sources.isEmpty()) {
-                        programmeDao.clearStaging(playlistId)
-                        throw e
+                    val index = GuideMatch.Index(source.country)
+                    for ((id, names) in seen) if (id in live) index.add(id, names)
+                    val plan = plan(w, source.key, here, picked, starts, id = { it.lowercase() }, fits = ::fits) { c ->
+                        // A link of yours can be for anywhere: the channel's name decides, unless the guide says another country.
+                        index.find(c.name, w.own(c), sure = source.country == null || c.tagCountry != null, from = c.tagCountry)
                     }
-                    // It didn't answer: what it said last time stays, and the backups still have their turn.
-                    ownError = e
-                    guideProblem = "Your provider's guide didn't answer"
-                    programmeDao.clearStaging(playlistId)
-                    programmeDao.keepOldOwn(playlistId, now)
-                    programmeDao.keepOld(playlistId, now, "g|${BackupGuides.OWN}|%")
+                    if (plan.targets.isNotEmpty()) w.total += readProgrammes(BackupGuides.unzipped(file.inputStream()), plan.targets, Stager(playlistId, now, w, plan.holes, days = { w.back[it] ?: 0 }))
+                    settle(w, plan, hands)
                 }
+                rememberChannels(source.key, seen.filter { it.first in live }.distinctBy { it.first })
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Whatever this guide gave last time stays (its new rows, if any were read, go first).
+                failed = true
+                w.trouble("The ${source.label} didn't answer")
+                w.found.entries.removeAll { it.value.source == source.key }
+                programmeDao.dropStaged(playlistId, "g|${source.key}|%")
+                programmeDao.keepOld(playlistId, now, "g|${source.key}|%")
+                for (c in here) w.old[c.streamUrl]?.takeIf { it.source == source.key }?.let { w.found[c.id] = it }
+                if (w.found.isNotEmpty()) w.total++
             }
-
-            // 2. Channels with nothing in it: no programmes, ones that are over, or only "No information".
-            val health = programmeDao.stagedHealth(playlistId, now).associateBy { it.id }
-            if (ownError != null) total += health.size
-            val empty = channels.filterTo(ArrayList()) { c ->
-                if (byHand.containsKey(c.streamUrl)) return@filterTo false
-                val h = (own(c) ?: namedHere[c.id])?.let { health[it] }
-                h == null || h.ends < now + HOUR / 2 || (h.titles < 2 && GuideMatch.saysNothing(h.title, c.name))
-            }
-
-            // 3. The backup guides, one after another, each for what is still empty.
-            val found = HashMap<Long, GuideMap>()
-            val chosen = byHand.values.filter { it.source != BackupGuides.OWN }.groupBy { it.source }
-            val every = sources + chosen.keys.filter { k -> sources.none { it.key == k } }.mapNotNull { k -> knownSource(k) }
-            val old = before.filter { !it.byHand }.associateBy { it.streamUrl }
-            for (source in every) {
-                val inUse = sources.any { it.key == source.key }
-                val here = if (!inUse) emptyList() else empty.filter { c -> !found.containsKey(c.id) && (source.country == null || c.tagCountry == null || c.tagCountry == source.country) }
-                val picked = chosen[source.key].orEmpty()
-                if (here.isEmpty() && picked.isEmpty()) continue
-                try {
-                    val file = BackupGuides.file(http, guideDir!!, source, if (fresh) HOUR else 6 * HOUR)
-                    val seen = ArrayList<Pair<String, List<String>>>()
-                    val live = HashSet<String>()
-                    val targets = HashMap<String, MutableList<Pair<String, Int>>>()
-                    quietly {
-                        // Once for its channels and which of them have anything on, then again for the programmes.
-                        BackupGuides.unzipped(file.inputStream()).use { input ->
-                            EpgParser.parse(input, { id, names -> seen.add(id to names) }, { _, _, _, _, _, _ -> }, { id, start, stop ->
-                                if (stop > now && start < now + 24 * HOUR) live.add(id)
-                                false
-                            })
-                        }
-                        val index = GuideMatch.Index(source.country)
-                        for ((id, names) in seen) if (id in live) index.add(id, names)
-                        fun want(m: GuideMap) {
-                            val l = targets.getOrPut(m.guideId.lowercase()) { ArrayList(1) }
-                            if (l.none { it.first == m.key }) l.add(m.key to m.shift)
-                        }
-                        for (c in here) {
-                            // A link of yours can be for anywhere: the channel's name decides, unless the guide says another country.
-                            val f = index.find(c.name, own(c), sure = source.country == null || c.tagCountry != null, from = c.tagCountry) ?: continue
-                            found[c.id] = GuideMap(playlistId, c.streamUrl, source.key, f.id, f.shift, byHand = false).also { want(it); keeps(it.key, c) }
-                        }
-                        picked.forEach(::want)
-                        if (targets.isNotEmpty()) total += readProgrammes(BackupGuides.unzipped(file.inputStream()), playlistId, targets, days = { back[it] ?: 0 })
-                    }
-                    rememberChannels(source.key, seen.filter { it.first in live }.distinctBy { it.first })
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // Whatever this guide gave last time stays (its new rows, if any were read, go first).
-                    guideProblem = listOfNotNull(guideProblem, "The ${source.label} didn't answer").joinToString(". ")
-                    found.entries.removeAll { it.value.source == source.key }
-                    programmeDao.dropStaged(playlistId, "g|${source.key}|%")
-                    programmeDao.keepOld(playlistId, now, "g|${source.key}|%")
-                    for (c in here) old[c.streamUrl]?.takeIf { it.source == source.key }?.let { found[c.id] = it }
-                    if (found.isNotEmpty()) total++
-                }
-            }
-
-            if (total == 0) {
-                programmeDao.clearStaging(playlistId)
-                ownError?.let { throw it }
-                error("The guide downloaded, but none of its channels match this playlist.")
-            }
-
-            db.withTransaction {
-                val firsts = programmeDao.stagedFirsts(playlistId).associate { it.id to it.begins }
-                for ((key, d) in back) programmeDao.keepPast(playlistId, key, CatchupGaps.oldest(d, now), firsts[key] ?: now)
-                programmeDao.deleteForPlaylist(playlistId)
-                programmeDao.promoteStaging(playlistId)
-                programmeDao.clearStaging(playlistId)
-                db.guideMapDao().clearFound(playlistId)
-                // Never over one you chose while this was running.
-                val hand = db.guideMapDao().all(playlistId).associateBy { it.streamUrl }
-                found.values.filter { !hand.containsKey(it.streamUrl) }.distinctBy { it.streamUrl }.chunked(500).forEach { db.guideMapDao().put(it) }
-                for (c in channels) {
-                    val id = hand[c.streamUrl]?.key ?: found[c.id]?.key ?: own(c) ?: namedHere[c.id]
-                    if (id != c.epgId) db.channelDao().setEpgId(c.id, id)
-                }
-                programmeDao.deleteEndedBefore(CatchupGaps.oldest(CatchupGaps.MOST_DAYS, now))
-                db.playlistDao().setEpgUpdated(playlistId, System.currentTimeMillis())
-            }
-            total
         }
+        // A guide that didn't answer may have filled some holes last time: those stay filled.
+        if (failed) for (key in w.users.keys) {
+            val gaps = w.holes(key)
+            if (gaps.isEmpty()) continue
+            val stager = Stager(playlistId, now, w, mapOf(key to gaps))
+            for (r in programmeDao.range(playlistId, key, gaps.first().start, gaps.last().stop)) stager.add(key, r.start, r.stop, r.title, r.description, r.icon)
+            stager.flush()
+        }
+
+        if (w.total == 0) {
+            w.ownError?.let { throw it }
+            if (guideUrlFor(w.p) == null && sources.isEmpty()) {
+                // (Looked through the others for nothing: not again until the next update.)
+                if (others.isNotEmpty()) db.playlistDao().setEpgUpdated(playlistId, now)
+                return -1
+            }
+            error("The guide downloaded, but none of its channels match this playlist.")
+        }
+
+        db.withTransaction {
+            val firsts = programmeDao.stagedFirsts(playlistId).associate { it.id to it.begins }
+            for ((key, d) in w.back) programmeDao.keepPast(playlistId, key, CatchupGaps.oldest(d, now), firsts[key] ?: now)
+            programmeDao.deleteForPlaylist(playlistId)
+            programmeDao.promoteStaging(playlistId)
+            for ((key, cover) in w.filled) for (s in cover.list()) programmeDao.deleteNothing(playlistId, key, s.start, s.stop)
+            db.guideMapDao().clearFound(playlistId)
+            // Never over one you chose while this was running.
+            val hand = db.guideMapDao().all(playlistId).associateBy { it.streamUrl }
+            w.found.values.filter { !hand.containsKey(it.streamUrl) }.distinctBy { it.streamUrl }.chunked(500).forEach { db.guideMapDao().put(it) }
+            for (c in w.channels) {
+                val id = hand[c.streamUrl]?.key ?: w.found[c.id]?.key ?: w.own(c) ?: w.namedHere[c.id]
+                if (id != c.epgId) db.channelDao().setEpgId(c.id, id)
+            }
+            programmeDao.deleteEndedBefore(CatchupGaps.oldest(CatchupGaps.MOST_DAYS, now))
+            db.playlistDao().setEpgUpdated(playlistId, System.currentTimeMillis())
+        }
+        return w.total
     }
 
     // ------------------------------------------------------------------ the guide of one channel, by hand
@@ -1248,7 +1498,8 @@ class PlaylistRepository(
     }
 
     fun guideLabel(source: String): String =
-        if (source.startsWith(BackupGuides.OWN)) "Your provider" else knownSource(source)?.label ?: "Another guide"
+        if (source.startsWith(BackupGuides.OWN)) "Your provider"
+        else source.takeIf { it.startsWith(PLAYLIST) }?.removePrefix(PLAYLIST)?.toLongOrNull()?.let { names[it] } ?: knownSource(source)?.label ?: "Another guide"
 
     /** Which guide channel this one uses now, whether found, chosen or the playlist's own; null when it has none. */
     suspend fun guideOf(channel: Channel): GuideMap? =
@@ -1257,7 +1508,14 @@ class PlaylistRepository(
                 ?.let { GuideMap(channel.playlistId, channel.streamUrl, BackupGuides.OWN, it, 0, byHand = false) }
 
     suspend fun guideName(m: GuideMap): String =
-        db.guideMapDao().channelName(if (m.source == BackupGuides.OWN) ownSource(m.playlistId) else m.source, m.guideId) ?: m.guideId
+        db.guideMapDao().channelName(
+            when {
+                m.source == BackupGuides.OWN -> ownSource(m.playlistId)
+                m.source.startsWith(PLAYLIST) -> "${BackupGuides.OWN}:${m.source.removePrefix(PLAYLIST)}"
+                else -> m.source
+            },
+            m.guideId,
+        ) ?: m.guideId
 
     /**
      * Gives [channel] the guide channel [guideId] of [source], its times moved by [shift] minutes, and fetches its
@@ -1280,7 +1538,7 @@ class PlaylistRepository(
             } else {
                 BackupGuides.unzipped(BackupGuides.file(http, guideDir ?: error("No guide."), knownSource(from) ?: error("That guide isn't in use any more."), 24 * HOUR).inputStream())
             }
-            quietly { readProgrammes(input, channel.playlistId, mapOf(guideId.lowercase() to listOf(m.key to shift)), days = { channel.catchupDays }, into = { rows.addAll(it) }) }
+            quietly { readProgrammes(input, mapOf(guideId.lowercase() to listOf(m.key to shift)), Stager(channel.playlistId, System.currentTimeMillis(), days = { channel.catchupDays }, into = { rows.addAll(it) })) }
         }
         guideLock.withLock {
             db.withTransaction {
@@ -1307,5 +1565,8 @@ class PlaylistRepository(
 
     companion object {
         const val HOUR = 3_600_000L
+
+        /** A guide source that is another of your playlists: this and its id. */
+        private const val PLAYLIST = "pl"
     }
 }

@@ -636,6 +636,7 @@ fun ZappRoot(vm: AppViewModel) {
             if (event == Lifecycle.Event.ON_START) {
                 TrailerGate.appVisible = true
                 mvm.onAppResumed()
+                vm.onShown()
             }
             if (event == Lifecycle.Event.ON_STOP) {
                 TrailerGate.appVisible = false

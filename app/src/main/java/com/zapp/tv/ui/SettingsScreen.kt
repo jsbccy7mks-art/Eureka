@@ -465,14 +465,14 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
         SettingsGroup("Guide and playlists", if (vm.settings.guideHours == 0) "Guide updates off" else "Guide updates every ${vm.settings.guideHours} hours") {
             SettingRow(
                 title = "Guide updates",
-                body = "How often the TV guide is downloaded again while the app is open.",
+                body = "How old the TV guide can get before it's downloaded again. Checked when you open Axon and while it's open; it loads in the background.",
                 value = SettingValue.Choice(if (vm.settings.guideHours == 0) "Off" else "Every ${vm.settings.guideHours} hours"),
                 options = intervals.map { if (it == 0) "Off" else "Every $it hours" },
                 onSelect = { vm.settings.guideHours = intervals[it] },
             )
             SettingRow(
                 title = "Update guide now",
-                body = "Downloads the latest guide for every playlist.",
+                body = "Downloads the latest guide for every playlist, then fills the gaps in each from the others and the backup guides.",
                 value = SettingValue.Action,
                 onClick = { vm.refreshGuideAll() },
             )

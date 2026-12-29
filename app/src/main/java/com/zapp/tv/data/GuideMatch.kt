@@ -119,8 +119,12 @@ object GuideMatch {
     private fun asWritten(name: String): String =
         Normalizer.normalize(name, Normalizer.Form.NFKC).lowercase().filter { it.isLetterOrDigit() || it == '+' || it == '&' }
 
-    /** A guide's channels, ready to look names up in. */
-    class Index(private val country: String?) {
+    /**
+     * A guide's channels, ready to look names up in. [strict]: another playlist's channels, whose countries are known from
+     * that playlist. A channel is only taken for one of the same country, or, where there's just one of the name, when
+     * its country isn't known.
+     */
+    class Index(private val country: String?, private val strict: Boolean = false) {
         /** A guide channel, and the countries its id and names say it's for (none: they don't say). */
         private class Entry(val id: String, val countries: Set<String>)
 
@@ -139,6 +143,7 @@ object GuideMatch {
          * many countries, and another country's is worse than none.
          */
         private fun List<Entry>.pick(want: String?): String? {
+            if (strict) return (firstOrNull { want != null && want in it.countries } ?: singleOrNull()?.takeIf { it.countries.isEmpty() })?.id
             if (country != null || want == null) return first().id
             return (firstOrNull { want in it.countries } ?: firstOrNull { it.countries.isEmpty() })?.id
         }
@@ -146,11 +151,12 @@ object GuideMatch {
         private fun at(key: String, shift: Int) = if (shift == 0) key else "$key+$shift"
 
         /** The first channel to have a name keeps it. */
-        fun add(id: String, names: List<String>) {
+        fun add(id: String, names: List<String>, from: Set<String> = emptySet()) {
             ids.putIfAbsent(id.lowercase(), id)
-            val e = Entry(id, if (country != null) emptySet() else (listOf(idCountryOf(id)) + names.map { ChannelTags.prefixCountry(it) }).filterNotNull().toSet())
+            val e = Entry(id, if (country != null) emptySet() else (listOf(idCountryOf(id)) + names.map { ChannelTags.prefixCountry(it) } + from).filterNotNull().toSet())
             for (n in names) asWritten(n).let { if (it.length > 2) written.note(it, e) }
-            for (n in names + idName(id)) {
+            // (A playlist's own ids can be mere numbers, and "4" is not Channel 4.)
+            for (n in if (strict && idCountryOf(id) == null) names else names + idName(id)) {
                 val r = read(n)
                 val k = r.key
                 if (k.isEmpty()) continue
@@ -212,6 +218,15 @@ object GuideMatch {
         "", "noinformation", "noinformationavailable", "noinfo", "noprogrammeinformation", "noprograminformation", "noprogram", "noprogramme",
         "tobeannounced", "tba", "tbc", "untitled", "noepg", "noepgdata", "nodata", "notavailable", "programme", "program", "live", "offair",
     )
+
+    /** What a programme that says nothing is stored as, however its guide put it. */
+    const val NOTHING = "No information"
+
+    private fun blank(text: String): Boolean = text.length < 40 && text.lowercase().filter { it.isLetterOrDigit() }.let { it in noNews && it != "live" && it != "offair" }
+
+    /** Whether a programme only says that there's nothing to say: "No information", or "TBA" without a word about it. */
+    fun nothing(title: String, description: String?): Boolean =
+        blank(title) && (description.isNullOrBlank() || blank(description) || title.trim().startsWith("no", ignoreCase = true))
 
     /** Whether [title] says nothing: "No information", or only the channel's own name over again. */
     fun saysNothing(title: String, channel: String): Boolean {
