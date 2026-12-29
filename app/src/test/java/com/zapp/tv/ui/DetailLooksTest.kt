@@ -59,8 +59,8 @@ class DetailLooksTest {
 
     @After fun putBack() {
         SingletonImageLoader.reset()
-        mvm.settings.detailStyle = "auto"
-        mvm.settings.look = "axon"
+        app.settings.detailStyle = "auto"
+        app.settings.look = "axon"
     }
 
     private fun settle(ms: Long) {
@@ -115,6 +115,10 @@ class DetailLooksTest {
             "When a famous red bag is stolen by a rogue helper with a grudge, winter itself is suddenly at risk. With the biggest night of the year fast approaching, its owner recruits a thief, who quickly assembles a crew of skilled misfits to win it back.",
             "2026", "5.6", listOf("Action", "Comedy", "Crime"),
         )
+        // Every fault in every theme, not just the first.
+        val faults = ArrayList<String>()
+        fun check(what: String, ok: Boolean) { if (!ok) faults += what }
+        fun same(what: String, want: Any?, got: Any?) = check("$what: $got, not $want", want == got)
         var turn by mutableIntStateOf(0)
         rule.mainClock.autoAdvance = false
         rule.setContent { ZappTheme { key(turn) { DetailScreen(mvm, DetailRequest("movie", "tt900900", film), 1, onPlay = {}, onClose = {}) } } }
@@ -137,34 +141,35 @@ class DetailLooksTest {
             val play = box(what, "Play")
             // One under the other, none touching, all on the screen.
             val order = listOf("made" to made, "name" to name, "tagline" to tagline, "facts" to facts, "story" to story, "down" to down, "play" to play)
-            order.zipWithNext { (a, x), (b, y) -> assertTrue("$what: $a $x runs into $b $y", x.bottom <= y.top + 1f) }
-            assertTrue("$what: $made", made.top >= 40f)
-            assertTrue("$what: $play", play.bottom <= 1080f - 40f)
-            order.forEach { (n, r) -> assertTrue("$what: $n $r", r.left >= 60f && r.right <= 1860f) }
+            order.zipWithNext { (a, x), (b, y) -> check("$what: $a $x runs into $b $y", x.bottom <= y.top + 1f) }
+            check("$what: $made", made.top >= 40f)
+            check("$what: $play", play.bottom <= 1080f - 40f)
+            order.forEach { (n, r) -> check("$what: $n $r", r.left >= 60f && r.right <= 1860f) }
             // Everything about it on one line, and no badges.
-            assertEquals("$what: one line", true, facts.height < 50f)
-            for (gone in listOf("4K", "DOLBY VISION", "ATMOS")) assertEquals("$what: $gone", null, node(gone))
+            same("$what: one line", true, facts.height < 50f)
+            for (gone in listOf("4K", "DOLBY VISION", "ATMOS")) same("$what: $gone", null, node(gone))
             // The buttons are one height, in one line.
             val buttons = rule.onAllNodes(hasTestTag(ACTION_TAG), useUnmergedTree = true).fetchSemanticsNodes()
-            assertTrue("$what: ${buttons.size} buttons", buttons.size >= 4)
-            assertEquals("$what: heights", 1, buttons.map { it.size.height }.distinct().size)
-            assertEquals("$what: tops", 1, buttons.map { it.positionInRoot.y.toInt() }.distinct().size)
+            check("$what: ${buttons.size} buttons", buttons.size >= 4)
+            same("$what: heights", 1, buttons.map { it.size.height }.distinct().size)
+            same("$what: tops", 1, buttons.map { it.positionInRoot.y.toInt() }.distinct().size)
             // Readable over white, which really is there.
             val b = picture()
             for ((n, r) in listOf("made" to made, "tagline" to tagline, "facts" to facts, "story" to story, "down" to down)) {
                 val c = contrast(b, r)
-                assertTrue("$what: $n stands out only ${"%.1f".format(c)}", c >= 4.5)
+                check("$what: $n stands out only ${"%.1f".format(c)}", c >= 4.5)
             }
             if (style != DetailStyle.Poster) {
                 val at = if (style == DetailStyle.Centred) 960 to 160 else 1700 to 200
-                assertTrue("$what: no picture", luminance(b.getPixel(at.first, at.second)) > 0.5)
+                check("$what: no picture", luminance(b.getPixel(at.first, at.second)) > 0.5)
                 // Its dark side is dark, with no colour of its own.
                 if (style != DetailStyle.Centred) b.getPixel(100, 200).let { c ->
                     val rgb = listOf(android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c))
-                    assertTrue("$what: left side $rgb", rgb.max() < 60 && rgb.max() - rgb.min() <= 14)
+                    check("$what: left side $rgb", rgb.max() < 60 && rgb.max() - rgb.min() <= 14)
                 }
             }
         }
+        assertTrue(faults.joinToString("\n", prefix = "${faults.size}:\n"), faults.isEmpty())
     }
 
     @Test fun axon() = show(listOf(Look.Axon, Look.Showcase))

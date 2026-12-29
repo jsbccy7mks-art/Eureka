@@ -700,6 +700,24 @@ fun DetailScreen(
                             Modifier
                                 .align(Alignment.BottomStart)
                                 .fillMaxWidth()
+                                .drawBehind {
+                                    // The centred screen's words climb over the foot of its picture, higher for a taller logo,
+                                    // so their shade starts a little above wherever they do.
+                                    if (style == DetailStyle.Centred && textAlpha > 0f) {
+                                        val above = 70.dp.toPx()
+                                        val tall = size.height + above
+                                        val ink = Ink
+                                        drawRect(
+                                            Brush.verticalGradient(
+                                                0f to ink.copy(alpha = 0f), above * 0.5f / tall to ink.copy(alpha = 0.38f * textAlpha), above / tall to ink.copy(alpha = 0.82f * textAlpha),
+                                                (above + 60.dp.toPx()) / tall to ink.copy(alpha = 0.93f * textAlpha), 1f to ink.copy(alpha = 0.97f * textAlpha),
+                                                startY = -above, endY = size.height,
+                                            ),
+                                            topLeft = androidx.compose.ui.geometry.Offset(0f, -above),
+                                            size = androidx.compose.ui.geometry.Size(size.width, tall),
+                                        )
+                                    }
+                                }
                                 .padding(start = 56.dp, end = if (style == DetailStyle.Poster) 340.dp else 48.dp, bottom = 30.dp)
                                 .graphicsLayer { alpha = textAlpha },
                             horizontalAlignment = if (style == DetailStyle.Centred) Alignment.CenterHorizontally else Alignment.Start,
