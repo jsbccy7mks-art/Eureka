@@ -11,6 +11,7 @@
 - **The facts are on one line:** age rating, year, length, genres, IMDb score and your match.
 - **The buttons match:** one height, one shape. Play is the bright one.
 - The 4K, Dolby Vision and Atmos badges are gone. They said what was on offer, not what would play.
+- **Fixed:** a rare crash when a page opened at the same moment as Axon first read your ratings.
 
 ## 0.99.142
 

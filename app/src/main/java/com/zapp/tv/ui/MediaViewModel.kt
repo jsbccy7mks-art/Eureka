@@ -141,6 +141,12 @@ data class HomeRowSetting(
 
 class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private val zapp = app as ZappApp
+
+    init {
+        // Made now rather than when first asked for: a store that a background job makes while a page is being drawn is
+        // too new for that page to read, and Compose stops the app over it.
+        listOf(zapp.ratings, zapp.musicLibrary, zapp.top10)
+    }
     private val repo = zapp.media
     val settings = zapp.settings
 
