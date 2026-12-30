@@ -31,6 +31,8 @@ object GuideMatch {
     private val regions = setOf(
         "london", "england", "granada", "anglia", "meridian", "yorkshire", "tyne", "tees", "border", "westcountry", "west", "country",
         "east", "north", "south", "midlands", "central", "wales", "scotland", "northern", "ireland", "ni", "channel", "islands", "region", "regional",
+        // As providers shorten them: "BBC ONE YK LI", "BBC ONE NORTH EAST & CAM".
+        "yk", "li", "yorks", "lincolnshire", "cam", "cambridge", "cumbria", "oxford", "ne", "nw", "se", "sw", "wm", "mid", "ci",
     )
     private val americanFeeds = setOf("east", "feed", "national", "eastern", "network", "tv", "channel")
 
@@ -201,7 +203,9 @@ object GuideMatch {
                 if (r.words.size > 2 && r.words[0] == "sky" && r.words[1] == "cinema") look(listOf("sky") + r.words.drop(2), r.shift, true)?.let { return it }
                 if (r.words.size > 2 && r.words[0] == "bt" && r.words[1] == "sports") look(listOf("tnt") + r.words.drop(1), r.shift, true)?.let { return it }
                 if (r.words[0] == "bbc" || r.words[0] == "itv") {
-                    val cut = r.words.take(2) + r.words.drop(2).filter { it !in regions }
+                    // ("ITV Granada" is ITV1 there.)
+                    val main = if (r.words[0] == "itv" && r.words.size > 1 && r.words[1] in regions) listOf("itv", "1") + r.words.drop(1) else r.words
+                    val cut = main.take(2) + main.drop(2).filter { it !in regions }
                     if (cut.size == 2 && cut != r.words) look(cut, r.shift, true)?.let { return it }
                 }
             }

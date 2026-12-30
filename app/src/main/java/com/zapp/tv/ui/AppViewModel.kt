@@ -61,7 +61,7 @@ data class CategoryItem(val id: Long?, val name: String, val count: Int, val ref
 const val HIDDEN_CATEGORIES = -4L
 
 /** Raised when the guide is put together in a new way (1: backup guides), so it is fetched again. */
-private const val GUIDE_RULES = 3
+private const val GUIDE_RULES = 4
 
 /** A line in the Country list: [code] is null for every country. */
 data class CountryOption(val code: String?, val label: String, val count: Int)
@@ -144,6 +144,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     private fun startScope(playlistId: Long, categoryId: Long? = null): Scope =
         if (!settings.liveTidy) Scope(playlistId, categoryId, countryFlow.value)
         else Scope(playlistId, categoryId, settings.tidyCountry, tidy = true, genre = com.zapp.tv.data.Tidy.Genre.entries.firstOrNull { it.name == settings.tidyGenre })
+
+    private val recentListFlow = MutableStateFlow(settings.recentList)
+
+    /** Shows or hides Recently watched above the categories. */
+    fun setRecentList(on: Boolean) {
+        settings.recentList = on
+        recentListFlow.value = on
+        val s = scopeFlow.value ?: return
+        if (!on && s.recent) scopeFlow.value = startScope(s.playlistId)
+    }
 
     fun setTidy(on: Boolean) {
         if (settings.liveTidy == on) return
@@ -686,6 +696,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 }
             }
         }
+        .combine(recentListFlow) { list, recent -> if (recent) list else list.filter { it.id != RECENT } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Last channel watched or focused, so lists can return to it. */

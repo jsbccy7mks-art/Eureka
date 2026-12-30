@@ -56,6 +56,15 @@ class Settings(context: Context) {
         get() = prefs.getInt("guideRules", 0)
         set(value) = prefs.edit().putInt("guideRules", value).apply()
 
+    /** Recently watched at the top of the channel lists. (What you last watched is remembered either way, to open on it.) */
+    private val recentListState = mutableStateOf(prefs.getBoolean("recentList", true))
+    var recentList: Boolean
+        get() = recentListState.value
+        set(value) {
+            recentListState.value = value
+            prefs.edit().putBoolean("recentList", value).apply()
+        }
+
     /** Channel lists are loaded again once a day by themselves (event channels change their names daily). */
     private val dailyPlaylistsState = mutableStateOf(prefs.getBoolean("dailyPlaylists", true))
     var dailyPlaylists: Boolean

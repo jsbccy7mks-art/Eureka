@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.145
+
+**The same channel has the same guide in every playlist.**
+
+- **Fixed: BBC One could have a guide in one playlist and none in another.** Matching only went by the provider's own name for the channel ("BBC ONE YK LI"). It now also knows what the Tidy list knows: that both are BBC One.
+- **Versions of a channel share a guide.** If the 4K one has no listings and the HD one does, both show them.
+- **A guide you chose that has nothing in it any more** no longer leaves the channel blank. The channel gets one automatically, and yours comes back when it has listings again.
+- **When a channel's own guide runs out,** another one follows on, even if its times were a little different.
+- **New: turn off Recently watched.** Settings, Live TV, Channel lists. It takes it off the top of the category list in Live TV and the guide.
+
 ## 0.99.144
 
 **The TV guide fills its gaps from all your playlists.**

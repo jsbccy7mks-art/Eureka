@@ -67,6 +67,9 @@ data class TidyCount(val country: String, val category: Int, val total: Int)
 
 data class TidyOrder(val id: Long, val look: String)
 
+/** Which channel a version is ([look]), and its place among that channel's versions. */
+data class TidyLook(val id: Long, val look: String, val spot: Int)
+
 private const val TIDY_PREFS =
     "LEFT JOIN categories k ON k.id = c.categoryId " +
         "LEFT JOIN live_prefs o ON o.playlistId = c.playlistId AND o.kind = 'ch' AND o.ref = c.streamUrl " +
@@ -89,6 +92,9 @@ interface TidyDao {
             "FROM channels c " + TIDY_PREFS + "ORDER BY c.playlistId, c.number, c.id",
     )
     suspend fun sources(): List<TidySource>
+
+    @Query("SELECT channelId AS id, look, spot FROM tidy_channels WHERE playlistId = :playlistId ORDER BY spot")
+    suspend fun looks(playlistId: Long): List<TidyLook>
 
     /** Changes whenever the channels are loaded again (they get new ids). */
     @Query("SELECT COALESCE(MAX(id), 0) + COUNT(*) FROM channels")

@@ -347,6 +347,12 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                 )
             }
             SettingRow(
+                title = "Recently watched",
+                body = "The channels you watched lately, above your categories in Live TV and the guide.",
+                value = SettingValue.Toggle(vm.settings.recentList),
+                onClick = { vm.setRecentList(!vm.settings.recentList) },
+            )
+            SettingRow(
                 title = "Sort channels",
                 body = "How channels are listed in Live TV and the guide, and the order you zap through. For your own order, hold OK on a channel and choose Move up or down (or Move to top or bottom).",
                 value = SettingValue.Choice(

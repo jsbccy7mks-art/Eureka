@@ -64,6 +64,9 @@ internal class Cover {
     /** The gaps worth filling now: the one you're in, and any that begins in the next day (the guide is read again well before the end of that). */
     fun holes(now: Long): List<Span> = gaps(now - 3 * HOUR, now + 48 * HOUR).filter { it.stop > now + 5 * MINUTE && it.start < now + 24 * HOUR }
 
+    /** What's missing once this guide has run out, if that's soon. */
+    fun tail(now: Long): List<Span> = holes(now).filter { it.stop == now + 48 * HOUR }
+
     /**
      * Whether a guide whose programmes begin at [theirs] (moved by [shift] minutes) could be for the same channel at the
      * same times: where both say something, half of one's beginnings are in the other. With too little to compare, yes.

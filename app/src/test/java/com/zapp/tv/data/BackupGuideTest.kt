@@ -167,7 +167,7 @@ class BackupGuideTest {
             Triple("a.sky", -30, hours("Mine", 0, 1, 2, 3)), Triple("a.dave", -30, hours("Mine", 0, 1, 2, 6, 7, 8).map { it ?: "No Information" }),
             Triple("a.gold", -30, hours("Mine", 0, 1, 2, 3)), Triple("a.quest", -30, hours("Mine", 0, 1)), Triple("a.itv2", -30, hours("Mine")),
         )
-        // Gold's times there are twenty minutes out, so nothing of it is used.
+        // Gold's times there are twenty minutes out.
         pages["/b.xml"] = day(*listOf("77", "5", "9", "4", "12", "14").map { Triple(it, -30, hours("Theirs")) }.toTypedArray(), Triple("13", -10, hours("Theirs")))
         repo.cacheLogins(repo.playlistsOnce())
 
@@ -177,10 +177,11 @@ class BackupGuideTest {
             assertEquals(what, emptyList<String>(), titles(db, a, 3)) // another country's
             assertEquals(what, emptyList<String>(), titles(db, a, 4)) // the same number, but another channel
             assertEquals(what, (0..9).map { if (it in listOf(3, 4, 5, 9)) "Theirs$it" else "Mine$it" }, titles(db, a, 5)) // the hours that said nothing
-            assertEquals(what, listOf("Mine0", "Mine1", "Mine2", "Mine3"), titles(db, a, 6)) // other times
+            assertEquals(what, listOf("Mine0", "Mine1", "Mine2", "Mine3") + hours("Theirs").drop(3), titles(db, a, 6)) // other times: only once its own has stopped
             assertEquals(what, listOf("Mine0", "Mine1"), titles(db, a, 7)) // chosen by hand
         }
         // Together: the first gets what the second has just read, and the other way round.
+        repo.tidy.build()
         val told = ArrayList<Pair<Long, Int>>()
         repo.refreshGuides(listOf(a, b)) { id, n, e ->
             assertNull(e)
@@ -211,6 +212,45 @@ class BackupGuideTest {
         assertTrue(repo.guideInfo(c).hasSource)
         assertTrue(repo.refreshGuide(c) > 0)
         assertEquals(10, titles(db, c, 1).size)
+        db.close()
+    }
+
+    /** The channel the Tidy list calls BBC One has the same guide whichever playlist it's in, and whatever that calls it. */
+    @Test
+    fun theSameChannelHasTheSameGuide() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).allowMainThreadQueries().build()
+        val repo = PlaylistRepository(db, OkHttpClient())
+        val a = db.playlistDao().insert(Playlist(name = "Strong", type = "m3u", url = "http://a", epgUrl = "$base/a.xml"))
+        val b = db.playlistDao().insert(Playlist(name = "Strong 8K", type = "m3u", url = "http://b", epgUrl = "$base/b.xml"))
+        fun ch(p: Long, n: Int, name: String, own: String?) =
+            Channel(playlistId = p, categoryId = null, number = n, name = name, logo = null, streamUrl = "s$n", epgId = own, ownEpgId = own, tagCountry = "UK")
+        db.channelDao().insertAll(
+            listOf(
+                ch(a, 1, "UK| BBC ONE FHD", "bbc1"), ch(a, 2, "UK| QUEST", "quest"), ch(a, 3, "UK| DAVE", "dave"),
+                // A label in front that says nothing about the channel; a version of Sky News without a guide beside one that has it.
+                ch(b, 1, "NOW: BBC ONE 4K", "none"), ch(b, 2, "UK: QUEST", "q"), ch(b, 3, "UK: DAVE", "d"), ch(b, 4, "NOW: SKY NEWS 4K", null), ch(b, 5, "UK: SKY NEWS HD", "sky"),
+            ),
+        )
+        repo.tidy.build()
+        // Quest was given a guide by hand that isn't there any more, and Dave's own has other times and stops this evening.
+        db.guideMapDao().put(listOf(GuideMap(b, "s2", "linkgone", "Quest.uk", 0, byHand = true)))
+        pages["/a.xml"] = day(Triple("bbc1", -30, hours("One")), Triple("quest", -30, hours("Quest")), Triple("dave", -10, hours("Dave")))
+        pages["/b.xml"] = day(Triple("d", -30, hours("Own", 0, 1, 2, 3)), Triple("sky", -30, hours("Sky")))
+        repo.refreshGuides(listOf(a, b)) { _, _, e -> assertNull(e) }
+        assertEquals(hours("One"), titles(db, b, 1))
+        assertEquals(hours("Quest"), titles(db, b, 2))
+        assertEquals(hours("Sky"), titles(db, b, 4))
+        assertEquals(hours("Sky"), titles(db, b, 5))
+        // (The one that's on when its own stops, then the rest.)
+        assertEquals(listOf("Own0", "Own1", "Own2", "Own3") + hours("Dave").drop(3), titles(db, b, 3))
+        // What you chose is remembered, for when that guide is back.
+        assertEquals("linkgone", db.guideMapDao().get(b, "s2")!!.source)
+        // The channels loaded again, and once more alone: the same.
+        repo.tidy.build()
+        repo.refreshGuide(b)
+        assertEquals(hours("One"), titles(db, b, 1))
+        assertEquals(hours("Quest"), titles(db, b, 2))
+        assertEquals(hours("Sky"), titles(db, b, 4))
         db.close()
     }
 
