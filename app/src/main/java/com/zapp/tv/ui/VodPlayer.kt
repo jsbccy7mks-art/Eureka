@@ -265,6 +265,9 @@ fun VodPlayer(
     // small window and something to watch next fills the screen.
     var endScreen by remember(info.videoId) { mutableStateOf(false) }
     var endDismissed by remember(info.videoId) { mutableStateOf(false) }
+    val endPlayFocus = remember { FocusRequester() }
+    val endMiniFocus = remember { FocusRequester() }
+    val endRateFocus = remember { FocusRequester() }
 
     BackHandler {
         if (endScreen) {
@@ -509,9 +512,15 @@ fun VodPlayer(
         countLeft.longValue = -1L
         next?.let { playNext(it) }
     }
-    // The last episode (or a film) has ended: close.
-    LaunchedEffect(ended, panel == VodPanel.Episodes) {
-        if (ended && next == null && panel != VodPanel.Episodes) close()
+    // The last episode (or a film) has ended: close. Not from under someone choosing what to watch next, though: that
+    // stays until they've chosen or gone Back, or have been away for five minutes.
+    LaunchedEffect(ended, panel == VodPanel.Episodes, endScreen) {
+        if (!ended || next != null || panel == VodPanel.Episodes) return@LaunchedEffect
+        if (endScreen) {
+            val since = System.currentTimeMillis()
+            while (System.currentTimeMillis() - maxOf(since, lastKey[0]) < 5 * 60_000L) delay(15_000)
+        }
+        close()
     }
     // The end-of-season card done with (rated, or Back): the remote on to Up next, or the player.
     val upNextFocus = remember { FocusRequester() }
@@ -549,7 +558,7 @@ fun VodPlayer(
     LaunchedEffect(holdsFocus) {
         if (holdsFocus) return@LaunchedEffect
         delay(60)
-        if (!holdsFocus) focus.tryRequest()
+        if (!holdsFocus) (if (endScreen) endPlayFocus else focus).tryRequest()
     }
     // True black bars: while the film fills the screen, nothing is painted around the picture (not
     // even the window), so under Dolby Vision and HDR the bars stay truly black instead of the
@@ -595,6 +604,11 @@ fun VodPlayer(
                 // an arrow or OK puts it back on the controls instead of doing nothing. (Never Back.)
                 if (rootFocused && panel == VodPanel.Controls && e.type == KeyEventType.KeyDown && e.key in NavKeys) {
                     controlsEntry.tryRequest()
+                    return@onKeyEvent true
+                }
+                // The same on the end screen.
+                if (rootFocused && endScreen && e.type == KeyEventType.KeyDown && e.key in NavKeys) {
+                    endPlayFocus.tryRequest()
                     return@onKeyEvent true
                 }
                 // Letting go after holding Left or Right: back to normal playback from scrubbing.
@@ -668,6 +682,10 @@ fun VodPlayer(
                 suggestions = suggestions.orEmpty(),
                 finished = request.meta,
                 rateFirst = rateOnEndScreen,
+                over = ended,
+                playFocus = endPlayFocus,
+                miniFocus = endMiniFocus,
+                rateFocus = endRateFocus,
                 onPlay = { m ->
                     save()
                     onPlaySuggestion(m)
@@ -678,11 +696,12 @@ fun VodPlayer(
                 },
             )
         }
-        FullscreenVideo(
+        // (Once the credits are over there's nothing left to show in the small window.)
+        if (!(endScreen && ended)) FullscreenVideo(
             playback = playback,
             modifier = if (endScreen) {
                 // Top right: the suggestion's story and buttons run along the bottom, and would sit under it.
-                Modifier.align(Alignment.TopEnd).padding(end = 56.dp, top = 40.dp).size(352.dp, 198.dp)
+                Modifier.align(Alignment.TopEnd).padding(end = 56.dp, top = 40.dp).size(EndMiniWidth, EndMiniHeight)
             } else when (playback.pictureMode) {
                 // Fill: cover the screen, cropping the edges (the parts off-screen are simply not seen).
                 1 -> if (playback.aspect > sw / sh) {
@@ -696,28 +715,17 @@ fun VodPlayer(
         )
         if (!endScreen) VodSubtitleLayer(playback, mvm.settings, raisedForPanel = panel == VodPanel.Controls)
         // The small window: OK (or Back) makes it full screen again.
-        if (endScreen) {
-            Box(Modifier.align(Alignment.TopEnd).padding(end = 56.dp, top = 40.dp).size(352.dp, 198.dp)) {
-                FocusSurface(
-                    onClick = {
-                        endScreen = false
-                        endDismissed = true
-                        focus.tryRequest()
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                    shape = RoundedCornerShape(10.dp),
-                    focusScale = 1f,
-                    restColor = Color.Transparent,
-                    focusColor = Color.Transparent,
-                    ring = true,
-                ) {}
-                Text(
-                    if (segments?.postCredits != null) "Credits  ·  a scene after them" else "Credits",
-                    fontSize = TextSize.Label,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(5.dp)).background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+        if (endScreen && !ended) {
+            EndMini(
+                label = if (segments?.postCredits != null) "Credits  ·  a scene after them" else "Credits",
+                focus = endMiniFocus,
+                playFocus = endPlayFocus,
+                rateFocus = endRateFocus,
+                modifier = Modifier.align(Alignment.TopEnd).padding(end = 56.dp, top = 40.dp).size(EndMiniWidth, EndMiniHeight),
+            ) {
+                endScreen = false
+                endDismissed = true
+                focus.tryRequest()
             }
         }
 

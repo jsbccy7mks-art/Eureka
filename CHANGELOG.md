@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.149
+
+**What to watch next, at the end of a film or series.**
+
+- **Fixed: the remote getting lost.** Moving to another suggestion threw away the buttons it was on. They now stay put while the title changes above them, and Right always lands on the next one's Play.
+- **It no longer closes while you're choosing.** When the credits finished, the player shut and left you on the page behind it. The suggestions now stay until you pick one or press Back.
+- **Up, Down, Left and Right go where you'd expect** between the rating, the credits window and the buttons.
+- **The credits window is smaller,** less than half the size it was.
+
 ## 0.99.148
 
 **Live TV at the right refresh rate.**

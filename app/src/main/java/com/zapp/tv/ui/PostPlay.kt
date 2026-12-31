@@ -66,16 +66,34 @@ fun PostPlayPage(
     finished: MetaPreview? = null,
     /** Not rated yet: the remote starts on "How was it?" (thumbs up), then moves on to Play. */
     rateFirst: Boolean = false,
+    /** The credits are over: the small window has gone, and this page is all there is. */
+    over: Boolean = false,
+    playFocus: FocusRequester = remember { FocusRequester() },
+    /** The small window's, and the thumbs up's, so that the remote's way between them is laid down. */
+    miniFocus: FocusRequester = remember { FocusRequester() },
+    rateFocus: FocusRequester = remember { FocusRequester() },
     onPlay: (MetaPreview) -> Unit,
     onDetails: (MetaPreview) -> Unit,
 ) {
     var index by remember(suggestions) { mutableStateOf(0) }
     val s = suggestions.getOrNull(index) ?: return
-    val playFocus = remember { FocusRequester() }
-    val rateFocus = remember { FocusRequester() }
+    var inside by remember { mutableStateOf(false) }
     LaunchedEffect(suggestions, rateFirst) {
         kotlinx.coroutines.delay(200)
-        if (rateFirst && finished != null) rateFocus.tryRequest() else playFocus.tryRequest()
+        // Asked again if the page wasn't ready for it.
+        repeat(5) {
+            if (rateFirst && finished != null) rateFocus.tryRequest() else playFocus.tryRequest()
+            kotlinx.coroutines.delay(80)
+            if (inside) return@LaunchedEffect
+        }
+    }
+    // The small window took the remote with it as it went.
+    LaunchedEffect(over) {
+        if (!over) return@LaunchedEffect
+        repeat(4) {
+            kotlinx.coroutines.delay(90)
+            if (!inside) playFocus.tryRequest()
+        }
     }
     // Rated: a moment to see it lit, then on to Play.
     var rated by remember { mutableStateOf(0) }
@@ -99,7 +117,7 @@ fun PostPlayPage(
         trailerOn = true
     }
 
-    Box(Modifier.fillMaxSize().background(ZappColors.Bg)) {
+    Box(Modifier.fillMaxSize().background(ZappColors.Bg).onFocusChanged { inside = it.hasFocus }) {
         BlurredBackdrop(s.meta.background ?: s.meta.poster, dim = 0.45f)
         // The backdrop (then its trailer, muted) at the top right, fading into the page.
         Box(
@@ -129,11 +147,17 @@ fun PostPlayPage(
                     .padding(start = 64.dp, top = 40.dp)
                     // Back here skips the question (on to Play) rather than leaving the screen.
                     .onPreviewKeyEvent { e ->
-                        if (e.key == Key.Back || e.key == Key.Escape) {
-                            if (e.type == KeyEventType.KeyUp) playFocus.tryRequest()
-                            true
-                        } else {
-                            false
+                        when (e.key) {
+                            Key.Back, Key.Escape -> {
+                                if (e.type == KeyEventType.KeyUp) playFocus.tryRequest()
+                                true
+                            }
+                            // Down is always to Play, not to whichever button is nearest.
+                            Key.DirectionDown -> {
+                                if (e.type == KeyEventType.KeyDown) playFocus.tryRequest()
+                                true
+                            }
+                            else -> false
                         }
                     },
                 verticalAlignment = Alignment.CenterVertically,
@@ -146,15 +170,16 @@ fun PostPlayPage(
                 }
             }
         }
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 64.dp, bottom = 56.dp).widthIn(max = 620.dp)) {
         AnimatedContent(
             targetState = index,
             transitionSpec = { fadeIn(tween(350)) togetherWith fadeOut(tween(150)) },
             label = "ppInfo",
-            modifier = Modifier.align(Alignment.BottomStart),
+            contentAlignment = Alignment.BottomStart,
         ) { i ->
             val cur = suggestions.getOrNull(i) ?: return@AnimatedContent
             val m = cur.meta
-            Column(Modifier.padding(start = 64.dp, bottom = 56.dp).widthIn(max = 620.dp)) {
+            Column {
                 Text("UP NEXT  ·  " + cur.reason.uppercase(), color = ZappColors.Brand2.copy(alpha = 0.95f), fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(10.dp))
                 TitleLogo(m.id, m.logo, m.name, Modifier.heightIn(max = 96.dp).widthIn(max = 420.dp)) {
@@ -170,14 +195,35 @@ fun PostPlayPage(
                     Spacer(Modifier.height(10.dp))
                     Text(it, color = Color(0xFFD0D3DC), fontSize = TextSize.Body, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
+            }
+        }
                 Spacer(Modifier.height(20.dp))
+                // The buttons stay as the titles come and go above them, so the remote is never left on one that's leaving.
+                val m = s.meta
                 var onPlayButton by remember { mutableStateOf(true) }
                 Row(
                     Modifier.onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when {
-                            e.key == Key.DirectionLeft && onPlayButton && index > 0 -> { index--; true }
-                            e.key == Key.DirectionRight && !onPlayButton && index < suggestions.size - 1 -> { index++; true }
+                        when (e.key) {
+                            Key.DirectionLeft -> {
+                                if (!onPlayButton) return@onPreviewKeyEvent false
+                                if (index > 0) index--
+                                true
+                            }
+                            // On to the next title, on its Play.
+                            Key.DirectionRight -> {
+                                if (onPlayButton) return@onPreviewKeyEvent false
+                                if (index < suggestions.size - 1) {
+                                    index++
+                                    playFocus.tryRequest()
+                                }
+                                true
+                            }
+                            Key.DirectionUp -> {
+                                if (finished != null) rateFocus.tryRequest() else if (!over) miniFocus.tryRequest()
+                                true
+                            }
+                            Key.DirectionDown -> true
                             else -> false
                         }
                     },
@@ -201,7 +247,43 @@ fun PostPlayPage(
                         }
                     }
                 }
-            }
         }
+    }
+}
+
+/** How big the credits are while something to watch next has the screen. */
+internal val EndMiniWidth = 224.dp
+internal val EndMiniHeight = 126.dp
+
+/** The credits' small window (its frame: the picture is under it). OK makes it full screen again. */
+@Composable
+internal fun EndMini(label: String, focus: FocusRequester, playFocus: FocusRequester, rateFocus: FocusRequester, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier) {
+        FocusSurface(
+            onClick = onClick,
+            modifier = Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+                val to = when (e.key) {
+                    Key.DirectionDown -> playFocus
+                    Key.DirectionLeft -> rateFocus
+                    Key.DirectionUp, Key.DirectionRight -> null
+                    else -> return@onPreviewKeyEvent false
+                }
+                if (e.type == KeyEventType.KeyDown) to?.tryRequest()
+                true
+            },
+            focusRequester = focus,
+            shape = RoundedCornerShape(10.dp),
+            focusScale = 1f,
+            restColor = Color.Transparent,
+            focusColor = Color.Transparent,
+            ring = true,
+        ) {}
+        Text(
+            label,
+            fontSize = TextSize.Tag,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            modifier = Modifier.align(Alignment.TopStart).padding(7.dp).clip(RoundedCornerShape(5.dp)).background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 2.dp),
+        )
     }
 }
