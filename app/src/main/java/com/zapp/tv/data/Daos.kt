@@ -316,6 +316,9 @@ interface ChannelDao {
     fun observeCounts(): Flow<List<PlaylistCount>>
 
     /** Channels the playlist says have catch-up, per playlist (and the most days any has). */
+    @Query("SELECT EXISTS(SELECT 1 FROM channels WHERE catchupDays > 0)")
+    suspend fun anyCatchup(): Boolean
+
     @Query("SELECT playlistId, COUNT(*) AS total FROM channels WHERE catchupDays > 0 GROUP BY playlistId")
     fun observeCatchupCounts(): Flow<List<PlaylistCount>>
 
@@ -390,6 +393,29 @@ interface ProgrammeDao {
             "GROUP BY p.id ORDER BY p.start LIMIT :limit",
     )
     suspend fun searchBetween(query: String, from: Long, to: Long, limit: Int): List<ProgrammeHit>
+
+    /** Highlights that have been on a channel with catch-up, for as long as each provider keeps them. */
+    @Query(
+        "SELECT p.id AS programmeId, p.playlistId AS playlistId, p.channelEpgId AS epgId, p.title AS title, p.description AS description, p.start AS start, p.stop AS stop, p.icon AS icon, " +
+            "c.id AS channelId, COALESCE(t.name, c.name) AS channelName, c.tagCountry AS country, COALESCE(t.spotAll, 99) AS spot " +
+            // (Channels first: only the few with catch-up are looked through.)
+            "FROM channels c CROSS JOIN programmes p ON p.playlistId = c.playlistId AND p.channelEpgId = c.epgId LEFT JOIN tidy_channels t ON t.channelId = c.id " +
+            "WHERE c.catchupDays > 0 AND c.epgId IS NOT NULL AND p.start > :now - c.catchupDays * 86400000 AND p.start > :now - 604800000 AND p.stop <= :now AND (" +
+            "p.title LIKE '%highlight%' OR p.title LIKE '%match of the day%' OR p.title LIKE '%motd%' OR p.title LIKE '%netbusters%' OR p.title LIKE '% hl%' OR p.title LIKE '%goals%' " +
+            "OR p.description LIKE '%highlights of%' OR p.description LIKE '%highlights from%' OR p.description LIKE '% hls%') ORDER BY p.start DESC LIMIT 4000",
+    )
+    suspend fun pastHighlights(now: Long): List<PastShow>
+
+    /** What was on the channels with catch-up at some point between two times, for at least [least]. */
+    @Query(
+        "SELECT p.id AS programmeId, p.playlistId AS playlistId, p.channelEpgId AS epgId, p.title AS title, p.description AS description, p.start AS start, p.stop AS stop, p.icon AS icon, " +
+            "c.id AS channelId, COALESCE(t.name, c.name) AS channelName, c.tagCountry AS country, COALESCE(t.spotAll, 99) AS spot " +
+            // (Channels first: only the few with catch-up are looked through.)
+            "FROM channels c CROSS JOIN programmes p ON p.playlistId = c.playlistId AND p.channelEpgId = c.epgId LEFT JOIN tidy_channels t ON t.channelId = c.id " +
+            "WHERE c.catchupDays > 0 AND c.epgId IS NOT NULL AND p.start > :now - c.catchupDays * 86400000 AND p.start > :from - 43200000 AND p.start <= :to AND p.stop >= :from AND p.stop <= :now " +
+            "AND p.stop - p.start >= :least AND (:a = '' OR p.title LIKE '%' || :a || '%' OR p.description LIKE '%' || :a || '%' OR (:b <> '' AND p.title LIKE '%' || :b || '%'))",
+    )
+    suspend fun pastBetween(from: Long, to: Long, least: Long, a: String, b: String, now: Long): List<PastShow>
 
     @Query("SELECT COUNT(*) FROM programmes WHERE playlistId = :playlistId")
     suspend fun count(playlistId: Long): Int

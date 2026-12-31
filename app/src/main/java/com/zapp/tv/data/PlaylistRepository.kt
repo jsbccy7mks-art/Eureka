@@ -386,6 +386,39 @@ class PlaylistRepository(
         return picked.sortedBy { kotlin.math.abs(it.start - start) }.distinctBy { it.channelId }.take(6)
     }
 
+    // ------------------------------------------------------------------ sport to watch again
+
+    suspend fun hasCatchup(): Boolean = db.channelDao().anyCatchup()
+
+    suspend fun pastHighlights(now: Long): List<PastShow> = db.programmeDao().pastHighlights(now)
+
+    /**
+     * The whole of a match or fight that's over, from catch-up. By what the guide said was on the channels that have it;
+     * failing that, on another version of a channel it was found on ([seen]), which may have catch-up where that one doesn't.
+     */
+    suspend fun wholeOf(e: SportEvent, seen: List<ProgrammeHit>, now: Long): SportReplay? {
+        if (!e.timed) return null
+        val shows = if (e.fight) {
+            val pair = if (e.home != null && e.away != null) e.home to e.away else Sports.fighters(e.title)
+            val name = listOfNotNull(pair?.first, pair?.second).mapNotNull { Sports.surname(it) }.firstOrNull()
+            val event = Sports.fightEventName(e.title)?.trim()?.takeIf { it.length >= 5 && it.any(Char::isDigit) }
+            if (name == null && event == null) emptyList()
+            else db.programmeDao().pastBetween(e.start - 2 * HOUR, e.start + 5 * HOUR, HOUR, name ?: event!!, event.orEmpty(), now)
+        } else {
+            // On at kick-off and for most of an hour after it.
+            db.programmeDao().pastBetween(e.start + 50 * 60_000L, e.start + 15 * 60_000L, 45 * 60_000L, "", "", now)
+        }
+        Highlights.whole(shows, e, now)?.let { return it }
+        for (h in seen) {
+            if (h.stop > now) continue
+            val look = db.tidyDao().byId(h.channelId)?.look ?: continue
+            val c = (db.channelDao().get(h.channelId)?.takeIf { it.catchupDays > 0 } ?: db.tidyDao().withCatchup(look))?.takeIf { canCatchUp(it, h.start, h.stop, now) } ?: continue
+            val show = PastShow(h.programmeId, c.playlistId, c.epgId.orEmpty(), h.title, null, h.start, h.stop, h.icon, c.id, db.tidyDao().byId(c.id)?.name ?: c.name, c.tagCountry, 0)
+            return SportReplay(if (!e.fight) "football" else e.league.orEmpty().lowercase(), e.league ?: e.sport, e.title, null, e, false, show)
+        }
+        return null
+    }
+
     /** Guide channels: everything in the list, or only channels with a programme on now. */
     fun guideChannels(scope: Scope, liveOnly: Boolean, sort: Int = ChannelSort.NUMBER): Flow<PagingData<ChannelRow>> {
         if (!liveOnly || scope.special) return channels(scope, sort)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.146
+
+**Watch sport again, from your channels' catch-up.**
+
+- **New: a Highlights row on the Sports page.** Highlights shown in the last few days for the leagues, teams and fights you follow, on channels that have catch-up. OK plays one from its start. Each is there once, from the best channel that has it, and there are no scores on the cards.
+- **Results can be watched again.** OK on a match or fight that's over offers its highlights or the whole of it, whichever catch-up has. It used to open the channel live.
+- If the version of a channel a match was on has no catch-up, Axon uses another version that does, from any of your playlists.
+- Under-18, reserve and women's matches of the same clubs, old seasons and "classic" games aren't mistaken for the match you want.
+
 ## 0.99.145
 
 **The same channel has the same guide in every playlist.**

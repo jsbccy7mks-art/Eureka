@@ -473,6 +473,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                 refreshGoals()
                 refreshListed(force)
                 matchGuide()
+                if (pastShows != null) refreshHighlights()
             } finally {
                 fixturesLoading = false
             }
@@ -587,6 +588,67 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         return hits
     }
 
+    // ---- sport to watch again
+
+    /** Highlights of what you follow that catch-up still has, newest first. */
+    var highlights by mutableStateOf<List<com.zapp.tv.data.SportReplay>>(emptyList())
+        private set
+    private var pastShows: List<com.zapp.tv.data.PastShow>? = null
+    private var pastShowsAt = 0L
+    private var highlightsJob: kotlinx.coroutines.Job? = null
+    private var highlightsAgain = false
+
+    /** Looks for highlights again. The guide is only gone through every ten minutes, or when it's new ([fresh]); called when the Sports page opens. */
+    fun refreshHighlights(fresh: Boolean = false) {
+        if (fresh) pastShowsAt = 0L
+        highlightsAgain = true
+        if (highlightsJob?.isActive == true) return
+        highlightsJob = viewModelScope.launch {
+            while (highlightsAgain) {
+                highlightsAgain = false
+                val now = System.currentTimeMillis()
+                val teams = sports.followed().map { it.name }
+                val leagues = football.followed()
+                val fightIds = sports.followedFights()
+                if (teams.isEmpty() && leagues.isEmpty() && fightIds.isEmpty()) {
+                    highlights = emptyList()
+                    continue
+                }
+                val events = fixtures + fights
+                try {
+                    val shows = pastShows?.takeIf { now - pastShowsAt < 10 * 60_000L }
+                        ?: withContext(Dispatchers.IO) { repo.pastHighlights(now) }.also { pastShows = it; pastShowsAt = now }
+                    highlights = withContext(Dispatchers.Default) { com.zapp.tv.data.Highlights.pick(shows, events, teams, leagues, fightIds, now) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Without them the page is as it was.
+                }
+            }
+        }
+    }
+
+    /** What catch-up has of a match or fight that's over: its highlights, then the whole of it. */
+    suspend fun replaysOf(e: com.zapp.tv.data.SportEvent): List<com.zapp.tv.data.SportReplay> {
+        val now = System.currentTimeMillis()
+        val short = highlights.firstOrNull { it.event?.id == e.id }
+        val whole = try {
+            withContext(Dispatchers.IO) { repo.wholeOf(e, guideMatches.found[e.id]?.hits.orEmpty(), now) }
+        } catch (x: CancellationException) {
+            throw x
+        } catch (x: Exception) {
+            null
+        }
+        return listOfNotNull(short, whole)
+    }
+
+    /** Why there's nothing to watch again of a match that's over. */
+    suspend fun noReplay(e: com.zapp.tv.data.SportEvent): String =
+        if (!repo.hasCatchup()) "None of your channels have catch-up, so ${e.title} can't be watched again" else "Your catch-up channels don't have ${e.title}"
+
+    /** The channel a replay is on, as long as the provider still has it. */
+    suspend fun replayChannel(r: com.zapp.tv.data.SportReplay): Channel? = repo.channel(r.show.channelId)?.takeIf { repo.canCatchUp(it, r.show.start, r.show.stop) }
+
     private var matchJob: kotlinx.coroutines.Job? = null
     private var matchAgain = false
 
@@ -628,6 +690,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     private suspend fun guideChanged() {
         guideMatchesLoaded.join()
         guideMatches = guideMatches.copy(guideAt = System.currentTimeMillis())
+        if (pastShows != null) refreshHighlights(fresh = true)
         refreshSports()
         matchGuide()
     }

@@ -93,6 +93,10 @@ interface TidyDao {
     )
     suspend fun sources(): List<TidySource>
 
+    /** The best version of a channel that has catch-up, in any playlist. */
+    @Query("SELECT c.* FROM tidy_channels t INNER JOIN channels c ON c.id = t.channelId WHERE t.look = :look AND c.catchupDays > 0 ORDER BY t.spotAll LIMIT 1")
+    suspend fun withCatchup(look: String): Channel?
+
     @Query("SELECT channelId AS id, look, spot FROM tidy_channels WHERE playlistId = :playlistId ORDER BY spot")
     suspend fun looks(playlistId: Long): List<TidyLook>
 

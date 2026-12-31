@@ -911,7 +911,7 @@ fun ZappRoot(vm: AppViewModel) {
                                                 onOpen = { openFromProvider(it) },
                                             )
                                         }
-                                        "sports" -> SportsScreen(vm, tick, showHeader = false) { c -> watchChannel(c) }
+                                        "sports" -> SportsScreen(vm, tick, showHeader = false, onReplay = { c, p -> playCatchUpOn(c, p) }) { c -> watchChannel(c) }
                                         "playlists" -> LivePlaylists(
                                             vm = vm,
                                             onForm = { form = it },

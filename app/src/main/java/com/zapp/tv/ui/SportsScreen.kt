@@ -57,6 +57,7 @@ import com.zapp.tv.data.Channel
 import com.zapp.tv.data.ProgrammeHit
 import com.zapp.tv.data.WhereOn
 import com.zapp.tv.data.SportEvent
+import com.zapp.tv.data.SportReplay
 import com.zapp.tv.data.SportTeam
 import kotlinx.coroutines.launch
 
@@ -65,13 +66,17 @@ import kotlinx.coroutines.launch
  * found in your TV guide; OK plays the channel it's on.
  */
 @Composable
-fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, onPlay: (Channel) -> Unit) {
-    LaunchedEffect(Unit) { vm.refreshSports() }
+fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, onReplay: (Channel, com.zapp.tv.data.Programme) -> Unit = { _, _ -> }, onPlay: (Channel) -> Unit) {
+    LaunchedEffect(Unit) {
+        vm.refreshSports()
+        vm.refreshHighlights()
+    }
     val scope = rememberCoroutineScope()
     val now = rememberNow(30_000)
     val timeFormat = rememberTimeFormat()
     var managing by remember { mutableStateOf(false) }
     var choose by remember { mutableStateOf<Pair<SportEvent, List<ProgrammeHit>>?>(null) }
+    var again by remember { mutableStateOf<Pair<SportEvent, List<SportReplay>>?>(null) }
     val first = remember { FocusRequester() }
     var handled by remember { mutableIntStateOf(focusTick) }
     LaunchedEffect(focusTick, vm.fixtures.isEmpty(), vm.fights.isEmpty()) {
@@ -101,7 +106,25 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
         }
     }
 
+    fun replay(r: SportReplay) = scope.launch {
+        val c = vm.replayChannel(r)
+        if (c == null) vm.showToast("${r.show.channelName} doesn't have that any more") else onReplay(c, r.programme())
+    }
+
     fun watch(e: SportEvent) = scope.launch {
+        // Over: its highlights or the whole of it, from catch-up.
+        if (e.finished && !e.liveAt(now)) {
+            val found = vm.replaysOf(e)
+            when (found.size) {
+                0 -> vm.showToast(vm.noReplay(e))
+                1 -> {
+                    vm.showToast(if (found[0].highlights) "Highlights, from ${found[0].show.channelName}" else "The whole ${if (e.fight) "event" else "match"}, from ${found[0].show.channelName}")
+                    replay(found[0])
+                }
+                else -> again = e to found
+            }
+            return@launch
+        }
         val hits = vm.channelsFor(e)
         when {
             hits.isEmpty() -> vm.showToast(whereToast(e, vm.whereOn(e), now, timeFormat) ?: if (e.start > now) "${e.title} isn't in your TV guide yet" else "Couldn't find ${e.title} in your TV guide")
@@ -159,6 +182,8 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
     val slides = remember(all, now / 60_000, teams, fightsOnAir, liveFights) {
         heroSlides(all.filterNot { it.off }, teams, now, fightsOnAir.filter { f -> liveFights.any { it.id == f.id } })
     }
+    val replays = remember(vm.highlights, sportNow) { vm.highlights.filter { sportNow == "all" || it.sport == sportNow } }
+    val replayable = remember(vm.highlights) { vm.highlights.mapNotNullTo(HashSet()) { it.event?.id } }
     val slideIds = remember(slides) { slides.map { it.id }.toSet() }
     val groups = remember(all, now / 60_000) { dayGroups(all.filterNot { it.off }, now) }
     val fightRows = remember(fights, now / 60_000, slideIds) { fightGroups(fights.filterNot { it.off }, now, slideIds) }
@@ -167,6 +192,27 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
     val nothingFollowed = teams.isEmpty() && followedLeagues.isEmpty() && vm.followedFights.isEmpty()
     val leagueNames = followedLeagues.mapNotNull { c -> com.zapp.tv.data.FootballData.COMPETITIONS.firstOrNull { it.code == c }?.name } +
         com.zapp.tv.data.Sports.FIGHT_SPORTS.filter { it.id in vm.followedFights }.map { it.name }
+
+    // Under what's on today, above the days to come.
+    fun androidx.compose.foundation.lazy.LazyListScope.highlightsRow() {
+        if (replays.isEmpty()) return
+        item(key = "highlights") {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel("HIGHLIGHTS")
+                    Spacer(Modifier.width(10.dp))
+                    Text("from your catch-up channels", color = ZappColors.Faint, fontSize = TextSize.Tag, modifier = Modifier.padding(bottom = 10.dp))
+                }
+                val memory = rememberFocusMemory(startAtFirst = true)
+                TvRow(Modifier.restoreFocus(memory), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(replays, key = { it.key }) { r ->
+                        ReplayCard(r, now, SportsCardWidth, Modifier.rememberFocus(memory, r.key)) { replay(r) }
+                    }
+                }
+            }
+        }
+    }
+    val today = groups.firstOrNull()?.first == "Today"
 
     TvColumn(
         Modifier.fillMaxSize(),
@@ -225,6 +271,7 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                 HeroSlider(vm, slides, now, timeFormat, first) { watch(it) }
             }
         }
+        if (!today) highlightsRow()
         groups.forEach { (label, events) ->
             item(key = "g:$label") {
                 Column {
@@ -242,11 +289,13 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                                 services = vm.sportsServices,
                                 modifier = Modifier.rememberFocus(memory, e.id),
                                 requester = if (e.id == firstId) first else null,
+                                replay = e.id in replayable,
                             ) { watch(e) }
                         }
                     }
                 }
             }
+            if (label == "Today") highlightsRow()
         }
         if (sportNow != "football" && vm.followedFights.isNotEmpty() && (fightRows.isNotEmpty() || !vm.sports.hasOwnKey)) {
             item(key = "fights") {
@@ -290,7 +339,7 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                 }
             }
         }
-        if (!nothingFollowed && groups.isEmpty() && fightRows.isEmpty() && !vm.fixturesLoading) {
+        if (!nothingFollowed && groups.isEmpty() && fightRows.isEmpty() && replays.isEmpty() && !vm.fixturesLoading) {
             item(key = "none") {
                 Text(
                     "No matches found for what you follow right now.",
@@ -298,6 +347,13 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                     fontSize = TextSize.Body,
                 )
             }
+        }
+    }
+
+    again?.let { (e, found) ->
+        ReplayChooser(e, found, onDismiss = { again = null }) { r ->
+            again = null
+            replay(r)
         }
     }
 
@@ -328,6 +384,105 @@ fun SportsScreen(vm: AppViewModel, focusTick: Int, showHeader: Boolean = true, o
                     }
                 }
             }
+        }
+    }
+}
+
+/** A match that's over: its highlights or the whole of it. */
+@Composable
+private fun ReplayChooser(e: SportEvent, found: List<SportReplay>, onDismiss: () -> Unit, onPick: (SportReplay) -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        DialogBlurBehind()
+        val f = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(60)
+            f.tryRequest()
+        }
+        Column(
+            Modifier.wrapFocus().width(440.dp).clip(Shapes.Panel).background(ZappColors.Panel).padding(horizontal = 14.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(e.title, fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp))
+            Text("Watch again with catch-up", color = ZappColors.Faint, fontSize = TextSize.Small, modifier = Modifier.padding(horizontal = 10.dp))
+            Spacer(Modifier.height(8.dp))
+            found.forEachIndexed { i, r ->
+                MenuItem("▶", (if (r.highlights) "Highlights" else if (e.fight) "Full event" else "Full match") + "  ·  ${r.show.channelName}  ·  ${lengthLabel(r.minutes)}", if (i == 0) f else null) { onPick(r) }
+            }
+        }
+    }
+}
+
+private fun lengthLabel(minutes: Int): String = when {
+    minutes < 60 -> "$minutes min"
+    minutes % 60 == 0 -> "${minutes / 60} h"
+    else -> "${minutes / 60} h ${minutes % 60} min"
+}
+
+/**
+ * Something to watch again, as a match card without a score: the two clubs when it's of one match, otherwise the
+ * show's name on the sport's side of the card.
+ */
+@Composable
+internal fun ReplayCard(r: SportReplay, now: Long, width: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val height = width / WideAspect
+    val k = width / 208.dp
+    val e = r.event?.takeIf { it.home != null && it.away != null }
+    val clubs = e != null && !e.fight
+    val base = when (r.sport) {
+        "ufc" -> Color(0xFF5E1A26)
+        "boxing" -> Color(0xFF5C4614)
+        else -> androidx.compose.ui.graphics.lerp(ZappColors.Brand1, Color.Black, 0.55f)
+    }
+    val left = if (clubs) sideColor(rememberCrestColor(e!!.homeBadge), Color(0xFF262A34)) else base
+    val right = if (clubs) sideColor(rememberCrestColor(e!!.awayBadge), Color(0xFF1D2029)) else HomeCardBase
+    FocusSurface(
+        onClick = onClick,
+        modifier = modifier.width(width).height(height),
+        shape = RoundedCornerShape(10.dp),
+        focusScale = 1f,
+        restColor = HomeCardBase,
+        focusColor = HomeCardBase,
+        ring = true,
+        ringCorner = 10.dp,
+    ) {
+        Box(Modifier.fillMaxSize().clip(LeftHalf).background(left))
+        Box(Modifier.fillMaxSize().clip(RightHalf).background(right))
+        if (clubs) {
+            CrestMark(e!!.homeBadge, height * 1.05f, Alignment.TopStart, x = -(height * 0.22f), y = -(height * 0.18f))
+            CrestMark(e.awayBadge, height * 1.05f, Alignment.BottomEnd, x = height * 0.22f, y = height * 0.22f)
+        }
+        Column(Modifier.fillMaxSize().padding(horizontal = 10.dp * k, vertical = 7.dp * k)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(r.label.uppercase(), color = Color.White.copy(alpha = 0.72f), fontSize = TextSize.Tag, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(lengthLabel(r.minutes), color = Color.White.copy(alpha = 0.72f), fontSize = TextSize.Tag, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+            Spacer(Modifier.weight(1f))
+            if (e != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (clubs) HomeSide(e.homeBadge, e.home!!, 30.dp * k, Modifier.weight(1f)) else HomeFighter(e.home!!, k, Modifier.weight(1f))
+                    Box(Modifier.width(44.dp * k), contentAlignment = Alignment.Center) { ActIcon(Act.Play, Color.White, 20.dp * k) }
+                    if (clubs) HomeSide(e.awayBadge, e.away!!, 30.dp * k, Modifier.weight(1f)) else HomeFighter(e.away!!, k, Modifier.weight(1f))
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ActIcon(Act.Play, Color.White, 18.dp * k)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(r.title, color = Color.White, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, maxLines = if (r.detail == null) 2 else 1, overflow = TextOverflow.Ellipsis)
+                        if (r.detail != null) Text(r.detail, color = Color.White.copy(alpha = 0.8f), fontSize = TextSize.Tag, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                "${r.show.channelName}  ·  ${dayLabel(r.show.start, now)}",
+                color = Color.White.copy(alpha = 0.7f),
+                fontSize = TextSize.Tag,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -945,6 +1100,8 @@ fun HomeMatchCard(
     services: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
     requester: FocusRequester? = null,
+    /** Over, and catch-up has its highlights. */
+    replay: Boolean = false,
     onClick: () -> Unit,
 ) {
     val k = width / 208.dp
@@ -1002,10 +1159,11 @@ fun HomeMatchCard(
             Text(
                 when {
                     !e.finished && (hit != null || where != null) -> cardWhere(hit, where, services)
+                    e.finished && replay -> "Highlights  ·  ${dayLabel(e.start, now)}"
                     e.finished -> "Full time  ·  ${dayLabel(e.start, now)}"
                     else -> "Not in your guide yet"
                 },
-                color = Color.White.copy(alpha = if (!e.finished && (hit != null || where?.confirmed == true || where?.onYours(services) == true)) 0.85f else 0.55f),
+                color = Color.White.copy(alpha = if (replay || !e.finished && (hit != null || where?.confirmed == true || where?.onYours(services) == true)) 0.85f else 0.55f),
                 fontSize = TextSize.Tag,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
