@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.150
+
+**A new look for what to watch next,** at the end of a film or series, to match the details page in every theme.
+
+- **What's next is on the left:** a dark, neutral side with a smaller logo, the facts on one white line, three lines of the story, and matching Play and Details buttons.
+- **What you just watched is on the right:** the credits, with "How was it?" under them.
+- **All the suggestions are in a row along the bottom.** Going along it changes the page above. OK opens a title's details page, and Up goes to its Play.
+- The picture is TMDB's best one, in full size, with the trailer playing quietly behind as before.
+
 ## 0.99.149
 
 **What to watch next, at the end of a film or series.**

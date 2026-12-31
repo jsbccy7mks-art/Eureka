@@ -2283,7 +2283,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Something to watch next, with why it's suggested. */
-    data class Suggestion(val meta: MetaPreview, val reason: String, val trailer: String?)
+    data class Suggestion(val meta: MetaPreview, val reason: String, val trailer: String?, val runtime: String? = null, /** TMDB's best picture for it. */ val backdrop: String? = null)
 
     /**
      * After a film (or the latest episode of a series): the next film in its collection if you
@@ -2313,7 +2313,9 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         return kotlinx.coroutines.coroutineScope {
             out.map { (id, reason, type) ->
                 async {
-                    runCatching { meta(type, id) }.getOrNull()?.let { m -> Suggestion(m.preview, reason, m.trailerYoutube) }
+                    runCatching { meta(type, id) }.getOrNull()?.let { m ->
+                        Suggestion(m.preview, reason, m.trailerYoutube, m.runtime, runCatching { tmdb.details(id, type) }.getOrNull()?.backdrop)
+                    }
                 }
             }.awaitAll().filterNotNull()
         }

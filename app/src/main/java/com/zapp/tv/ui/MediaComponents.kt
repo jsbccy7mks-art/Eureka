@@ -1144,6 +1144,8 @@ fun RatingButtons(
     first: androidx.compose.ui.focus.FocusRequester? = null,
     /** Which of the three [first] goes on (0 thumbs down, 1 thumbs up, 2 the heart). */
     firstIndex: Int = 0,
+    /** Something more for each of the three (where the remote goes from it, say). */
+    each: (Int) -> Modifier = { Modifier },
     onRate: (com.zapp.tv.data.Rating?) -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1151,7 +1153,7 @@ fun RatingButtons(
             val on = current == r
             FocusSurface(
                 onClick = { onRate(if (on) null else r) },
-                modifier = Modifier.size(size),
+                modifier = each(i).size(size),
                 focusRequester = if (i == firstIndex) first else null,
                 shape = RoundedCornerShape(50),
                 focusScale = 1.2f,

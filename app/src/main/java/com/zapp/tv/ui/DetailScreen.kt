@@ -130,10 +130,10 @@ private fun runtimeMinutes(runtime: String?): Int? =
     runtime?.let { Regex("""(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }?.takeIf { it in 1..600 }
 
 /** What the page's words sit on, whatever the theme: its own background, taken most of the way to black. */
-private val Ink: Color get() = androidx.compose.ui.graphics.lerp(ZappColors.Bg, Color.Black, 0.65f)
+internal val Ink: Color get() = androidx.compose.ui.graphics.lerp(ZappColors.Bg, Color.Black, 0.65f)
 
 /** The small capitals (who made it, the season, the way down): soft white in every theme, so they read over any picture. */
-private val SoftWhite = Color(0xB8F1F2F6)
+internal val SoftWhite = Color(0xB8F1F2F6)
 
 // The page's buttons: all one height, shape and fill in every theme; Play is the bright one.
 private val ActionHeight: androidx.compose.ui.unit.Dp get() = if (LookState.look == Look.Cinema) 36.dp else 40.dp
@@ -161,9 +161,9 @@ private fun IconAction(symbol: String, onClick: () -> Unit) {
 
 /** One with a word on it (Trailer). */
 @Composable
-private fun TextAction(label: String, onClick: () -> Unit) {
+internal fun TextAction(label: String, requester: FocusRequester? = null, onClick: () -> Unit) {
     val cinema = LookState.look == Look.Cinema
-    FocusSurface(onClick = onClick, modifier = Modifier.testTag(ACTION_TAG).height(ActionHeight), shape = ActionShape, restColor = ActionFill, focusScale = 1.03f) { focused ->
+    FocusSurface(onClick = onClick, focusRequester = requester, modifier = Modifier.testTag(ACTION_TAG).height(ActionHeight), shape = ActionShape, restColor = ActionFill, focusScale = 1.03f) { focused ->
         Box(Modifier.fillMaxHeight().padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
             Text(
                 if (cinema) label.uppercase() else label,
@@ -192,7 +192,7 @@ private fun CastNames(names: List<String>, modifier: Modifier) {
 
 /** The title's picture at once in a size that loads quickly, then TMDB's full-size copy laid over it. */
 @Composable
-private fun SharpArt(url: String, onError: () -> Unit, modifier: Modifier) {
+internal fun SharpArt(url: String, onError: () -> Unit, modifier: Modifier) {
     var plain by remember(url) { mutableStateOf(false) }
     val quick = if (plain) url else hiRes(url) ?: url
     Box(modifier) {
@@ -1933,7 +1933,7 @@ private fun CreditLine(label: String, value: String?) {
 
 /** The main action: a play triangle, the label, and how far you got when resuming. */
 @Composable
-private fun PlayButton(label: String, progress: WatchProgress?, requester: FocusRequester, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun PlayButton(label: String, progress: WatchProgress?, requester: FocusRequester, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     FocusSurface(
         onClick = onClick,
         onLongClick = onLongClick,

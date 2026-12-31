@@ -700,8 +700,8 @@ fun VodPlayer(
         if (!(endScreen && ended)) FullscreenVideo(
             playback = playback,
             modifier = if (endScreen) {
-                // Top right: the suggestion's story and buttons run along the bottom, and would sit under it.
-                Modifier.align(Alignment.TopEnd).padding(end = 56.dp, top = 40.dp).size(EndMiniWidth, EndMiniHeight)
+                // Top right, with "How was it?" under it (see PostPlayPage).
+                Modifier.align(Alignment.TopEnd).padding(end = EndMiniEnd, top = EndMiniTop).size(EndMiniWidth, EndMiniHeight)
             } else when (playback.pictureMode) {
                 // Fill: cover the screen, cropping the edges (the parts off-screen are simply not seen).
                 1 -> if (playback.aspect > sw / sh) {
@@ -721,7 +721,7 @@ fun VodPlayer(
                 focus = endMiniFocus,
                 playFocus = endPlayFocus,
                 rateFocus = endRateFocus,
-                modifier = Modifier.align(Alignment.TopEnd).padding(end = 56.dp, top = 40.dp).size(EndMiniWidth, EndMiniHeight),
+                modifier = Modifier.align(Alignment.TopEnd).padding(end = EndMiniEnd, top = EndMiniTop).size(EndMiniWidth, EndMiniHeight),
             ) {
                 endScreen = false
                 endDismissed = true
