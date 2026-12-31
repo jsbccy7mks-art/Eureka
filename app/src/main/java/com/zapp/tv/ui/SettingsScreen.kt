@@ -313,6 +313,18 @@ private fun LiveSettingsPane(vm: AppViewModel, playback: Playback) {
                 value = SettingValue.Toggle(vm.settings.liveRewind),
                 onClick = { vm.settings.liveRewind = !vm.settings.liveRewind },
             )
+            val system = (androidx.compose.ui.platform.LocalContext.current as? android.app.Activity)?.let { DisplayMatch.systemPreference(it) }
+            SettingRow(
+                title = "Match frame rate",
+                body = "Puts your TV on 50 Hz for channels that need it (most UK ones), so football and slow pans move evenly, and back when you leave Live TV." +
+                    when (system) {
+                        0 -> " Your box blocks this: set Display & Sound, Advanced display settings, Match content frame rate to Always."
+                        1 -> " Your box only allows seamless switches: set Match content frame rate to Always in its settings."
+                        else -> " The screen may go black for a moment when it changes."
+                    },
+                value = SettingValue.Toggle(vm.settings.liveMatchRate),
+                onClick = { vm.settings.liveMatchRate = !vm.settings.liveMatchRate },
+            )
             SettingRow(
                 title = "Channel previews",
                 body = "Plays a channel in the corner of Live TV (OK to preview it, OK again for full screen; it keeps playing while you look through the list) and the channel you rest on in the Home header.",

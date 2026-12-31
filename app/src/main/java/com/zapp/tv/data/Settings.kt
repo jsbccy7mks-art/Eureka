@@ -56,6 +56,15 @@ class Settings(context: Context) {
         get() = prefs.getInt("guideRules", 0)
         set(value) = prefs.edit().putInt("guideRules", value).apply()
 
+    /** Live TV: the TV goes to a refresh rate that suits the channel (50 Hz for UK ones). */
+    private val liveMatchRateState = mutableStateOf(prefs.getBoolean("liveMatchRate", true))
+    var liveMatchRate: Boolean
+        get() = liveMatchRateState.value
+        set(value) {
+            liveMatchRateState.value = value
+            prefs.edit().putBoolean("liveMatchRate", value).apply()
+        }
+
     /** Recently watched at the top of the channel lists. (What you last watched is remembered either way, to open on it.) */
     private val recentListState = mutableStateOf(prefs.getBoolean("recentList", true))
     var recentList: Boolean

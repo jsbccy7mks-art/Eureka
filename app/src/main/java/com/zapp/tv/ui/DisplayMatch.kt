@@ -152,6 +152,7 @@ object DisplayMatch {
         attrs.preferredDisplayModeId = chosen.modeId
         activity.window.attributes = attrs
         applied = true
+        live = false
         note = "${chosen.physicalWidth} × ${chosen.physicalHeight}  ·  " + String.format(java.util.Locale.UK, "%.3f", chosen.refreshRate).trimEnd('0').trimEnd('.') + " Hz"
         return chosen
     }
@@ -173,8 +174,58 @@ object DisplayMatch {
         return fit + multiple
     }
 
+    // ------------------------------------------------------------------ live TV
+
+    /** The rate was changed for a channel (rather than a film): it goes back when you leave Live TV. */
+    var live = false
+        private set
+
+    /** Whether each picture of a channel is shown the same number of times. (59.94 and 60 are as good as each other here.) */
+    internal fun suits(refresh: Float, fps: Float): Boolean {
+        if (fps < 1f) return true
+        val k = (refresh / fps).roundToInt().coerceAtLeast(1)
+        return abs(refresh - fps * k) < fps * k * 0.002f
+    }
+
+    /**
+     * The refresh rate to go to for a channel, or null to stay: only when it doesn't suit the one the TV is on ([now]),
+     * and then the TV's [own] if that does. Never below 47 Hz, where the menus over the picture would be jerky.
+     */
+    internal fun liveRate(now: Float, own: Float, rates: List<Float>, fps: Float): Float? = when {
+        suits(now, fps) -> null
+        suits(own, fps) -> own
+        else -> rates.filter { it >= 47f && suits(it, fps) }.minByOrNull { it }
+    }
+
+    /** Puts the TV on a rate that suits a channel, if the one it's on doesn't and it has one. */
+    fun matchLive(activity: Activity, fps: Float) {
+        val d = display(activity) ?: return
+        val modes = d.supportedModes ?: return
+        val own = original ?: d.mode
+        val same = modes.filter { it.physicalHeight == own.physicalHeight && it.physicalWidth == own.physicalWidth }
+        val to = liveRate(d.mode.refreshRate, own.refreshRate, same.map { it.refreshRate }, fps) ?: return
+        if (to == own.refreshRate) {
+            reset(activity)
+            return
+        }
+        val chosen = same.firstOrNull { it.refreshRate == to } ?: return
+        original = own
+        val attrs = activity.window.attributes
+        attrs.preferredDisplayModeId = chosen.modeId
+        activity.window.attributes = attrs
+        applied = true
+        live = true
+    }
+
+    /** From a replay to its channel: the rate stays for now, and is the channel's to put back. */
+    fun handToLive() {
+        live = applied
+        matchedVideo = null
+    }
+
     /** Back to how the TV was. */
     fun reset(activity: Activity) {
+        live = false
         if (!applied) return
         val attrs = activity.window.attributes
         attrs.preferredDisplayModeId = original?.modeId ?: 0

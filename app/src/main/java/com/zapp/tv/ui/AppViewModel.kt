@@ -211,6 +211,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         viewModelScope.launch { if (repo.tidy.sawPicture(channel, height)) settings.tidyMade = 0 }
     }
 
+    suspend fun rateOf(channel: Channel): Float? = repo.tidy.rateOf(channel)
+
+    suspend fun sawRate(channel: Channel, fps: Float) = repo.tidy.sawRate(channel, fps)
+
     /** How channel lists are ordered (Settings, Live TV): number, name or your own order. */
     private val sortFlow = MutableStateFlow(settings.channelSort)
     val channelSort: StateFlow<Int> = sortFlow

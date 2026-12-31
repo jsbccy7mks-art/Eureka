@@ -19,6 +19,8 @@ class TidyList(private val db: AppDatabase) {
         const val PICK = "pick"
         /** The height of the picture a version turned out to have. */
         const val SEEN = "seen"
+        /** How many pictures a second a channel turned out to have. */
+        const val RATE = "rate"
         const val FAILED_FOR = 10 * 60_000L
     }
 
@@ -203,6 +205,13 @@ class TidyList(private val db: AppDatabase) {
         if (prefs.get(channel.playlistId, SEEN, channel.streamUrl)?.position?.toInt() == height) return false
         prefs.put(listOf(LivePref(channel.playlistId, SEEN, channel.streamUrl, position = height.toDouble())))
         return true
+    }
+
+    /** How many pictures a second [channel] has, if it has been watched before. */
+    suspend fun rateOf(channel: Channel): Float? = prefs.get(channel.playlistId, RATE, channel.streamUrl)?.position?.toFloat()
+
+    suspend fun sawRate(channel: Channel, fps: Float) {
+        if (rateOf(channel) != fps) prefs.put(listOf(LivePref(channel.playlistId, RATE, channel.streamUrl, position = fps.toDouble())))
     }
 
     /** Hides a channel with all its versions, or shows them again (then the list has to be made again: [build]). */

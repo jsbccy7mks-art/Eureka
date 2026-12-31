@@ -1027,6 +1027,12 @@ class Playback(
     /** Measures the frame rate of live channels from the frames themselves (their streams rarely say). */
     private val liveRate = LiveFrameRate()
 
+    /** Pictures a second of what's playing, timed as they come; null until there have been enough of them. */
+    val measuredFps: Float? get() = liveRate.fps
+
+    /** HDR or Dolby Vision is on the screen. */
+    val showsHdr: Boolean get() = dynamicRange() != null
+
     /** Watches how evenly frames reach the screen (Stream info); passes each on to [liveRate]. */
     private val pacing = FramePacing(liveRate)
 

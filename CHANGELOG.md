@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.99.148
+
+**Live TV at the right refresh rate.**
+
+- **New: Match frame rate for live TV** (Settings, Live TV, Watching). UK channels are 25 or 50 pictures a second, which doesn't divide evenly into 60 Hz, so football and slow pans looked slightly jerky. Full-screen channels now put the TV on 50 Hz when they need it.
+- It stays at 50 Hz from one channel to the next and in the channel list, so the screen doesn't blank each time, and goes back when you leave Live TV. American channels keep 60 Hz.
+- The screen may go black for a moment when it changes. It's on to begin with; turn it off if you don't like it. HDR channels are left as they are.
+
 ## 0.99.147
 
 **Smoother categories in Live TV.**

@@ -236,8 +236,11 @@ fun ZappRoot(vm: AppViewModel) {
         // TV was left on a blank screen, needing a restart, when the two came together).
         val sinceHdr = System.currentTimeMillis() - playback.letGoOfHdrAt
         kotlinx.coroutines.delay(if (sinceHdr in 0..3_000) (2_000 - sinceHdr).coerceAtLeast(300) else 300)
-        (context as? Activity)?.let { if (mvm.settings.frameRateMode == 2 || mvm.settings.matchResolution) DisplayMatch.reset(it) }
+        // (From a replay back to its channel, the channel says what it needs.)
+        if (playerOpen && mvm.settings.liveMatchRate && !mvm.settings.matchResolution) DisplayMatch.handToLive()
+        else (context as? Activity)?.let { if (!DisplayMatch.live && (mvm.settings.frameRateMode == 2 || mvm.settings.matchResolution)) DisplayMatch.reset(it) }
     }
+    LiveRateMatch(vm, playback, playerOpen, inLive = dest == Dest.Live, filmOn = filmOn)
     // Belt and braces: the moment a film or channel opens, every trailer and tune behind it is silenced.
     LaunchedEffect(TrailerGate.filmOpen) { if (TrailerGate.filmOpen) TrailerPlayers.hush() }
     LaunchedEffect(vodOpen, playerOpen, playback.channel) { if (vodOpen || playerOpen || playback.channel != null) music.pause() }
