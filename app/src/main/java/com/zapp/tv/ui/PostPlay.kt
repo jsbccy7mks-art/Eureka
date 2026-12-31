@@ -168,7 +168,8 @@ fun PostPlayPage(
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(end = EndMiniEnd, top = EndMiniTop + if (over) 0.dp else EndMiniHeight + 10.dp)
-                    .widthIn(min = EndMiniWidth, max = 440.dp)
+                    // As wide as the credits above it; by itself, as wide as the question.
+                    .then(if (over) Modifier.widthIn(max = 440.dp) else Modifier.width(EndMiniWidth))
                     .clip(lookShape(RoundedCornerShape(10.dp)))
                     .background(Ink.copy(alpha = 0.78f))
                     .padding(start = 14.dp, end = 8.dp, top = 3.dp, bottom = 3.dp)

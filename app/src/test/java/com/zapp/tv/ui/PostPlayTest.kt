@@ -218,7 +218,7 @@ class PostPlayTest {
                 if (need("IMDb 7.1").height > 50f) faults += "${look.label}: the facts take two lines"
                 val how = need("How was it?")
                 val credits = need("Credits")
-                if (how.top < (40 + 126) * 2 || how.left < credits.left - 40) faults += "${look.label}: rating at $how, credits at $credits"
+                if (how.top < (40 + 126) * 2 || how.left < (960 - 56 - 224) * 2 || how.left > credits.left + 40) faults += "${look.label}: rating at $how, credits at $credits"
                 // The cards end above the edge of the screen.
                 if (more.bottom + 80 * 2 > 1080f - 30f) faults += "${look.label}: the row is too low, $more"
                 var b: android.graphics.Bitmap? = null
