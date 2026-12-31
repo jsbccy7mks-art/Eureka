@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.147
+
+**Smoother categories in Live TV.**
+
+- **Moving through the categories is lighter.** A press used to put the whole page together again. Now only the highlight moves, and the channels change once you rest on a category.
+- **Opening a category is smoother.** The list takes its full width in one go and slides over, instead of laying out every word again in every frame.
+- **Logos appear without a letter flashing first** in the long lists. Channels whose logo won't load still show their letter.
+- **Big categories open sooner,** such as PPV and events: only the channels on screen are looked up in the guide first.
+- **Fixed: holding Back to open the channel in the corner.** It opened full screen, then closed again as you let go.
+
 ## 0.99.146
 
 **Watch sport again, from your channels' catch-up.**

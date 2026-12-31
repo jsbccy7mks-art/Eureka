@@ -847,7 +847,9 @@ fun LogoTile(
     /** Long lists: the logo is simply there once it's loaded, without fading in. */
     quick: Boolean = false,
 ) {
-    var loaded by remember(url) { mutableStateOf(false) }
+    // In a long list the letter is only for channels whose logo isn't there or won't load: showing it until each one
+    // had, every new list wrote and then wiped a dozen letters.
+    var loaded by remember(url) { mutableStateOf(quick && !url.isNullOrBlank()) }
     val context = LocalContext.current
     Box(
         modifier = modifier
@@ -869,7 +871,8 @@ fun LogoTile(
                 model = if (quick) remember(url) { coil3.request.ImageRequest.Builder(context).data(url).crossfade(false).build() } else url,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
-                onSuccess = { loaded = true },
+                onSuccess = { if (!loaded) loaded = true },
+                onError = { if (quick) loaded = false },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(size * 0.14f),

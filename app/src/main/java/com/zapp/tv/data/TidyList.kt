@@ -110,7 +110,8 @@ class TidyList(private val db: AppDatabase) {
     // ------------------------------------------------------------------ reading it
 
     fun paged(scope: Scope, sort: Int, onNow: Boolean) =
-        dao.paged(scope.fromPlaylist, scope.toPlaylist, scope.country.orEmpty(), scope.genre?.ordinal, System.currentTimeMillis(), sort, if (onNow) 1 else 0)
+        if (sort != ChannelSort.NAME) dao.pagedInOrder(scope.fromPlaylist, scope.toPlaylist, scope.country.orEmpty(), scope.genre?.ordinal, System.currentTimeMillis(), if (onNow) 1 else 0)
+        else dao.paged(scope.fromPlaylist, scope.toPlaylist, scope.country.orEmpty(), scope.genre?.ordinal, System.currentTimeMillis(), sort, if (onNow) 1 else 0)
 
     fun counts(playlistId: Long): Flow<List<TidyCount>> = dao.observeCounts(firstPlaylistOf(playlistId), lastPlaylistOf(playlistId))
 

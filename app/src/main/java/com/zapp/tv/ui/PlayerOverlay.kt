@@ -237,6 +237,7 @@ fun PlayerOverlay(
         delay(60)
         if (!holdsFocus) focus.tryRequest()
     }
+    val back = remember { BackPress() }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -244,8 +245,10 @@ fun PlayerOverlay(
             .onFocusChanged { holdsFocus = it.hasFocus }
             .onPreviewKeyEvent {
                 // Back with nothing open leaves the player, straight away, whatever else is on screen.
+                // (Only a press that began here: Back held in the channel list opens this, and is still down as it does.)
+                val pressed = back.onKey(it)
                 if (it.key == Key.Back && panel == PlayerPanel.None) {
-                    if (it.type == KeyEventType.KeyUp) onClose()
+                    if (pressed) onClose()
                     return@onPreviewKeyEvent true
                 }
                 // Play/pause works whatever is on screen.
@@ -1690,5 +1693,20 @@ private fun MiniGuide(vm: AppViewModel, channel: Channel, now: Long, timeFormat:
                 }
             }
         }
+    }
+}
+
+/** Back, pressed and let go in the same place: letting go of a press that began on the page before counts for nothing. */
+internal class BackPress {
+    private var began = false
+
+    /** True as a press that began here is let go. */
+    fun onKey(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
+        if (e.key != Key.Back) return false
+        if (e.type == KeyEventType.KeyDown) {
+            if (e.nativeKeyEvent.repeatCount == 0) began = true
+            return false
+        }
+        return began.also { began = false }
     }
 }

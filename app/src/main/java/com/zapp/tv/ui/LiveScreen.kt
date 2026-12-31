@@ -2,6 +2,7 @@
 
 package com.zapp.tv.ui
 
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,7 +46,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -75,6 +81,8 @@ private data class CategoryKey(val id: Long?)
 private val RowHeight = 50.dp
 private val WideRowHeight = 56.dp
 private val ChannelPivot = 181.dp // three wide rows down
+private val CategoriesWidth = 200.dp
+private val CategoriesGap = 18.dp
 
 @Composable
 fun LiveScreen(
@@ -169,11 +177,27 @@ fun LiveScreen(
         }
     }
 
-    // Moving through categories previews them after a short pause, so scrolling past never reloads.
-    LaunchedEffect(focusedCategory) {
-        val target = focusedCategory ?: return@LaunchedEffect
-        delay(260)
-        vm.selectCategory(target.id)
+    // Moving through categories previews them after a short pause, so scrolling past never reloads. (Followed from
+    // here rather than read by the page, which would be put together again at every step.)
+    LaunchedEffect(Unit) {
+        snapshotFlow { focusedCategory }.collectLatest { target ->
+            if (target == null) return@collectLatest
+            delay(260)
+            while (Motion.held) delay(60)
+            vm.selectCategory(target.id)
+        }
+    }
+
+    // The categories going away or coming back: the list gets its new width once, in one go, and only slides there.
+    // (Growing it a little every frame laid out every word in it every frame, which a TV box can't do in time.)
+    val slide = remember { mutableFloatStateOf(0f) }
+    val wasWide = remember { booleanArrayOf(wide) }
+    if (wasWide[0] != wide) {
+        wasWide[0] = wide
+        slide.floatValue = if (wide) 1f else -0.3f
+    }
+    LaunchedEffect(wide) {
+        if (slide.floatValue != 0f) animate(slide.floatValue, 0f, animationSpec = tween(220)) { v, _ -> slide.floatValue = v }
     }
 
     // A new list starts at its first channel.
@@ -291,16 +315,17 @@ fun LiveScreen(
             .fillMaxSize()
             .padding(start = 28.dp, end = 32.dp, bottom = 22.dp),
     ) {
+        Box(Modifier.weight(1f).fillMaxHeight()) {
         // ------------------------------------------------------------ categories
+        // Over the space the list leaves for them, so that coming and going they change nobody's size.
         androidx.compose.animation.AnimatedVisibility(
             visible = !wide,
-            enter = androidx.compose.animation.expandHorizontally(tween(220), expandFrom = Alignment.Start) + fadeIn(tween(200, delayMillis = 40)),
-            exit = androidx.compose.animation.shrinkHorizontally(tween(220), shrinkTowards = Alignment.Start) + fadeOut(tween(120)),
+            enter = androidx.compose.animation.slideInHorizontally(tween(220)) { -it / 3 } + fadeIn(tween(200, delayMillis = 40)),
+            exit = androidx.compose.animation.slideOutHorizontally(tween(220)) { -it / 3 } + fadeOut(tween(120)),
         ) {
-            Row {
                 Column(
                     Modifier
-                        .width(200.dp)
+                        .width(CategoriesWidth)
                         .fillMaxHeight()
                         .onFocusChanged {
                             categoriesFocused = it.hasFocus
@@ -332,15 +357,17 @@ fun LiveScreen(
                         onPick = { item -> openCategory(item.id) },
                     )
                 }
-                Spacer(Modifier.width(18.dp))
-            }
         }
 
         // ------------------------------------------------------------ channels
         Column(
             Modifier
-                .weight(1f)
-                .fillMaxHeight(),
+                .fillMaxSize()
+                // On its way it stays out of the preview beside it.
+                .drawWithContent { clipRect(left = -size.width, top = -size.height, bottom = size.height * 2) { this@drawWithContent.drawContent() } }
+                .padding(start = if (wide) 0.dp else CategoriesWidth + CategoriesGap)
+                .graphicsLayer { translationX = slide.floatValue * (CategoriesWidth + CategoriesGap).toPx() }
+                .testTag("channels"),
         ) {
             Row(
                 Modifier
@@ -408,6 +435,8 @@ fun LiveScreen(
                                 // channel playing in the corner full screen instead (nothing playing: it's just Back).
                                 Key.Back -> {
                                     if (e.type == KeyEventType.KeyDown) {
+                                        // (Let go in the player it opened, so that press ended there.)
+                                        if (e.nativeKeyEvent.repeatCount == 0) backHeld[0] = false
                                         val playing = playback.channel
                                         if (e.nativeKeyEvent.repeatCount > 0 && !backHeld[0] && playing != null) {
                                             backHeld[0] = true
@@ -496,6 +525,8 @@ fun LiveScreen(
                     )
                 }
             }
+        }
+
         }
 
         Spacer(Modifier.width(20.dp))

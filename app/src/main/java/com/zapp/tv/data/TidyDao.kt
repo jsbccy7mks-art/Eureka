@@ -130,6 +130,20 @@ interface TidyDao {
     )
     fun paged(fromPlaylist: Long, toPlaylist: Long, country: String, category: Int?, now: Long, sort: Int, onNow: Int): PagingSource<Int, ChannelRow>
 
+    /**
+     * The same in the list's own order, straight from its index: only the channels asked for are looked up in the guide.
+     * (Sorted by name, all of them have to be, before the first can be shown.)
+     */
+    @Query(
+        "SELECT c.id AS id, c.playlistId AS playlistId, c.categoryId AS categoryId, t.place AS number, t.name AS name, t.logo AS logo, c.streamUrl AS streamUrl, c.epgId AS epgId, " +
+            "c.catchupDays AS catchupDays, c.catchupSource AS catchupSource, c.tagCountry AS tagCountry, c.tagGenre AS tagGenre, c.tagQuality AS tagQuality, c.tagVersion AS tagVersion, " +
+            "c.ownEpgId AS ownEpgId, " + NOW_COLUMNS + ", " +
+            "EXISTS(SELECT 1 FROM favorites f WHERE f.playlistId = c.playlistId AND f.streamUrl = c.streamUrl) AS isFavorite " +
+            "FROM tidy_channels t INNER JOIN channels c ON c.id = t.channelId WHERE " + TIDY_SCOPE +
+            "AND (:onNow = 0 OR EXISTS(SELECT 1 FROM programmes p WHERE p.playlistId = c.playlistId AND p.channelEpgId = c.epgId AND p.start <= :now AND p.stop > :now)) ORDER BY t.category, t.place, c.id",
+    )
+    fun pagedInOrder(fromPlaylist: Long, toPlaylist: Long, country: String, category: Int?, now: Long, onNow: Int): PagingSource<Int, ChannelRow>
+
     @Query("SELECT c.id AS id, t.look AS look FROM tidy_channels t INNER JOIN channels c ON c.id = t.channelId WHERE " + TIDY_SCOPE + TIDY_ORDER)
     suspend fun order(fromPlaylist: Long, toPlaylist: Long, country: String, category: Int?, sort: Int): List<TidyOrder>
 
