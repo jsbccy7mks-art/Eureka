@@ -2,6 +2,7 @@ package com.zapp.tv.ui
 
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -276,10 +278,19 @@ class ThemeEditorTest {
     fun fromAppearanceAndBack() {
         s.theme = "sunset"
         val vm = AppViewModel(app)
-        show { AppearancePane(vm) {} }
+        val top = androidx.compose.ui.focus.FocusRequester()
+        show {
+            // Settings comes into a page from a spot at the top of it.
+            androidx.compose.foundation.layout.Column {
+                Box(Modifier.size(1.dp).focusRequester(top).focusable())
+                AppearancePane(vm) {}
+            }
+        }
+        rule.runOnUiThread { top.requestFocus() }
+        settle()
         var n = 0
         press(down)
-        while (at != "Edit your colours" && n++ < 14) press(down)
+        while (at != "Edit your colours" && n++ < 20) press(down)
         assertEquals("Edit your colours", at)
         press(ok)
         settle(600)

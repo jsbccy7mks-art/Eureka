@@ -147,6 +147,7 @@ private fun Chooser(s: Settings, part: ThemePart, first: FocusRequester, onLeave
     val chosen = parts[part]
     val colour = chosen ?: OwnTheme.now(part, ZappColors.palette)
     val main = part.group == ThemePart.First.group
+    val swatch = if (main) first else remember { FocusRequester() }
     var x by remember { mutableStateOf(OwnTheme.shade(part, colour)) }
     // Changed some other way (Automatic, Start again from): the sliders follow.
     LaunchedEffect(colour) { if (OwnTheme.colour(part, x) != colour) x = OwnTheme.shade(part, colour) }
@@ -173,7 +174,12 @@ private fun Chooser(s: Settings, part: ThemePart, first: FocusRequester, onLeave
             val follows = OwnTheme.follows(part, parts - part)
             FocusSurface(
                 onClick = { s.themeParts = s.themeParts - part },
-                modifier = Modifier.leaveLeft(onLeave),
+                // Down is to the first of the ready-made colours, not whichever is under it.
+                modifier = Modifier.leaveLeft(onLeave).onPreviewKeyEvent { e ->
+                    if (e.key != Key.DirectionDown) return@onPreviewKeyEvent false
+                    if (e.type == KeyEventType.KeyDown) swatch.tryRequest()
+                    true
+                },
                 focusRequester = first,
                 onFocusChange = { if (it) SettingsHelp.show(follows, "Lets this follow your other colours again.") },
                 selected = chosen == null,
@@ -195,7 +201,7 @@ private fun Chooser(s: Settings, part: ThemePart, first: FocusRequester, onLeave
                 FocusSurface(
                     onClick = { pick(c) },
                     modifier = (if (i == 0) Modifier.leaveLeft(onLeave) else Modifier).size(27.dp),
-                    focusRequester = if (main && r == 0 && i == 0) first else null,
+                    focusRequester = if (r == 0 && i == 0) swatch else null,
                     onFocusChange = { if (it) SettingsHelp.show(part.label, part.about) },
                     shape = CircleShape,
                     focusScale = 1.15f,
