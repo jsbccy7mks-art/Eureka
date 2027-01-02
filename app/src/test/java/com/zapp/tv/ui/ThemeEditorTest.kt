@@ -290,7 +290,11 @@ class ThemeEditorTest {
         settle()
         var n = 0
         press(down)
-        while (at != "Edit your colours" && n++ < 20) press(down)
+        while (at != "Edit your colours" && n++ < 20) {
+            // (The group it's in starts folded.)
+            if (at == "Style" && rect("Edit your colours") == null) press(ok)
+            press(down)
+        }
         assertEquals("Edit your colours", at)
         press(ok)
         settle(600)
