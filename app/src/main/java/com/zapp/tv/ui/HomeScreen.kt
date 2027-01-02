@@ -1322,7 +1322,7 @@ private fun KidsGrid(
     var finished by remember(id) { mutableStateOf(false) }
     LaunchedEffect(id, page) {
         val got = runCatching { load(page, items.size) }.getOrDefault(emptyList())
-        val more = got.filter { m -> items.none { it.id == m.id } }
+        val more = got.filter { m -> items.none { it.id == m.id } }.distinctBy { it.id }
         if (more.isEmpty() || page >= 40) finished = true
         items.addAll(more)
         loadedPage = page

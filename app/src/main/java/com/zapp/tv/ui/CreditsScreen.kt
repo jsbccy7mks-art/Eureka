@@ -178,7 +178,7 @@ fun CreditsScreen(
     val series = person?.credits?.count { it.item.type == "series" } ?: 0
     val shown = remember(person, loaded, tab, sort) {
         if (company != null) loaded
-        else sortCredits(person?.credits.orEmpty().filter { tab == "all" || it.item.type == tab }, sort)
+        else sortCredits(person?.credits.orEmpty().filter { tab == "all" || it.item.type == tab }, sort).distinctBy { it.item.type + it.item.id }
     }
 
     val grid = rememberLazyGridState(initialFirstVisibleItemIndex = place.index, initialFirstVisibleItemScrollOffset = place.offset)

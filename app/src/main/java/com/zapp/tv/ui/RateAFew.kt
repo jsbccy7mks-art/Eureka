@@ -76,7 +76,7 @@ fun RateAFewScreen(
         if (loadingMore) return
         loadingMore = true
         val before = titles.size
-        val batch = runCatching { testBatch?.invoke() ?: mix.next(30) }.getOrDefault(emptyList())
+        val batch = runCatching { testBatch?.invoke() ?: mix.next(30) }.getOrDefault(emptyList()).filter { m -> titles.none { it.id == m.id } }.distinctBy { it.id }
         titles.addAll(batch)
         noMore = batch.isEmpty()
         loadingMore = false

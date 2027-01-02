@@ -236,9 +236,7 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
                 "include_video_language" to "en,null",
             )) ?: return@withContext null
 
-        val cast = o.optJSONObject("credits")?.optJSONArray("cast").objects().take(16).map {
-            TmdbPerson(it.optLong("id"), it.optString("name"), it.optString("character").takeIf { c -> c.isNotBlank() }, img(it.optString("profile_path"), "w185"))
-        }
+        val cast = castOf(o.optJSONObject("credits")?.optJSONArray("cast").objects())
         val crew = o.optJSONObject("credits")?.optJSONArray("crew").objects()
         fun crewJob(vararg jobs: String) = crew.filter { it.optString("job") in jobs }.map { it.optString("name") }.distinct().take(3)
         // Behind the camera, with photos (for the row above the cast): one entry each, jobs joined.
@@ -819,6 +817,15 @@ class Tmdb(private val http: OkHttpClient, private val settings: Settings) {
         imdbIds[key] = id
         id.ifEmpty { null }
     }
+
+    /** The first of the cast: one entry each, so someone who plays two parts isn't there twice but has both named. */
+    internal fun castOf(cast: List<JSONObject>): List<TmdbPerson> = cast
+        .groupBy { it.optLong("id").takeIf { id -> id > 0 } ?: it.optString("name") }.values.take(16)
+        .map { parts ->
+            val p = parts.first()
+            val roles = parts.map { it.optString("character").trim() }.filter { it.isNotBlank() }.distinct()
+            TmdbPerson(p.optLong("id"), p.optString("name"), roles.joinToString(" · ").ifBlank { null }, img(p.optString("profile_path"), "w185"))
+        }
 
     private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 }

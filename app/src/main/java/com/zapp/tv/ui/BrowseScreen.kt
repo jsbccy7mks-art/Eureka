@@ -155,7 +155,7 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            items(shown, key = { it.metaId }) { item ->
+            items(shown.distinctBy { it.metaId }, key = { it.metaId }) { item ->
                 val meta = MetaPreview(item.metaId, item.type, item.name, item.poster, "poster", null, null, null, null, null, emptyList())
                 Box(contentAlignment = Alignment.TopCenter) {
                     PosterCard(

@@ -1610,7 +1610,7 @@ internal fun CastSection(
 
 /** A row of round photos with the name and role under each (the network's or studio's logo first). */
 @Composable
-private fun PeopleRow(
+internal fun PeopleRow(
     entries: List<CastEntry>,
     returnTo: String?,
     onReturned: () -> Unit,

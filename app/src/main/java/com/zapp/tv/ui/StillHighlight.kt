@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -592,8 +593,40 @@ fun TvColumn(
     contentPadding = contentPadding,
     verticalArrangement = verticalArrangement,
     horizontalAlignment = horizontalAlignment,
-    content = content,
+    content = { OnceEach(this).content() },
 )
+
+/**
+ * Lists that come from somewhere else (a cast, an add-on's episodes, a search) can name the same thing twice, and a list
+ * with one key twice is a crash. Here the second one goes by a key of its own instead, so both are shown.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private class OnceEach(private val list: LazyListScope) : LazyListScope by list {
+    private val seen = HashSet<Any>()
+
+    override fun item(key: Any?, contentType: Any?, content: @Composable LazyItemScope.() -> Unit) {
+        list.item(if (key == null || seen.add(key)) key else another(key), contentType, content)
+    }
+
+    override fun items(count: Int, key: ((index: Int) -> Any)?, contentType: (index: Int) -> Any?, itemContent: @Composable LazyItemScope.(index: Int) -> Unit) {
+        // (Very long lists are Axon's own, such as channels, and go by their place.)
+        val again = if (key == null || count > 1_000) null else {
+            var found: HashMap<Int, Any>? = null
+            for (i in 0 until count) {
+                val k = key(i)
+                if (!seen.add(k)) (found ?: HashMap<Int, Any>().also { found = it })[i] = another(k)
+            }
+            found
+        }
+        list.items(count, if (key == null || again == null) key else { i -> again[i] ?: key(i) }, contentType, itemContent)
+    }
+
+    private fun another(key: Any): String {
+        var n = 2
+        while (!seen.add("$key (again $n)")) n++
+        return "$key (again $n)"
+    }
+}
 
 /** [LazyRow], with a still highlight. */
 @Composable
@@ -611,7 +644,7 @@ fun TvRow(
     contentPadding = contentPadding,
     horizontalArrangement = horizontalArrangement,
     verticalAlignment = verticalAlignment,
-    content = content,
+    content = { OnceEach(this).content() },
 )
 
 /** [LazyVerticalGrid], with a still highlight. */

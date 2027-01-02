@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.99.152
+
+- **Fixed: a crash on a title's details page.** TMDB lists someone twice when they play two parts, and the cast row couldn't show the same person twice. They now appear once, with both parts named.
+- **The same thing can't crash any other list.** Rows, columns and grids all over Axon now cope with something turning up twice, such as an add-on listing an episode two times.
+
 ## 0.99.151
 
 **Updates that are fast from the first minute.**
