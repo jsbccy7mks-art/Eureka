@@ -1527,7 +1527,7 @@ private fun Sidebar(
     // The selection bar follows the title's colour too, so the sidebar matches the page.
     val sideTint by androidx.compose.animation.animateColorAsState(
         (if (FocusStyle.artGlow && !FocusStyle.lite && ZappColors.palette.accent == null) ArtTint.color else null) ?: ZappColors.AccentFrom,
-        tween(900),
+        tween(GLOW_MS),
         label = "sideTint",
     )
     val scrim by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f, if (snapShut) androidx.compose.animation.core.snap() else tween(140), label = "scrim")

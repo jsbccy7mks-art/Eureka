@@ -944,6 +944,12 @@ fun AmbientBackground() {
     AmbientGlow(tint = if (FocusStyle.artGlow) ArtTint.color else null)
 }
 
+/**
+ * How long the glow takes to change colour. Every frame of it draws the whole page again, so it's over with the picture's
+ * own fade instead of going on for most of a second after it.
+ */
+internal const val GLOW_MS = 300
+
 /** Just the glow, to lay over artwork so every screen shares the same light. */
 @Composable
 fun AmbientGlow(strengthIn: Float = 1f, modifier: Modifier = Modifier, tint: Color? = null) {
@@ -951,8 +957,8 @@ fun AmbientGlow(strengthIn: Float = 1f, modifier: Modifier = Modifier, tint: Col
     // Glow colours you've chosen yourself are kept to, whatever title you're on.
     @Suppress("NAME_SHADOWING") val tint = if (ZappColors.palette.glow1 != null || ZappColors.palette.glow2 != null) null else tint
     val strength = strengthIn * glowFactor * LookState.brightness
-    val c1 by animateColorAsState(tint ?: ZappColors.Glow1, tween(900), label = "glow1")
-    val c2 by animateColorAsState(if (tint != null) androidx.compose.ui.graphics.lerp(tint, ZappColors.Brand2, 0.45f) else ZappColors.Glow2, tween(900), label = "glow2")
+    val c1 by animateColorAsState(tint ?: ZappColors.Glow1, tween(GLOW_MS), label = "glow1")
+    val c2 by animateColorAsState(if (tint != null) androidx.compose.ui.graphics.lerp(tint, ZappColors.Brand2, 0.45f) else ZappColors.Glow2, tween(GLOW_MS), label = "glow2")
     Canvas(modifier.fillMaxSize()) {
         // Each Look has its own light; Axon keeps the two corner glows below.
         if (LookState.look != Look.Axon) {
@@ -967,6 +973,8 @@ fun AmbientGlow(strengthIn: Float = 1f, modifier: Modifier = Modifier, tint: Col
                 center = Offset(w * 0.05f, h * 0.02f),
                 radius = w * 0.6f,
             ),
+            // (Only where it shines.)
+            size = Size(w * 0.65f, h),
         )
         drawRect(
             Brush.radialGradient(
@@ -974,6 +982,8 @@ fun AmbientGlow(strengthIn: Float = 1f, modifier: Modifier = Modifier, tint: Col
                 center = Offset(w * 0.95f, h * 1.02f),
                 radius = w * 0.6f,
             ),
+            topLeft = Offset(w * 0.35f, 0f),
+            size = Size(w * 0.65f, h),
         )
     }
 }

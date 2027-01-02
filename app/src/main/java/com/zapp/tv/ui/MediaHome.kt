@@ -66,13 +66,52 @@ import com.zapp.tv.data.ChannelRow
 import com.zapp.tv.data.WatchProgress
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.BoxScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** How far the header's picture (and trailer) is lifted, as a fraction of the screen height. */
 private const val TRAILER_LIFT = 0.035f
 
 /** What the big header at the top of Home, Movies and Series is showing. */
 data class HeroItem(val meta: MetaPreview, val rowTitle: String, val progress: WatchProgress? = null)
+
+/** What a header is showing: a title, and its details once they're here. */
+@androidx.compose.runtime.Immutable
+private data class HeroShown(val item: HeroItem? = null, val detail: com.zapp.tv.addons.MetaDetail? = null)
+
+/** The cards beside the one you're on (said by the row), so the header can get their pictures ready. */
+internal object Beside {
+    var of = ""
+        private set
+    var titles: List<MetaPreview> = emptyList()
+        private set
+
+    fun on(row: List<MetaPreview>, index: Int) {
+        of = row.getOrNull(index)?.id.orEmpty()
+        titles = listOfNotNull(row.getOrNull(index + 1), row.getOrNull(index - 1), row.getOrNull(index + 2))
+    }
+}
+
+/** Reads what a header shows of a title into memory, at the size it's drawn, before it's shown. */
+private class HeaderArt(private val context: android.content.Context) {
+    private val loader = coil3.SingletonImageLoader.get(context)
+    private val density = context.resources.displayMetrics.density
+    // (The biggest any header style draws it; the smaller ones use the same one.)
+    private val high = (context.resources.displayMetrics.heightPixels * 0.66f).toInt()
+
+    suspend fun ready(m: MetaPreview, background: String?) = kotlinx.coroutines.coroutineScope {
+        val picture = (background ?: m.poster)?.takeIf { it.isNotBlank() }
+        if (picture != null) launch { read(picture, high * 16 / 9, high, coil3.size.Scale.FILL) }
+        (m.logo ?: fallbackLogo(m.id))?.let { launch { read(it, (300 * density).toInt(), (56 * density).toInt(), coil3.size.Scale.FIT) } }
+        (m.poster ?: picture)?.let { launch { artColorOf(context, it) } }
+        Unit
+    }
+
+    private suspend fun read(url: String, w: Int, h: Int, scale: coil3.size.Scale) {
+        loader.execute(coil3.request.ImageRequest.Builder(context).data(url).size(w, h).scale(scale).precision(coil3.size.Precision.INEXACT).build())
+    }
+}
 
 /**
  * The shared look of Home, Movies and Series: artwork of whatever you're resting on across the top,
@@ -105,32 +144,59 @@ fun ImmersiveLayout(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(scrollToTop) { if (scrollToTop != null) listState.scrollToItem(0) }
     LaunchedEffect(topTick) { if (topTick > 0) listState.animateScrollToItem(0) }
-    var hero by remember { mutableStateOf<HeroItem?>(null) }
+    // What the header shows: the title, and what's known about it. One state, so a new title is one change.
+    val shownState = remember { mutableStateOf(HeroShown()) }
+    var shown by shownState
     // The header follows focus once you pause on a card, so tapping along a row stays smooth (the
-    // backdrop, its colours and the glow aren't redone for every card you pass).
+    // backdrop, its colours and the glow aren't redone for every card you pass). Its picture, logo and colour are read
+    // before it changes, so they come in together instead of one after another.
     val focusedNow by androidx.compose.runtime.rememberUpdatedState(focused)
+    val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) {
+        val art = HeaderArt(context)
         androidx.compose.runtime.snapshotFlow { focusedNow() }.collectLatest { f ->
-            if (hero != null) {
-                // Only once you've stopped: a new picture and its colours are the heaviest thing on the page.
-                delay(340)
+            val now = shown.item
+            if (now != null && f?.meta?.id != now.meta.id) {
+                delay(160)
                 while (Motion.held) delay(60)
             }
-            hero = f
+            if (f == null) {
+                shown = HeroShown()
+                return@collectLatest
+            }
+            kotlinx.coroutines.coroutineScope {
+                val asked = async { runCatching { mvm.meta(f.meta.type, f.meta.id) }.getOrNull() }
+                when {
+                    now == null -> shown = HeroShown(f)
+                    now.meta.id == f.meta.id -> shown = HeroShown(f, shown.detail)
+                    else -> {
+                        val atLeast = launch { delay(80) }
+                        kotlinx.coroutines.withTimeoutOrNull(420) {
+                            art.ready(f.meta, f.meta.background ?: asked.await()?.preview?.background)
+                        }
+                        atLeast.join()
+                        shown = HeroShown(f, if (asked.isCompleted) asked.await() else null)
+                    }
+                }
+                val d = asked.await()
+                if (d != null && shown.detail !== d) shown = HeroShown(f, d)
+                // Resting here: the pictures of the cards on either side, for when you move on.
+                delay(500)
+                while (Motion.moving) delay(120)
+                if (Beside.of == f.meta.id) for (m in Beside.titles) {
+                    art.ready(m, m.background ?: runCatching { mvm.meta(m.type, m.id) }.getOrNull()?.preview?.background)
+                    delay(60)
+                }
+            }
         }
     }
     // Scores for the title you're resting on (MDBList, when connected).
-    val heroRatings by produceState<Pair<String, List<com.zapp.tv.data.RatingBadge>>?>(null, hero?.meta?.id) {
-        val m = hero?.meta ?: return@produceState
-        if (!mvm.mdblist.enabled) return@produceState
-        delay(100)
-        value = m.id to mvm.ratings(m.id, m.type)
-    }
-    val detail by produceState<com.zapp.tv.addons.MetaDetail?>(null, hero?.meta?.id) {
-        value = null
-        val h = hero ?: return@produceState
-        delay(450)
-        value = runCatching { mvm.meta(h.meta.type, h.meta.id) }.getOrNull()
+    val heroRatings = produceState<Pair<String, List<com.zapp.tv.data.RatingBadge>>?>(null, mvm) {
+        androidx.compose.runtime.snapshotFlow { shownState.value.item?.meta }.collectLatest { m ->
+            if (m == null || !mvm.mdblist.enabled) return@collectLatest
+            delay(300)
+            value = m.id to mvm.ratings(m.id, m.type)
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -145,29 +211,9 @@ fun ImmersiveLayout(
             HeroStyle.PosterStage -> 0.45f
             HeroStyle.Minimal -> 0.2f
         } + extraTop
-        val backdropUrl = hero?.meta?.let { it.background ?: detail?.preview?.background ?: it.poster }
-        // The details stay put while the trailer plays (it sits top right, clear of them).
-        var trailerOn by remember { mutableStateOf(false) }
-        val breathe = false
-        // Playing: the details go completely, leaving just the title's logo, top left.
-        val textAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 0f else 1f, tween(if (breathe) 700 else 250), label = "breathe")
-        val logoAlpha by androidx.compose.animation.core.animateFloatAsState(if (breathe) 1f else 0f, tween(if (breathe) 700 else 200), label = "logo")
+        // (Everything that follows the title is in a part of its own, so the rows aren't gone over when it changes.)
         // Minimal has no picture (and so no trailer).
-        if (style != HeroStyle.Minimal) {
-            Backdrop(
-                backdropUrl,
-                trailer = if (trailers) detail?.takeIf { it.preview.id == hero?.meta?.id }?.trailerYoutube else null,
-                trailerKey = hero?.meta?.id,
-                // The trailer stays where the picture is; it no longer grows.
-                grow = 0f,
-                onTrailer = { trailerOn = it },
-                style = style,
-            )
-        }
-        // The title's colour tints the glow behind the whole screen, sidebar included.
-        val art = rememberArtColor(hero?.meta?.poster ?: backdropUrl)
-        LaunchedEffect(art) { ArtTint.color = art }
-        DisposableEffect(Unit) { onDispose { ArtTint.color = null } }
+        HeroPicture({ shownState.value }, picture = style != HeroStyle.Minimal, trailers = trailers, style = style)
 
         // The rows run the full height of the screen but are hidden above the header line. The row
         // above the one you're on is therefore still laid out (just invisible), so Up always finds it
@@ -175,6 +221,8 @@ fun ImmersiveLayout(
         PivotScrolling(heroHeight + 30.dp) {
             TvColumn(
                 state = listState,
+                // The next row is put together while you rest, not as you press Down.
+                ready = RowsReady,
                 modifier = Modifier
                     .fillMaxSize()
                     .fadeAbove(heroHeight)
@@ -186,34 +234,8 @@ fun ImmersiveLayout(
                 content = rows,
             )
         }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(heroHeight)
-                .graphicsLayer { alpha = textAlpha },
-        ) {
-            when {
-                header != null -> header()
-                hero == null && placeholder != null -> placeholder()
-                else -> HeroInfo(hero, detail, heroRatings, style)
-            }
-        }
-        val shownHero = hero
-        if (header == null && shownHero != null && logoAlpha > 0f) {
-            val m = shownHero.meta
-            val d = detail?.takeIf { it.preview.id == m.id }
-            Box(
-                Modifier
-                    .padding(start = 64.dp, top = 30.dp)
-                    .height(64.dp)
-                    .widthIn(max = 320.dp)
-                    .graphicsLayer { alpha = logoAlpha },
-                contentAlignment = Alignment.TopStart,
-            ) {
-                TitleLogo(m.id, m.logo ?: d?.preview?.logo, m.name, Modifier.height(64.dp).widthIn(max = 320.dp), alignment = Alignment.TopStart) {
-                    MovieTitle(m.name, if (m.name.length > 24) 22.sp else 28.sp, maxLines = 1)
-                }
-            }
+        Box(Modifier.fillMaxWidth().height(heroHeight)) {
+            if (header != null) header() else HeroWords({ shownState.value }, { heroRatings.value }, placeholder, style)
         }
         if (topRight != null) {
             Box(Modifier.align(Alignment.TopEnd).padding(top = 26.dp, end = 40.dp)) { topRight() }
@@ -236,6 +258,34 @@ fun easedFade(start: Float, end: Float): Array<Pair<Float, Color>> {
     }
     if (start > end) out.reverse()
     return out.toTypedArray()
+}
+
+/** The picture (or trailer) of the title the header is on, and its colour in the glow behind the whole screen. */
+@Composable
+private fun HeroPicture(shown: () -> HeroShown, picture: Boolean, trailers: Boolean, style: HeroStyle) {
+    val (hero, detail) = shown()
+    val url = hero?.meta?.let { it.background ?: detail?.preview?.background ?: it.poster }
+    if (picture) {
+        Backdrop(
+            url,
+            trailer = if (trailers) detail?.takeIf { it.preview.id == hero?.meta?.id }?.trailerYoutube else null,
+            trailerKey = hero?.meta?.id,
+            style = style,
+        )
+    }
+    // The title's colour tints the glow behind the whole screen, sidebar included.
+    val art = rememberArtColor(hero?.meta?.poster ?: url)
+    LaunchedEffect(art) { ArtTint.color = art }
+    DisposableEffect(Unit) { onDispose { ArtTint.color = null } }
+}
+
+/** What the header says about the title it's on. */
+@Composable
+private fun HeroWords(shown: () -> HeroShown, ratings: () -> Pair<String, List<com.zapp.tv.data.RatingBadge>>?, placeholder: (@Composable BoxScope.() -> Unit)?, style: HeroStyle) {
+    val (hero, detail) = shown()
+    Box(Modifier.fillMaxSize()) {
+        if (hero == null && placeholder != null) placeholder() else HeroInfo(hero, detail, ratings(), style)
+    }
 }
 
 /** Artwork of the title you're on, filling the top right and fading into the page. */
@@ -309,6 +359,13 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
                     drawRect(Brush.verticalGradient(*easedMask(start = 1f, end = 0.7f - 0.08f * grow)), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                 },
         ) {
+            // Leaving a title whose trailer is playing: its picture stays out of it (it would only flash by), and the new
+            // one fades in by itself.
+            val before = remember { arrayOfNulls<String>(2) }
+            if (before[0] != url) {
+                before[1] = if (androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { covered.value }) before[0] else null
+                before[0] = url
+            }
             Crossfade(
                 targetState = url,
                 animationSpec = tween(300),
@@ -317,7 +374,7 @@ private fun Backdrop(url: String?, trailer: String? = null, trailerKey: Any? = n
                 modifier = Modifier.fillMaxSize().drawWithContent { if (!covered.value) drawContent() },
             ) { u ->
                 Box(Modifier.fillMaxSize()) {
-                    if (u != null) {
+                    if (u != null && (u == url || u != before[1])) {
                         AsyncImage(
                             model = u,
                             contentDescription = null,
@@ -357,7 +414,7 @@ private fun HeroInfo(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, ra
     ) {
         AnimatedContent(
             targetState = item,
-            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(90)) },
+            transitionSpec = { (fadeIn(tween(150)) togetherWith fadeOut(tween(90))) using null },
             contentKey = { it?.meta?.id + "|" + it?.progress?.videoId },
             label = "hero",
         ) { h ->
@@ -505,7 +562,7 @@ private fun StyledHero(item: HeroItem?, detail: com.zapp.tv.addons.MetaDetail?, 
         }
         AnimatedContent(
             targetState = item,
-            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(90)) },
+            transitionSpec = { (fadeIn(tween(150)) togetherWith fadeOut(tween(90))) using null },
             contentKey = { it?.meta?.id + "|" + it?.progress?.videoId },
             label = "hero-styled",
             modifier = Modifier

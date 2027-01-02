@@ -93,23 +93,28 @@ fun rememberArtColor(url: String?): Color? {
             color = Color(it)
             return@LaunchedEffect
         }
-        val argb = withContext(Dispatchers.Default) {
-            try {
-                val req = ImageRequest.Builder(context).data(url).size(96).allowHardware(false).build()
-                val result = context.imageLoader.execute(req) as? SuccessResult ?: return@withContext null
-                val bmp = result.image.toBitmap() ?: return@withContext null
-                val p = Palette.from(bmp).maximumColorCount(16).generate()
-                (p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.darkVibrantSwatch ?: p.dominantSwatch)?.rgb
-            } catch (e: Exception) {
-                null
-            }
-        }
-        if (argb != null) {
-            artColors[url] = argb
-            color = Color(argb)
-        }
+        artColorOf(context, url)?.let { color = Color(it) }
     }
     return color
+}
+
+/** The colour a picture is known by, worked out once and remembered. Null when it can't be read, or colours from artwork are off. */
+internal suspend fun artColorOf(context: android.content.Context, url: String): Int? {
+    if (!FocusStyle.artGlow || FocusStyle.lite) return null
+    artColors[url]?.let { return it }
+    return withContext(Dispatchers.Default) {
+        try {
+            val req = ImageRequest.Builder(context).data(url).size(96).allowHardware(false).build()
+            val result = context.imageLoader.execute(req) as? SuccessResult ?: return@withContext null
+            val bmp = result.image.toBitmap() ?: return@withContext null
+            val p = Palette.from(bmp).maximumColorCount(16).generate()
+            (p.vibrantSwatch ?: p.lightVibrantSwatch ?: p.darkVibrantSwatch ?: p.dominantSwatch)?.rgb
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }?.also { artColors[url] = it }
 }
 
 // ---------------------------------------------------------------------------- slow drift
@@ -129,14 +134,17 @@ fun Modifier.drift(): Modifier = composed {
         var last = 0L
         while (true) {
             androidx.compose.runtime.withFrameNanos { t ->
-                if (last != 0L && !Motion.moving) {
-                    val step = (t - last) / 26_000_000_000f
+                if (last == 0L || Motion.moving) {
+                    last = t
+                } else if (t - last >= 66_000_000L) {
+                    // (It moves a pixel or two a second, so fifteen times a second is as smooth as sixty and a quarter of the work.)
+                    val step = (t - last).coerceAtMost(200_000_000L) / 26_000_000_000f
                     var next = p + dir[0] * step
                     if (next >= 1f) { next = 1f; dir[0] = -1f }
                     if (next <= 0f) { next = 0f; dir[0] = 1f }
                     p = next
+                    last = t
                 }
-                last = t
             }
         }
     }

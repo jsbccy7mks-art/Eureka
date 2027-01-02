@@ -169,7 +169,8 @@ fun Modifier.softRightEdge(width: Dp = 110.dp): Modifier = drawWithContent {
         drawContent()
         return@drawWithContent
     }
-    val big = 200.dp.toPx()
+    // (As much room as a glow needs and no more: every row has one of these, and the whole of it is drawn twice over.)
+    val big = 44.dp.toPx()
     val w = width.toPx().coerceAtMost(size.width)
     val start = size.width - w
     // Everything left of the strip as normal.

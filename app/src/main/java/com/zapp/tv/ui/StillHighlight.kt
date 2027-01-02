@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListDefaults
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -586,6 +588,8 @@ fun TvColumn(
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
     left: (() -> Float?)? = null,
+    /** How much beyond the edges is kept ready (see [RowsReady]); null is the list's own way, which waits until you scroll. */
+    ready: LazyLayoutCacheWindow? = null,
     content: LazyListScope.() -> Unit,
 ) = LazyColumn(
     modifier = Modifier.focusFrame().then(modifier).stillScroller(state, left),
@@ -593,8 +597,20 @@ fun TvColumn(
     contentPadding = contentPadding,
     verticalArrangement = verticalArrangement,
     horizontalAlignment = horizontalAlignment,
+    cacheWindow = ready ?: LazyListDefaults.cacheWindow(state),
     content = { OnceEach(this).content() },
 )
+
+/**
+ * A page of rows: the next one is put together and laid out while you rest, so that pressing Down only has to move it (a row
+ * is eight cards or so, and a TV box took several frames over building them as the page started to slide), and the one
+ * you've left is kept for a while.
+ */
+internal val RowsReady = LazyLayoutCacheWindow(ahead = 360.dp, behind = 240.dp, isNonScrollCachingEnabled = true)
+
+/** The same for a row's cards: the next two or so. */
+private val CardsReady = LazyLayoutCacheWindow(ahead = 260.dp, behind = 140.dp, isNonScrollCachingEnabled = true)
+
 
 /**
  * Lists that come from somewhere else (a cast, an add-on's episodes, a search) can name the same thing twice, and a list
@@ -644,6 +660,7 @@ fun TvRow(
     contentPadding = contentPadding,
     horizontalArrangement = horizontalArrangement,
     verticalAlignment = verticalAlignment,
+    cacheWindow = CardsReady,
     content = { OnceEach(this).content() },
 )
 

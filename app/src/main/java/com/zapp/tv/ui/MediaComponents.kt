@@ -999,6 +999,7 @@ fun CatalogRow(
                                 .focusRequesterSafe(requester),
                             onFocus = {
                                 rowStart.index = index
+                                Beside.on(ordered, index)
                                 onFocusItem(meta)
                                 if (index >= items.size - 8 && !loading && !exhausted) requestMore++
                             },

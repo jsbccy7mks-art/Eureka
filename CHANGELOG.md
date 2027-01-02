@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.99.154
+
+**Smoother Home.** Also Discover, Your picks and Live TV's Movies and Series, which share its layout.
+
+- **Moving down glides.** The next row is put together while you rest on the one above it. Until now that happened as you pressed Down, which held up the first few frames.
+- **Moving along a row** has the next cards ready as well.
+- **The top of the page changes sooner, and all at once.** The pictures, logos and colours of the cards on either side are read while you rest, so the picture fades in properly instead of jumping.
+- **No more flash when you leave a trailer.** The old title's picture used to show for a moment first.
+- **Less drawing:** the background glow changes colour together with the picture, instead of redrawing the whole page for most of a second afterwards.
+- **The frame rate counter says more:** how long each frame spends in Axon ("app"), being handed over ("draw") and on the graphics chip ("chip"), in milliseconds.
+
 ## 0.99.153
 
 **Your own colours, part by part.**

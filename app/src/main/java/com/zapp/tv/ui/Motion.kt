@@ -54,12 +54,52 @@ object Motion {
     }
 }
 
-/** A small counter in the corner (Settings, System): frames per second and slow frames. */
+/**
+ * Where the time goes, from Android's own timings of each frame: Axon's part (working out what's on the page), handing it
+ * over, and the graphics chip's part. Averages of the last second's frames, in milliseconds.
+ */
+private class FrameTimes(private val window: android.view.Window) : android.view.Window.OnFrameMetricsAvailableListener {
+    private val thread = android.os.HandlerThread("frame times").apply { start() }
+    private val sums = LongArray(3)
+    private var n = 0
+
+    init {
+        runCatching { window.addOnFrameMetricsAvailableListener(this, android.os.Handler(thread.looper)) }
+    }
+
+    override fun onFrameMetricsAvailable(w: android.view.Window, m: android.view.FrameMetrics, dropped: Int) {
+        fun of(vararg ids: Int) = ids.sumOf { m.getMetric(it).coerceAtLeast(0L) }
+        synchronized(sums) {
+            sums[0] += of(android.view.FrameMetrics.INPUT_HANDLING_DURATION, android.view.FrameMetrics.ANIMATION_DURATION, android.view.FrameMetrics.LAYOUT_MEASURE_DURATION, android.view.FrameMetrics.DRAW_DURATION)
+            sums[1] += of(android.view.FrameMetrics.SYNC_DURATION, android.view.FrameMetrics.COMMAND_ISSUE_DURATION, android.view.FrameMetrics.SWAP_BUFFERS_DURATION)
+            if (android.os.Build.VERSION.SDK_INT >= 31) sums[2] += of(android.view.FrameMetrics.GPU_DURATION)
+            n++
+        }
+    }
+
+    /** What the frames since last time took, or null when there were hardly any. */
+    fun take(): String? = synchronized(sums) {
+        val text = if (n < 3) null else sums.map { (it / n + 500_000L) / 1_000_000L }.let { (app, hand, gpu) -> "app $app  ·  draw $hand  ·  chip $gpu ms" }
+        sums.fill(0L)
+        n = 0
+        text
+    }
+
+    fun stop() {
+        runCatching { window.removeOnFrameMetricsAvailableListener(this) }
+        thread.quitSafely()
+    }
+}
+
+/** A small counter in the corner (Settings, System): frames per second, slow frames, and what the time went on. */
 @Composable
 fun FrameCounter(modifier: Modifier = Modifier) {
+    val window = (androidx.compose.ui.platform.LocalContext.current as? android.app.Activity)?.window
+    var times by remember { mutableStateOf<String?>(null) }
     var fps by remember { mutableIntStateOf(0) }
     var slow by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) {
+        val measured = window?.let { FrameTimes(it) }
         val ch = Choreographer.getInstance()
         var frames = 0
         var slowNow = 0
@@ -76,6 +116,7 @@ fun FrameCounter(modifier: Modifier = Modifier) {
                 if (t - windowStart >= 1_000_000_000L) {
                     fps = frames
                     slow = slowNow
+                    measured?.take()?.let { times = it }
                     frames = 0
                     slowNow = 0
                     windowStart = t
@@ -84,10 +125,13 @@ fun FrameCounter(modifier: Modifier = Modifier) {
             }
         }
         ch.postFrameCallback(cb)
-        onDispose { active = false }
+        onDispose {
+            active = false
+            measured?.stop()
+        }
     }
     Text(
-        "$fps fps  ·  $slow slow",
+        "$fps fps  ·  $slow slow" + (times?.let { "  ·  $it" } ?: ""),
         color = when {
             slow == 0 -> Color(0xFF7EE2A8)
             slow < 4 -> Color(0xFFFFC94A)
