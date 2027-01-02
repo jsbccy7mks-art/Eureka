@@ -31,6 +31,8 @@ class UpdaterTest {
     fun clean() {
         shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
         while (shadowOf(app).nextStartedActivity != null) Unit
+        // It remembers the folders of the test before.
+        androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.let { (it.get(null) as MutableMap<*, *>).clear() }
     }
 
     private fun file(name: String) = File(File(app.cacheDir, "updates").apply { mkdirs() }, name).apply { writeText("PK test") }
@@ -71,7 +73,8 @@ class UpdaterTest {
         assertEquals(Updater.Ended.Installed, follow(answer(PackageInstaller.STATUS_SUCCESS)))
         // Turned down without you having been asked: that's Android's doing, so the other way is tried.
         assertEquals(Updater.Ended.Failed, follow(answer(PackageInstaller.STATUS_FAILURE_ABORTED)))
-        assertEquals(Updater.Ended.Failed, follow(answer(PackageInstaller.STATUS_FAILURE_INVALID)))
+        assertEquals(Updater.Ended.Failed, follow(answer(PackageInstaller.STATUS_FAILURE_INVALID).putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, "Bad file")))
+        assertEquals("4: Bad file", updater.fault)
         assertNull(shadowOf(app).nextStartedActivity)
         // Asked first (before Android 12): the question is shown. Saying no is an answer, not a fault.
         val question = Intent("test.question")
@@ -86,6 +89,7 @@ class UpdaterTest {
         var n = 0
         val r = wait(during = { if (++n == 60) app.sendBroadcast(answer(PackageInstaller.STATUS_SUCCESS)) }) { updater.install(d) }
         assertEquals(Updater.InstallResult.Started, r)
+        assertNull(updater.fault)
         assertNull("The installer's own screen shouldn't open", shadowOf(app).nextStartedActivity)
     }
 

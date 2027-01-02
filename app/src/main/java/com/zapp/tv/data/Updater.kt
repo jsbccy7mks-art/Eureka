@@ -139,6 +139,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             return InstallResult.NeedsPermission
         }
         val speed = download.speed?.takeIf { it.exists() }
+        fault = null
         if (speed != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             when (inSession(download.apk, speed)) {
                 Ended.Installed -> return InstallResult.Started
@@ -148,6 +149,13 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
         }
         return onScreen(download.apk)
     }
+
+    private val notes = context.getSharedPreferences("updater", Context.MODE_PRIVATE)
+
+    /** Why the last update couldn't go the fast way, for the Diagnostics page (the app has been restarted by then). */
+    var fault: String?
+        get() = notes.getString("fault", null)
+        private set(value) = notes.edit().putString("fault", value?.take(200)).apply()
 
     internal enum class Ended { Installed, Cancelled, Failed }
 
@@ -191,6 +199,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            fault = "${e.javaClass.simpleName}: ${e.message}"
             ended = Ended.Failed
         } finally {
             runCatching { context.unregisterReceiver(receiver) }
@@ -204,10 +213,13 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
         var asked = false
         while (true) {
             // (Compiling takes a while on a small box. While it's you being asked, there's no hurry.)
-            val answer = (if (asked) answers.receive() else withTimeoutOrNull(INSTALL_WAIT_MS) { answers.receive() }) ?: return Ended.Failed
+            val answer = (if (asked) answers.receive() else withTimeoutOrNull(INSTALL_WAIT_MS) { answers.receive() })
+                ?: return Ended.Failed.also { fault = "No answer" }
+            if (!answer.hasExtra(PackageInstaller.EXTRA_STATUS)) continue
             val status = answer.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                val question = IntentCompat.getParcelableExtra(answer, Intent.EXTRA_INTENT, Intent::class.java) ?: return Ended.Failed
+                val question = IntentCompat.getParcelableExtra(answer, Intent.EXTRA_INTENT, Intent::class.java)
+                    ?: return Ended.Failed.also { fault = "Nothing to ask with" }
                 asked = true
                 context.startActivity(question.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 continue
@@ -215,7 +227,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             return when {
                 status == PackageInstaller.STATUS_SUCCESS -> Ended.Installed
                 status == PackageInstaller.STATUS_FAILURE_ABORTED && asked -> Ended.Cancelled
-                else -> Ended.Failed
+                else -> Ended.Failed.also { fault = "$status: ${answer.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}" }
             }
         }
     }

@@ -953,7 +953,7 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
                     com.zapp.tv.data.SpeedReady.Yes -> "Android has prepared this version of Axon, so it runs at full speed."
                     com.zapp.tv.data.SpeedReady.NotYet -> "Android hasn't prepared this version yet, so it can be less smooth. It does it by itself once the box has been left idle for a while."
                     com.zapp.tv.data.SpeedReady.Unknown -> "This version of Android doesn't say."
-                },
+                } + ((context.applicationContext as com.zapp.tv.ZappApp).updater.fault?.let { " The last update used the usual installer instead ($it)." } ?: ""),
                 value = SettingValue.Choice(
                     when (ready) {
                         null -> "…"
