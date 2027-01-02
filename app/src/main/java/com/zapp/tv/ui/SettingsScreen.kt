@@ -53,7 +53,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -1939,8 +1938,27 @@ private fun AddAddonDialog(mvm: MediaViewModel, onClose: () -> Unit) {
 }
 
 @Composable
-private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
+internal fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
     val s = vm.settings
+    var colouring by remember { mutableStateOf(false) }
+    var coloured by remember { mutableStateOf(false) }
+    val coloursRow = remember { FocusRequester() }
+    if (colouring) {
+        ThemeEditor(s) {
+            colouring = false
+            coloured = true
+        }
+        return
+    }
+    // Back from the colours: on the row that opened them.
+    LaunchedEffect(coloured) {
+        if (!coloured) return@LaunchedEffect
+        repeat(3) {
+            delay(70)
+            coloursRow.tryRequest()
+        }
+        coloured = false
+    }
     Column(Modifier.tvScroll()) {
         val look = Look.byId(s.look)
         val detailNow = DetailStyle.byId(s.detailStyle)
@@ -1998,7 +2016,7 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
         if (look == Look.Axon) {
         SettingsCaption("Colours: " + (Palettes.all.firstOrNull { it.id == s.theme }?.name ?: "Custom"))
         Row(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            (Palettes.all + Palettes.custom(s.customColors.first, s.customColors.second)).forEach { p ->
+            (Palettes.all + s.ownPalette()).forEach { p ->
                 val chosen = s.theme == p.id
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     FocusSurface(
@@ -2019,7 +2037,7 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
                                 .background(p.bg)
                                 .background(
                                     Brush.linearGradient(
-                                        listOf(p.brand1.copy(alpha = 0.85f), Color.Transparent, p.brand2.copy(alpha = 0.85f)),
+                                        listOf((p.glow1 ?: p.brand1).copy(alpha = 0.85f), Color.Transparent, (p.glow2 ?: p.brand2).copy(alpha = 0.85f)),
                                     ),
                                 ),
                         )
@@ -2029,40 +2047,23 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
                 }
             }
         }
-        if (s.theme == "custom") {
-            Spacer(Modifier.height(16.dp))
-            listOf("First colour" to true, "Second colour" to false).forEach { (label, firstColour) ->
-                Text(label, color = ZappColors.Dim, fontSize = TextSize.Small)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Palettes.Swatches.forEachIndexed { i, c ->
-                        val chosen = if (firstColour) s.customColors.first == i else s.customColors.second == i
-                        FocusSurface(
-                            onClick = { s.customColors = if (firstColour) i to s.customColors.second else s.customColors.first to i },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .border(
-                                    if (chosen) 2.dp else 1.dp,
-                                    // Black needs an edge to be seen on the dark page.
-                                    if (chosen) Color.White else if (c.luminance() < 0.05f) Color(0x55FFFFFF) else Color.Transparent,
-                                    androidx.compose.foundation.shape.CircleShape,
-                                ),
-                            shape = androidx.compose.foundation.shape.CircleShape,
-                            focusScale = 1.15f,
-                            focusColor = Color.Transparent,
-                            ring = true,
-                            ringCorner = 16.dp,
-                        ) {
-                            Box(Modifier.fillMaxSize().padding(4.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c))
-                        }
-                    }
+        SettingRow(
+            title = "Edit your colours",
+            body = "Choose each part's colour yourself, with a preview as you go: background, menus, glow, seek bar, highlight, card outline and small details. Kept as your Custom theme.",
+            value = SettingValue.Action,
+            focusRequester = coloursRow,
+            onClick = {
+                // Your own theme as you left it; the first time, one that starts as the theme you're using.
+                if (s.theme != OwnTheme.ID) {
+                    if (!s.hasOwnTheme) s.themeParts = OwnTheme.from(Palettes.byId(s.theme))
+                    s.theme = OwnTheme.ID
                 }
-                Spacer(Modifier.height(10.dp))
-            }
-        }
+                colouring = true
+            },
+        )
         SettingRow(
             title = "True black",
-            body = "Pure black pages, best on OLED TVs. The colour glow stays.",
+            body = "Pure black pages, best on OLED TVs. The colour glow stays. Choosing a background of your own turns this off.",
             value = SettingValue.Toggle(s.trueBlack),
             onClick = { s.trueBlack = !s.trueBlack },
         )
@@ -2076,13 +2077,13 @@ private fun AppearancePane(vm: AppViewModel, onPhone: (String) -> Unit) {
         SettingRow(
             title = "Glow strength",
             body = "How strongly the theme's colour glows across the page.",
-            value = SettingValue.Choice(listOf("Subtle", "Normal", "Vivid")[s.glowLevel.coerceIn(0, 2)]),
-            options = listOf("Subtle", "Normal", "Vivid"),
-                onSelect = { s.glowLevel = it },
+            value = SettingValue.Choice(GlowLevels.first { it.second == s.glowLevel.coerceIn(0, 4) }.first),
+            options = GlowLevels.map { it.first },
+            onSelect = { s.glowLevel = GlowLevels[it].second },
         )
         SettingRow(
             title = "Colour from artwork",
-            body = "The background glow takes its colour from the title you're on.",
+            body = "The background glow takes its colour from the title you're on. Glow colours you've chosen yourself come first.",
             value = SettingValue.Toggle(s.artGlow),
             onClick = { s.artGlow = !s.artGlow },
         )
@@ -2608,7 +2609,7 @@ private fun LayoutRow(r: HomeRowSetting, moving: Boolean, pinned: Boolean, onCli
     ) { focused ->
         Row(Modifier.heightIn(min = 42.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (moving) {
-                ActIcon(Act.UpDown, if (focused) ZappColors.OnFocus else ZappColors.Brand2, 18.dp)
+                ActIcon(Act.UpDown, if (focused) ZappColors.OnFocus else ZappColors.Accent, 18.dp)
                 Spacer(Modifier.width(10.dp))
             }
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -2942,7 +2943,7 @@ private fun Switch(checked: Boolean, focused: Boolean) {
             .height(17.dp)
             .clip(Shapes.Pill)
             .background(
-                if (checked) Brush.horizontalGradient(listOf(ZappColors.Brand1, ZappColors.Brand2))
+                if (checked) Brush.horizontalGradient(listOf(ZappColors.AccentFrom, ZappColors.Accent))
                 else Brush.horizontalGradient(listOf(if (focused) Color(0x26000000) else Color(0x24FFFFFF), if (focused) Color(0x26000000) else Color(0x24FFFFFF))),
             )
             .padding(3.dp),
@@ -2954,7 +2955,7 @@ private fun Switch(checked: Boolean, focused: Boolean) {
                 .clip(Shapes.Pill)
                 .background(
                     when {
-                        checked -> Color.White
+                        checked -> ZappColors.wordsOn(ZappColors.Accent)
                         focused -> Color(0x80000000)
                         else -> Color(0xFF9CA0B2)
                     },
@@ -3180,7 +3181,7 @@ internal fun PhoneSetupPane(vm: AppViewModel, tab: String?) {
                             .padding(top = 6.dp)
                             .size(6.dp)
                             .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(Brush.linearGradient(listOf(ZappColors.Brand1, ZappColors.Brand2))),
+                            .background(Brush.linearGradient(listOf(ZappColors.AccentFrom, ZappColors.Accent))),
                     )
                     Spacer(Modifier.width(12.dp))
                     Column {
@@ -3488,7 +3489,7 @@ internal fun ChoiceDropdown(options: List<String>, selected: Int, onSelect: (Int
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(12.dp))
-                        Box(Modifier.size(18.dp)) { if (i == selected) ActIcon(Act.Check, if (focused) ZappColors.OnFocusDim else ZappColors.Brand1, 18.dp) }
+                        Box(Modifier.size(18.dp)) { if (i == selected) ActIcon(Act.Check, if (focused) ZappColors.OnFocusDim else ZappColors.AccentFrom, 18.dp) }
                     }
                 }
             }

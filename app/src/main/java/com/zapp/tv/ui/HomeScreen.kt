@@ -1149,7 +1149,7 @@ fun ChannelCard(
                         .padding(horizontal = 12.dp, vertical = 9.dp)
                         .fillMaxWidth(),
                     track = if (focused) Color(0xFFD5DBE8) else ZappColors.Line,
-                    fill = if (focused) ZappColors.OnFocus else ZappColors.Signal,
+                    fill = if (focused) ZappColors.OnFocus else ZappColors.Progress,
                 )
             }
         }

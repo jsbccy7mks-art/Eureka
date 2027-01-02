@@ -306,7 +306,7 @@ class Settings(context: Context) {
             applyLook()
         }
 
-    /** Custom theme: two swatch numbers (see Palettes.Swatches). */
+    /** Your own theme's two main colours as they used to be kept: swatch numbers (see Palettes.Swatches). [themeParts] comes first. */
     var customColors: Pair<Int, Int>
         get() = customState.value
         set(value) {
@@ -316,10 +316,29 @@ class Settings(context: Context) {
         }
     private val customState = mutableStateOf(prefs.getInt("custom1", 0) to prefs.getInt("custom2", 7))
 
+    private val themePartsState = mutableStateOf(com.zapp.tv.ui.OwnTheme.read(prefs.getString("themeParts", null)))
+    /** Your own theme: the parts you've chosen a colour for. The rest follow its two main colours (see OwnTheme). */
+    var themeParts: Map<com.zapp.tv.ui.ThemePart, androidx.compose.ui.graphics.Color>
+        get() = themePartsState.value
+        set(value) {
+            themePartsState.value = value
+            prefs.edit().putString("themeParts", com.zapp.tv.ui.OwnTheme.write(value)).apply()
+            applyLook()
+        }
+
+    /** You've made a theme of your own before. */
+    val hasOwnTheme: Boolean get() = themeParts.isNotEmpty() || prefs.contains("custom1")
+
+    /** Your own theme, whether or not it's the one in use. */
+    fun ownPalette(): com.zapp.tv.ui.ZappPalette {
+        val s = com.zapp.tv.ui.Palettes.Swatches
+        return com.zapp.tv.ui.OwnTheme.of(themeParts, s[customColors.first.mod(s.size)], s[customColors.second.mod(s.size)])
+    }
+
     private fun applyTheme() {
         val id = prefs.getString("theme", "aurora")
-        com.zapp.tv.ui.ZappColors.palette = if (id == "custom") {
-            com.zapp.tv.ui.Palettes.custom(prefs.getInt("custom1", 0), prefs.getInt("custom2", 7))
+        com.zapp.tv.ui.ZappColors.palette = if (id == com.zapp.tv.ui.OwnTheme.ID) {
+            ownPalette()
         } else {
             com.zapp.tv.ui.Palettes.byId(id)
         }

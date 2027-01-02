@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,23 @@ data class ZappPalette(
     val signal: Color,
     /** The focus colour, when not the usual light tint of [brand1] (Cinema: always warm white). */
     val focus: Color? = null,
+    // ---- Only in a theme of your own (see OwnTheme): null is what the colours above make it.
+    /** The page's two glows, instead of the brand colours or the artwork's. */
+    val glow1: Color? = null,
+    val glow2: Color? = null,
+    /** Seek bars and progress lines: where they start and end. */
+    val bar: List<Color>? = null,
+    /** The outline around a card. */
+    val ring: Color? = null,
+    /** Small headings, icons, switches, badges and markers. */
+    val accent: Color? = null,
+    /** Words on the focus colour, when the page's own colour wouldn't read there. */
+    val onFocus: Color? = null,
+    /** The two greys for lesser words, lightened when the page is a lighter colour. */
+    val dim: Color? = null,
+    val faint: Color? = null,
+    /** The panels' colour was chosen, so True black (which is about pages) leaves it alone. */
+    val ownPanel: Boolean = false,
 )
 
 object Palettes {
@@ -40,19 +58,12 @@ object Palettes {
     val all = listOf(Aurora, Ocean, Sunset, Emerald, Mono)
     fun byId(id: String?) = all.firstOrNull { it.id == id } ?: Aurora
 
-    /** Colours to build your own theme from. */
+    /** The colours a theme of your own was first made from: two of these, by number (see Settings.customColors). */
     val Swatches = listOf(
         Color(0xFF4D7CFF), Color(0xFF2FD3F0), Color(0xFF22C58B), Color(0xFFB7F04D), Color(0xFFFFC94A),
         Color(0xFFFF8A3D), Color(0xFFFF4F6A), Color(0xFFFF5FA2), Color(0xFFB45CFF), Color(0xFF7A5CFF),
         Color(0xFFFFFFFF), Color(0xFF8A8F9C), Color(0xFF000000),
     )
-
-    /** A custom theme from two swatches, on a near-black page. */
-    fun custom(a: Int, b: Int): ZappPalette {
-        val c1 = Swatches[a.mod(Swatches.size)]
-        val c2 = Swatches[b.mod(Swatches.size)]
-        return ZappPalette("custom", "Custom", Color(0xFF07070A), Color(0xFF131318), c1, c2, lerp(c1, Color.White, 0.2f))
-    }
 }
 
 /**
@@ -64,21 +75,40 @@ object ZappColors {
     var palette by mutableStateOf(Palettes.Aurora)
 
     val Bg: Color get() = if (FocusStyle.trueBlack) Color.Black else palette.bg
-    val Panel: Color get() = if (FocusStyle.trueBlack) Color(0xFF0C0C0E) else palette.panel
+    val Panel: Color get() = if (FocusStyle.trueBlack && !palette.ownPanel) Color(0xFF0C0C0E) else palette.panel
     val PanelHigh: Color get() = lerp(palette.panel, Color.White, 0.06f)
     val Glass = Color(0x12FFFFFF)
     val GlassHigh = Color(0x22FFFFFF)
     val Line: Color get() = lerp(palette.panel, Color.White, 0.1f)
     val Text = Color(0xFFF1F2F6)
-    val Dim = Color(0xFFA3A7B4)
-    val Faint = Color(0xFF6B7080)
+    val Dim: Color get() = palette.dim ?: Color(0xFFA3A7B4)
+    val Faint: Color get() = palette.faint ?: Color(0xFF6B7080)
     /** Focus takes a light tint of the theme (plain white-grey for Monochrome; Cinema's own warm white). */
     val Focus: Color get() = palette.focus ?: lerp(palette.brand1, Color.White, 0.8f)
-    val OnFocus: Color get() = Bg
-    val OnFocusDim = Color(0xFF555A68)
+    val OnFocus: Color get() = palette.onFocus ?: Bg
+    val OnFocusDim: Color get() = palette.onFocus?.copy(alpha = 0.78f) ?: Color(0xFF555A68)
     val Brand1: Color get() = palette.brand1
     val Brand2: Color get() = palette.brand2
     val Signal: Color get() = palette.signal
+
+    // What each part of the app is drawn in. In every ready-made theme these are the colours above; in one of your own
+    // each can be chosen by itself.
+    /** Small headings, icons, badges and markers; [AccentFrom] is where a blend to it starts. */
+    val Accent: Color get() = palette.accent ?: palette.brand2
+    val AccentFrom: Color get() = palette.accent ?: palette.brand1
+    /** The glow behind pages: top left, and bottom right. */
+    val Glow1: Color get() = palette.glow1 ?: palette.brand1
+    val Glow2: Color get() = palette.glow2 ?: palette.brand2
+    /** Seek bars and progress lines, from start to end, and the ones drawn in a single colour. */
+    val Bar1: Color get() = palette.bar?.first() ?: palette.brand1
+    val Bar2: Color get() = palette.bar?.last() ?: palette.brand2
+    val Progress: Color get() = palette.bar?.first() ?: palette.signal
+
+    /** Words on a badge filled with [c]: white, or dark on a light colour you've picked. */
+    fun wordsOn(c: Color): Color = if (palette.id == OwnTheme.ID && c.luminance() > 0.45f) Color(0xFF101218) else Color.White
+
+    /** [c], dark enough to show on a white disc (only a colour you've picked can be too light for it). */
+    fun onWhite(c: Color): Color = if (palette.id == OwnTheme.ID && c.luminance() > 0.6f) lerp(c, Color.Black, 0.5f) else c
     val Live = Color(0xFFFF4F6A)
     val Star = Color(0xFFFFC94A)
     val Error = Color(0xFFFF8A9A)

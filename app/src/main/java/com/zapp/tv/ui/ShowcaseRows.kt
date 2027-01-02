@@ -285,11 +285,11 @@ private fun ShowcaseInfo(meta: MetaPreview, detail: MetaDetail?, caption: String
                     rankTag,
                     fontSize = TextSize.Small,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = ZappColors.wordsOn(ZappColors.AccentFrom),
                     maxLines = 1,
                     modifier = Modifier
                         .clip(RoundedCornerShape(5.dp))
-                        .background(ZappColors.Brand1.copy(alpha = 0.9f))
+                        .background(ZappColors.AccentFrom.copy(alpha = 0.9f))
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
                 Spacer(Modifier.width(12.dp))
@@ -410,19 +410,19 @@ private fun ShowcaseCard(
                 t,
                 fontSize = TextSize.Tag,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = ZappColors.wordsOn(ZappColors.AccentFrom),
                 maxLines = 1,
                 modifier = Modifier
                     .align(if (rank != null) Alignment.TopEnd else Alignment.TopStart)
                     .padding(8.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(ZappColors.Brand1.copy(alpha = 0.92f))
+                    .background(ZappColors.AccentFrom.copy(alpha = 0.92f))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
         if (progress != null && progress > 0f) {
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x66FFFFFF))) {
-                Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(ZappColors.Brand1))
+                Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(ZappColors.Bar1))
             }
         }
         badge?.let { b ->

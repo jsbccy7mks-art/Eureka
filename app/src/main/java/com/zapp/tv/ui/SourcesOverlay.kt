@@ -397,7 +397,7 @@ fun SourcesOverlay(
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 if (autoPlay) {
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = ZappColors.Brand2, strokeWidth = 3.dp, modifier = Modifier.size(30.dp))
+                        CircularProgressIndicator(color = ZappColors.Accent, strokeWidth = 3.dp, modifier = Modifier.size(30.dp))
                         Spacer(Modifier.height(14.dp))
                         Text("Finding the best source…", fontSize = TextSize.Heading, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(14.dp))
@@ -408,7 +408,7 @@ fun SourcesOverlay(
                 } else if (all.isEmpty()) {
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (!finished) {
-                            CircularProgressIndicator(color = ZappColors.Brand2, strokeWidth = 3.dp, modifier = Modifier.size(30.dp))
+                            CircularProgressIndicator(color = ZappColors.Accent, strokeWidth = 3.dp, modifier = Modifier.size(30.dp))
                         } else {
                             Text(
                                 if (hiddenCount > 0) "Nothing ready to play. Turn off \"Ready to play only\" in Settings to see all $hiddenCount sources."
@@ -495,8 +495,8 @@ private fun StreamRow(s: StreamItem, requester: FocusRequester?, debrid: String?
                     .background(
                         when {
                             focused -> Color(0xFFE2E7F2)
-                            s.quality == "4K" -> ZappColors.Brand1.copy(alpha = 0.55f)
-                            s.quality == "1080p" -> ZappColors.Brand2.copy(alpha = 0.35f)
+                            s.quality == "4K" -> ZappColors.AccentFrom.copy(alpha = 0.55f)
+                            s.quality == "1080p" -> ZappColors.Accent.copy(alpha = 0.35f)
                             else -> ZappColors.GlassHigh
                         },
                     )

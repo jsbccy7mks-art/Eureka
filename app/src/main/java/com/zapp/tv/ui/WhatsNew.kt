@@ -141,7 +141,7 @@ fun WhatsNewScreen(notes: List<ReleaseNotes>, onDone: () -> Unit) {
                 LogoMark(40.dp)
                 Spacer(Modifier.width(14.dp))
                 Column {
-                    Text("WHAT'S NEW", color = ZappColors.Brand2, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.2.sp)
+                    Text("WHAT'S NEW", color = ZappColors.Accent, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.2.sp)
                     MovieTitle("Axon ${notes.firstOrNull()?.version.orEmpty()}", 34.sp, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
@@ -158,12 +158,12 @@ fun WhatsNewScreen(notes: List<ReleaseNotes>, onDone: () -> Unit) {
                         when {
                             l.startsWith("**") -> {
                                 Spacer(Modifier.height(6.dp))
-                                Text(l.trim('*'), color = ZappColors.Brand2, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                                Text(l.trim('*'), color = ZappColors.Accent, fontSize = TextSize.Small, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
                             }
                             else -> {
                                 val sub = l.startsWith("  ")
                                 Row(Modifier.padding(start = if (sub) 22.dp else 0.dp)) {
-                                    Text("•", color = ZappColors.Brand2, fontSize = TextSize.Body)
+                                    Text("•", color = ZappColors.Accent, fontSize = TextSize.Body)
                                     Spacer(Modifier.width(10.dp))
                                     Text(l.trim().removePrefix("- "), color = Color(0xFFD6D9E2), fontSize = TextSize.Body, lineHeight = 21.sp)
                                 }

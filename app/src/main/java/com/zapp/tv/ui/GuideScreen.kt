@@ -369,7 +369,7 @@ private fun GuideHeader(
                         .fillMaxSize()
                         // Black first: the video's window is see-through, so the picture's edges stay as they were.
                         .background(Color.Black)
-                        .background(Brush.linearGradient(listOf(ZappColors.Brand1.copy(alpha = 0.25f), ZappColors.Panel, ZappColors.Brand2.copy(alpha = 0.15f)))),
+                        .background(Brush.linearGradient(listOf(ZappColors.Glow1.copy(alpha = 0.25f), ZappColors.Panel, ZappColors.Glow2.copy(alpha = 0.15f)))),
                     contentAlignment = Alignment.Center,
                 ) {
                     when {

@@ -196,13 +196,13 @@ object LookState {
     val lineThickness: Dp get() = when (look) { Look.Cinema -> 2.dp; Look.Bold -> 4.dp; else -> 3.dp }
 
     /** Colour of the label above a title in the header. */
-    val accent: Color get() = if (look == Look.Adaptive) ZappColors.Dim else ZappColors.Brand1
+    val accent: Color get() = if (look == Look.Adaptive) ZappColors.Dim else ZappColors.AccentFrom
 
     /** The focus outline's colour for this Look (null: the theme's own). */
     fun ringColor(): Color? = when (look) {
         // Cinema's outline is the colour you picked (its focused boxes stay warm white); Bold's is its red.
         Look.Cinema -> Gold
-        Look.Bold -> ZappColors.Brand1
+        Look.Bold -> ZappColors.AccentFrom
         Look.Adaptive -> ArtTint.color?.let { lerp(it, Color.White, 0.3f) }
         // Showcase's outline is plain white, like the cards you're on in the big streaming apps.
         Look.Showcase -> Color.White

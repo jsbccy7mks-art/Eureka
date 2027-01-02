@@ -583,7 +583,7 @@ fun DetailScreen(
         // The shade over the full-screen trailer, in the theme's colour: deepest top left, where the
         // logo is.
         if (full > 0f) {
-            val shade = androidx.compose.ui.graphics.lerp(ZappColors.Bg, ZappColors.Brand1, 0.35f)
+            val shade = androidx.compose.ui.graphics.lerp(ZappColors.Bg, ZappColors.Glow1, 0.35f)
             Box(
                 Modifier
                     .fillMaxSize()
@@ -966,7 +966,7 @@ fun DetailScreen(
                                                         ProgressLine((seen.toFloat() / eps.size).coerceIn(0f, 1f), Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 6.dp, vertical = 3.dp), track = Color(0x33FFFFFF))
                                                     }
                                                     if (sn == season) {
-                                                        Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(ZappColors.Brand2))
+                                                        Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(6.dp).clip(androidx.compose.foundation.shape.CircleShape).background(ZappColors.Accent))
                                                     }
                                                 }
                                             }
@@ -1433,8 +1433,8 @@ private fun StorySection(
 @Composable
 private fun EpisodeThread(count: Int, focusedIndex: Int, watched: List<Boolean>, modifier: Modifier) {
     if (count <= 0) return
-    val a = ZappColors.Brand1
-    val b = ZappColors.Brand2
+    val a = ZappColors.Bar1
+    val b = ZappColors.Bar2
     val faint = ZappColors.Line
     androidx.compose.foundation.Canvas(modifier) {
         val y = size.height / 2
@@ -1747,7 +1747,7 @@ private fun ReviewCard(r: com.zapp.tv.data.TmdbReview, modifier: Modifier) {
             "“",
             fontFamily = TitleFont,
             fontSize = TextSize.Title,
-            color = ZappColors.Brand2.copy(alpha = 0.7f),
+            color = ZappColors.Accent.copy(alpha = 0.7f),
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 14.dp),
         )
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -2054,8 +2054,8 @@ private fun EpisodeCard(v: Video, p: WatchProgress?, modifier: Modifier, upNext:
             val fraction = p?.takeIf { !it.watched && it.duration > 0 && it.position > 30_000 }?.let { (it.position.toFloat() / it.duration).coerceIn(0f, 1f) }
             if (fraction != null) {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(34.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x8C000000)))))
-                val b1 = ZappColors.Brand1
-                val b2 = ZappColors.Brand2
+                val b1 = ZappColors.Bar1
+                val b2 = ZappColors.Bar2
                 androidx.compose.foundation.Canvas(Modifier.align(Alignment.BottomCenter).padding(start = 8.dp, end = 8.dp, bottom = 7.dp).fillMaxWidth().height(3.dp)) {
                     val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2f)
                     drawRoundRect(Color.White.copy(alpha = 0.28f), cornerRadius = r)
@@ -2094,7 +2094,7 @@ private fun EpisodeCard(v: Video, p: WatchProgress?, modifier: Modifier, upNext:
                 else -> v.released?.take(10).orEmpty()
             },
             fontSize = TextSize.Label,
-            color = if (upNext) ZappColors.Brand2 else ZappColors.Faint,
+            color = if (upNext) ZappColors.Accent else ZappColors.Faint,
             maxLines = 1,
         )
     }

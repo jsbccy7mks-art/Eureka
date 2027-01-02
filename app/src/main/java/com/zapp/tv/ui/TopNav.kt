@@ -216,7 +216,7 @@ private fun NavPill(
                 ActIcon(Act.ChevronDown, ink, 14.dp)
             }
             if (dot) {
-                Box(Modifier.padding(start = 6.dp).size(6.dp).background(ZappColors.Brand2, RoundedCornerShape(50)))
+                Box(Modifier.padding(start = 6.dp).size(6.dp).background(ZappColors.Accent, RoundedCornerShape(50)))
             }
         }
     }

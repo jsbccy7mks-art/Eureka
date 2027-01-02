@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.99.153
+
+**Your own colours, part by part.**
+
+- **New: Edit your colours** (Settings, Appearance, Style, in the Axon look). Choose a colour for each of these, and everything they affect follows:
+  - **Background,** behind Home and every other page, and **Menus and panels.**
+  - **Glow,** top left and bottom right.
+  - **Seek bar:** films, live TV and music, the player's buttons, Continue watching lines, and how far along a programme is. It can be one colour or blend into another.
+  - **Highlight,** the button or row you're on, and **Card outline,** around the poster you're on.
+  - **Small details:** small headings, icons, switches, badges and markers.
+- **A preview beside them** shows each change, and the rest of Axon changes with it.
+- **Any colour you like.** Pick a ready-made one, use the Colour, Strength and Brightness sliders, or type a colour code.
+- **Anything you leave alone** is on Automatic and follows your two main colours, as before. **Start again from** sets everything to one of the ready-made themes, to change from there.
+- **Words stay readable.** Backgrounds only go as light as you can read on, and the words on a highlight turn black or white to suit it.
+- **Glow strength** has two more choices: Off and Strong.
+- **Your glow colours now show on Home.** With Colour from artwork on, the glow followed the title you were on, whatever your theme. Choosing your own now comes first.
+
 ## 0.99.152
 
 - **Fixed: a crash on a title's details page.** TMDB lists someone twice when they play two parts, and the cast row couldn't show the same person twice. They now appear once, with both parts named.

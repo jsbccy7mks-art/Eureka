@@ -754,9 +754,9 @@ private fun MusicLabel(text: String) {
 @Composable
 private fun Featured(kicker: String, title: String, sub: String, art: String?, onPlay: () -> Unit, onOpen: (() -> Unit)?, openLabel: String = "See songs") {
     val colors = rememberCoverColors(art)
-    val c0 = colors?.getOrNull(0) ?: ZappColors.Brand1
+    val c0 = colors?.getOrNull(0) ?: ZappColors.Glow1
     val cinema = LookState.look == Look.Cinema
-    val accent = if (cinema) LookState.Gold else ZappColors.Brand2
+    val accent = if (cinema) LookState.Gold else ZappColors.Accent
     // No box of its own: the picture fades out at every edge into the page behind it (which is tinted
     // by the covers you move over), so there's no black rectangle on the page.
     Box(
@@ -860,7 +860,7 @@ private fun CustomiseRows(rows: List<Pair<String, String>>, hidden: Set<String>,
 private fun MixCard(p: MusicPlaylist, onClick: () -> Unit) {
     val setFocus = LocalArtFocus.current
     val colors = rememberCoverColors(p.artwork)
-    val c = colors?.getOrNull(0) ?: moodColor(p.id) ?: ZappColors.Brand1
+    val c = colors?.getOrNull(0) ?: moodColor(p.id) ?: ZappColors.Glow1
     val cinema = LookState.look == Look.Cinema
     Column(Modifier.width(CoverSize)) {
         FocusSurface(
@@ -1025,7 +1025,7 @@ private fun PageHeader(art: String?, round: Boolean, kicker: String, title: Stri
         }
         Spacer(Modifier.width(28.dp))
         Column(Modifier.weight(1f)) {
-            Text(kicker, color = ZappColors.Brand2, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
+            Text(kicker, color = ZappColors.Accent, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
             Spacer(Modifier.height(6.dp))
             Text(title, fontSize = TextSize.Hero, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (details.isNotBlank()) Text(details, color = ZappColors.Dim, fontSize = TextSize.Body)

@@ -620,7 +620,7 @@ private fun ChannelItem(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (moving) {
-                Box(Modifier.width(34.dp)) { ActIcon(Act.UpDown, if (focused) ZappColors.OnFocus else ZappColors.Brand2, 18.dp) }
+                Box(Modifier.width(34.dp)) { ActIcon(Act.UpDown, if (focused) ZappColors.OnFocus else ZappColors.Accent, 18.dp) }
             } else {
                 Text(
                     text = row.channel.number.toString(),
@@ -656,7 +656,7 @@ private fun ChannelItem(
                         fraction = progressOf(row.nowStart, row.nowStop, now),
                         modifier = Modifier.width(90.dp),
                         track = if (focused) Color(0xFFD5DBE8) else ZappColors.Line,
-                        fill = if (focused) ZappColors.OnFocus else ZappColors.Signal,
+                        fill = if (focused) ZappColors.OnFocus else ZappColors.Progress,
                     )
                 }
             }
@@ -746,7 +746,7 @@ private fun androidx.compose.foundation.layout.RowScope.WideChannelText(
             fraction = progressOf(row.nowStart, row.nowStop, now),
             modifier = Modifier.fillMaxWidth(),
             track = if (focused) Color(0xFFD5DBE8) else ZappColors.Line,
-            fill = if (focused) ZappColors.OnFocus else ZappColors.Signal,
+            fill = if (focused) ZappColors.OnFocus else ZappColors.Progress,
             thickness = 2.dp,
         )
         val next = row.nextTitle
@@ -798,7 +798,7 @@ private fun PreviewPane(
                         .fillMaxSize()
                         // Black first: the video's window is see-through, so the picture's edges stay as they were.
                         .background(Color.Black)
-                        .background(Brush.linearGradient(listOf(ZappColors.Brand1.copy(alpha = 0.25f), ZappColors.Panel, ZappColors.Brand2.copy(alpha = 0.15f)))),
+                        .background(Brush.linearGradient(listOf(ZappColors.Glow1.copy(alpha = 0.25f), ZappColors.Panel, ZappColors.Glow2.copy(alpha = 0.15f)))),
                     contentAlignment = Alignment.Center,
                 ) {
                     when {
@@ -965,11 +965,11 @@ fun QualityPill(text: String, onLight: Boolean) {
         fontSize = TextSize.Tag,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.6.sp,
-        color = if (onLight) ZappColors.OnFocus else if (text == "UHD") Color.White else ZappColors.Dim,
+        color = if (onLight) ZappColors.OnFocus else if (text == "UHD") ZappColors.wordsOn(ZappColors.AccentFrom) else ZappColors.Dim,
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
             .then(
-                if (text == "UHD" && !onLight) Modifier.background(Brush.horizontalGradient(listOf(ZappColors.Brand1, ZappColors.Brand2)))
+                if (text == "UHD" && !onLight) Modifier.background(Brush.horizontalGradient(listOf(ZappColors.AccentFrom, ZappColors.Accent)))
                 else Modifier.border(1.dp, if (onLight) Color(0x55000000) else Color(0x44FFFFFF), RoundedCornerShape(4.dp)),
             )
             .padding(horizontal = 4.dp, vertical = 1.dp),

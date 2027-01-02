@@ -1373,7 +1373,7 @@ internal fun QualityBadge(text: String, primary: Boolean, video: Boolean = false
     ) {
         Text(
             if (primary) text else text.uppercase(java.util.Locale.UK),
-            color = if (primary && mono) Color(0xFF101218) else Color.White,
+            color = if (primary && mono) Color(0xFF101218) else if (primary) ZappColors.wordsOn(ZappColors.Bar1) else Color.White,
             fontSize = 8.5.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.5.sp,
@@ -1687,7 +1687,7 @@ internal fun IconOption(icon: PlayerIcon, label: String, value: String?, onClick
         if (main) 46.dp else 38.dp,
         if (main) 21.dp else 19.dp,
         requester,
-        tint = if (accent) ZappColors.Brand2 else Color.White.copy(alpha = 0.8f),
+        tint = if (accent) ZappColors.Accent else Color.White.copy(alpha = 0.8f),
         ring = true,
         restRing = main,
         onClick = onClick,
@@ -1711,7 +1711,7 @@ private fun ChipButton(label: String, value: String?, onClick: () -> Unit, reque
                 fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Medium,
                 color = when {
                     focused -> Color.White
-                    accent -> ZappColors.Brand2
+                    accent -> ZappColors.Accent
                     else -> Color.White.copy(alpha = 0.72f)
                 },
                 maxLines = 1,
@@ -1816,7 +1816,7 @@ internal fun VodControls(
         named(label, label, value, option = true) {
             PlayerIconButton(
                 icon, 36.dp, 18.dp, optionFocus.getOrPut(label) { FocusRequester() },
-                tint = if (accent) ZappColors.Brand2 else Color.White.copy(alpha = 0.82f),
+                tint = if (accent) ZappColors.Accent else Color.White.copy(alpha = 0.82f),
                 ring = true,
                 onClick = onClick,
             )
@@ -2047,7 +2047,7 @@ private fun ScenePanel(
             .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = 30.dp),
     ) {
         Column(Modifier.focusGroup()) {
-            Text("PARTS", color = ZappColors.Brand2, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
+            Text("PARTS", color = ZappColors.Accent, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 parts.forEachIndexed { i, (label, at) ->
@@ -2055,7 +2055,7 @@ private fun ScenePanel(
                 }
             }
             Spacer(Modifier.height(18.dp))
-            Text("SOUND AND SUBTITLES", color = ZappColors.Brand2, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
+            Text("SOUND AND SUBTITLES", color = ZappColors.Accent, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ZButton("Audio: $audio", onAudio, style = ButtonStyle.Quiet)
@@ -2064,7 +2064,7 @@ private fun ScenePanel(
             val cast = tmdb?.cast.orEmpty().take(10)
             if (cast.isNotEmpty()) {
                 Spacer(Modifier.height(18.dp))
-                Text("IN IT", color = ZappColors.Brand2, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
+                Text("IN IT", color = ZappColors.Accent, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     cast.forEach { p ->

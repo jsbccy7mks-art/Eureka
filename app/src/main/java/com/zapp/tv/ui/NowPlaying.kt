@@ -106,7 +106,7 @@ internal fun rememberCoverColors(url: String?): List<Color>? {
  */
 @Composable
 internal fun ColourWash(colors: List<Color>?, playing: Boolean, deep: Boolean = false) {
-    val raw = colors ?: listOf(ZappColors.Brand1, ZappColors.Brand2, ZappColors.Brand1, ZappColors.Brand2)
+    val raw = colors ?: listOf(ZappColors.Glow1, ZappColors.Glow2, ZappColors.Glow1, ZappColors.Glow2)
     // Deep: the cover's colours made richer and darker, and the clouds drift further and faster.
     val base = if (deep) raw.map { deepen(it, 0.55f) } else raw
     val c0 by animateColorAsState(base[0], tween(1600), label = "w0")
@@ -282,7 +282,7 @@ fun NowPlayingScreen(
     }
     val wakeScope = androidx.compose.runtime.rememberCoroutineScope()
     // The song's colour, darkened, laid over a video behind the page (as movie details tints its trailer).
-    val songTint = androidx.compose.ui.graphics.lerp(MusicPageDark, colors?.firstOrNull() ?: ZappColors.Brand1, 0.2f)
+    val songTint = androidx.compose.ui.graphics.lerp(MusicPageDark, colors?.firstOrNull() ?: ZappColors.Glow1, 0.2f)
     // With a video behind the page the colour wash is hidden, so it stops drifting: redrawing it on
     // every frame behind a video is wasted work on a weak box.
     val videoBehind = music.watching == null && videoOn && (pick != null || music.stream?.video != null)
@@ -1086,7 +1086,11 @@ private fun SeekBar(music: MusicPlayer, positionState: androidx.compose.runtime.
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(Modifier.fillMaxWidth().movingHeight { thickness.dp }.clip(if (cinema) RoundedCornerShape(1.dp) else RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.22f))) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(if (cinema) LookState.Gold else Color.White.copy(alpha = if (focused) 1f else 0.85f)))
+            Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).then(
+                // White, unless you've given seek bars a colour of your own.
+                ZappColors.palette.bar?.let { Modifier.background(Brush.horizontalGradient(it)) }
+                    ?: Modifier.background(if (cinema) LookState.Gold else Color.White.copy(alpha = if (focused) 1f else 0.85f)),
+            ))
         }
     }
 }

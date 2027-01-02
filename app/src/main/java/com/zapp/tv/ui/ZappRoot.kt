@@ -1526,7 +1526,7 @@ private fun Sidebar(
     val shift by animateDpAsState(if (hidden && !open) RailWidth else 0.dp, if (snapShut) androidx.compose.animation.core.snap() else tween(140), label = "railShift")
     // The selection bar follows the title's colour too, so the sidebar matches the page.
     val sideTint by androidx.compose.animation.animateColorAsState(
-        (if (FocusStyle.artGlow && !FocusStyle.lite) ArtTint.color else null) ?: ZappColors.Brand1,
+        (if (FocusStyle.artGlow && !FocusStyle.lite && ZappColors.palette.accent == null) ArtTint.color else null) ?: ZappColors.AccentFrom,
         tween(900),
         label = "sideTint",
     )
@@ -1542,8 +1542,8 @@ private fun Sidebar(
     val markBrush: () -> Brush = {
         when (look) {
             Look.Cinema -> androidx.compose.ui.graphics.SolidColor(LookState.Gold)
-            Look.Bold -> androidx.compose.ui.graphics.SolidColor(ZappColors.Brand1)
-            else -> Brush.verticalGradient(listOf(sideTint, ZappColors.Brand2))
+            Look.Bold -> androidx.compose.ui.graphics.SolidColor(ZappColors.AccentFrom)
+            else -> Brush.verticalGradient(listOf(sideTint, ZappColors.Accent))
         }
     }
     // Adaptive art: where each item is, so the edge line can glow beside the page you're on.
@@ -1817,7 +1817,7 @@ private fun Sidebar(
                                         Modifier
                                             .align(Alignment.TopEnd)
                                             .size(6.dp)
-                                            .background(ZappColors.Brand2, RoundedCornerShape(50)),
+                                            .background(ZappColors.Accent, RoundedCornerShape(50)),
                                     )
                                 }
                             }

@@ -194,7 +194,7 @@ private fun EpisodeRow(
                     Spacer(Modifier.height(3.dp))
                     Text(
                         note,
-                        color = if (focused) ZappColors.OnFocusDim else if (playing) ZappColors.Brand2 else ZappColors.Dim,
+                        color = if (focused) ZappColors.OnFocusDim else if (playing) ZappColors.Accent else ZappColors.Dim,
                         fontSize = TextSize.Small,
                         maxLines = 1,
                     )

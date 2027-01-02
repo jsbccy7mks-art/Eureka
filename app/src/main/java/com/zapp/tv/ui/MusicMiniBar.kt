@@ -58,7 +58,7 @@ fun MusicMiniBar(
     val cinema = LookState.look == Look.Cinema
     val shape = RoundedCornerShape(if (cinema) 3.dp else 12.dp)
     val colors = rememberCoverColors(t.artwork)
-    val fill by animateColorAsState(lerp(MusicPageDark, colors?.firstOrNull() ?: ZappColors.Brand1, 0.34f), tween(600), label = "miniFill")
+    val fill by animateColorAsState(lerp(MusicPageDark, colors?.firstOrNull() ?: ZappColors.Glow1, 0.34f), tween(600), label = "miniFill")
     Row(
         modifier
             .widthIn(max = 260.dp)

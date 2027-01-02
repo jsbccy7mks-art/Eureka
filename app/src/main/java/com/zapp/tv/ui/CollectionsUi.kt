@@ -117,7 +117,7 @@ fun CollectionCard(
                     -302L -> Color(0xFFFF8A8A)
                     -303L -> Color(0xFFB9E3FF)
                     -304L -> Color(0xFFFFC0C8)
-                    else -> ZappColors.Brand2
+                    else -> ZappColors.Accent
                 },
                 fontSize = TextSize.Tag, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp,
             )
@@ -187,7 +187,7 @@ private fun CollectionArtwork(c: MediaViewModel.CollectionSummary, sepia: Boolea
                 AsyncImage(model = p, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxHeight())
             }
         }
-        else -> Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(ZappColors.Brand1.copy(alpha = 0.35f), ZappColors.Brand2.copy(alpha = 0.25f)))))
+        else -> Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(ZappColors.Glow1.copy(alpha = 0.35f), ZappColors.Glow2.copy(alpha = 0.25f)))))
     }
 }
 
@@ -232,7 +232,7 @@ private fun ServiceTile(c: MediaViewModel.CollectionSummary) {
             }
         }
         Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-            Text("STREAMING", color = ZappColors.Brand2, fontSize = TextSize.Tag, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
+            Text("STREAMING", color = ZappColors.Accent, fontSize = TextSize.Tag, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp)
             Spacer(Modifier.height(2.dp))
             MovieTitle(c.name, 17.sp, maxLines = 1)
         }
@@ -406,7 +406,7 @@ fun CollectionScreen(
             Column(Modifier.fillMaxWidth().padding(start = 64.dp, end = 64.dp, top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     listOfNotNull(mvm.collectionLabel(collectionId), "${c.parts.size} " + if (series) "SERIES" else "FILMS", years, if (imdb.isNotEmpty()) "$seen WATCHED" else null).joinToString("   ·   "),
-                    color = ZappColors.Brand2.copy(alpha = 0.95f),
+                    color = ZappColors.Accent.copy(alpha = 0.95f),
                     fontSize = TextSize.Label,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 2.2.sp,
@@ -562,7 +562,7 @@ fun CollectionScreen(
                     if (p != null) {
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${i + 1}", color = ZappColors.Brand2, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold)
+                                Text("${i + 1}", color = ZappColors.Accent, fontSize = TextSize.Body, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.width(10.dp))
                                 Text(p.item.name, fontSize = TextSize.Title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 p.item.year?.let {
@@ -590,8 +590,8 @@ fun CollectionScreen(
 @Composable
 private fun Timeline(count: Int, focused: Int, watched: List<Boolean>, next: Int) {
     if (count <= 0) return
-    val a = ZappColors.Brand1
-    val b = ZappColors.Brand2
+    val a = ZappColors.Bar1
+    val b = ZappColors.Bar2
     Canvas(Modifier.fillMaxWidth().height(16.dp)) {
         val y = size.height / 2
         val step = if (count > 1) size.width / (count - 1) else 0f
@@ -737,7 +737,7 @@ fun CollectionsHome(mvm: MediaViewModel, focusTick: Int, onOpen: (Long) -> Unit)
                     Column(Modifier.fillMaxWidth().padding(start = 80.dp, end = 80.dp, top = 36.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             c?.let { when (it.kind) { "studio" -> "STUDIO"; "decade" -> "DECADE"; "theme" -> "THEME"; else -> "COLLECTION" } } ?: "COLLECTIONS",
-                            color = ZappColors.Brand2.copy(alpha = 0.95f),
+                            color = ZappColors.Accent.copy(alpha = 0.95f),
                             fontSize = TextSize.Small,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 3.sp,

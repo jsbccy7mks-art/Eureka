@@ -431,7 +431,7 @@ internal fun ReplayCard(r: SportReplay, now: Long, width: androidx.compose.ui.un
     val base = when (r.sport) {
         "ufc" -> Color(0xFF5E1A26)
         "boxing" -> Color(0xFF5C4614)
-        else -> androidx.compose.ui.graphics.lerp(ZappColors.Brand1, Color.Black, 0.55f)
+        else -> androidx.compose.ui.graphics.lerp(ZappColors.AccentFrom, Color.Black, 0.55f)
     }
     val left = if (clubs) sideColor(rememberCrestColor(e!!.homeBadge), Color(0xFF262A34)) else base
     val right = if (clubs) sideColor(rememberCrestColor(e!!.awayBadge), Color(0xFF1D2029)) else HomeCardBase
@@ -684,7 +684,7 @@ private fun HeroWhere(e: SportEvent, hit: ProgrammeHit?, where: WhereOn?, servic
 
 @Composable
 private fun SectionLabel(text: String) {
-    Text(text, color = ZappColors.Brand2, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, modifier = Modifier.padding(bottom = 10.dp))
+    Text(text, color = ZappColors.Accent, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, modifier = Modifier.padding(bottom = 10.dp))
 }
 
 // ---------------------------------------------------------------------------- match look
@@ -855,8 +855,8 @@ private fun HeroSlider(vm: AppViewModel, slides: List<SportEvent>, now: Long, ti
 /** A match's panel in the Sports hero: crests, score or kick-off, and where it's on. */
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.MatchHeroBody(vm: AppViewModel, e: SportEvent, now: Long, timeFormat: java.text.DateFormat, goals: List<com.zapp.tv.data.MatchGoal> = emptyList()) {
-    val hc = rememberCrestColor(e.homeBadge) ?: ZappColors.Brand2
-    val ac = rememberCrestColor(e.awayBadge) ?: ZappColors.Brand2
+    val hc = rememberCrestColor(e.homeBadge) ?: ZappColors.Accent
+    val ac = rememberCrestColor(e.awayBadge) ?: ZappColors.Accent
     val hit = rememberGuideHit(vm, e)
     val live = e.liveAt(now)
     val sc = scores(e)
@@ -1301,7 +1301,7 @@ private fun TableLine(r: com.zapp.tv.data.TableRow, mine: Boolean) {
             .fillMaxWidth()
             .height(30.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (mine) ZappColors.Brand2.copy(alpha = 0.22f) else Color.Transparent)
+            .background(if (mine) ZappColors.Accent.copy(alpha = 0.22f) else Color.Transparent)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

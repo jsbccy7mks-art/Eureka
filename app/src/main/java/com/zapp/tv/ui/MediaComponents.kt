@@ -108,8 +108,8 @@ fun BoxScope.CardMarks(id: String?) {
                     .padding(horizontal = 6.dp, vertical = 1.dp),
             )
         }
-        val b1 = ZappColors.Brand1
-        val b2 = ZappColors.Brand2
+        val b1 = ZappColors.Bar1
+        val b2 = ZappColors.Bar2
         androidx.compose.foundation.Canvas(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -151,8 +151,8 @@ fun BoxScope.CardMarks(id: String?) {
 /** Like the tick, but a ring filling up in the theme's colours to show how far you got. */
 @Composable
 fun ProgressRing(fraction: Float, modifier: Modifier = Modifier, size: Dp = 15.dp) {
-    val b1 = ZappColors.Brand1
-    val b2 = ZappColors.Brand2
+    val b1 = ZappColors.onWhite(ZappColors.Bar1)
+    val b2 = ZappColors.onWhite(ZappColors.Bar2)
     androidx.compose.foundation.Canvas(modifier.size(size)) {
         val d = this.size.width
         drawCircle(Color(0x40000000), radius = d / 2f, center = center.copy(y = center.y + d * 0.04f))
@@ -188,7 +188,7 @@ fun WatchedTick(modifier: Modifier = Modifier, size: Dp = 15.dp) {
         }
         drawPath(
             tick,
-            Brush.linearGradient(listOf(ZappColors.Brand1, ZappColors.Brand2), start = androidx.compose.ui.geometry.Offset.Zero, end = androidx.compose.ui.geometry.Offset(d, d)),
+            Brush.linearGradient(listOf(ZappColors.onWhite(ZappColors.AccentFrom), ZappColors.onWhite(ZappColors.Accent)), start = androidx.compose.ui.geometry.Offset.Zero, end = androidx.compose.ui.geometry.Offset(d, d)),
             style = androidx.compose.ui.graphics.drawscope.Stroke(
                 width = d * 0.1f,
                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
@@ -552,13 +552,13 @@ fun NewEpisodeCard(
                 it,
                 fontSize = TextSize.Tag,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = if (upcoming) Color.White else ZappColors.wordsOn(ZappColors.AccentFrom),
                 maxLines = 1,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(8.dp)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(if (upcoming) Color(0xCC1B1F2A) else ZappColors.Brand1.copy(alpha = 0.9f))
+                    .background(if (upcoming) Color(0xCC1B1F2A) else ZappColors.AccentFrom.copy(alpha = 0.9f))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
@@ -587,7 +587,7 @@ fun NewEpisodeCard(
                 label,
                 fontSize = TextSize.Tag,
                 fontWeight = FontWeight.SemiBold,
-                color = if (upcoming) Color.White.copy(alpha = 0.8f) else ZappColors.Brand2,
+                color = if (upcoming) Color.White.copy(alpha = 0.8f) else ZappColors.Accent,
                 maxLines = 1,
                 style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0x99000000), androidx.compose.ui.geometry.Offset(0f, 1f), 4f)),
             )

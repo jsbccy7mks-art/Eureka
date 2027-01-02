@@ -195,7 +195,7 @@ fun SearchScreen(
                         .width(2.dp)
                         .height(24.dp)
                         .graphicsLayer { alpha = blink.value }
-                        .background(Brush.verticalGradient(listOf(ZappColors.Brand1, ZappColors.Brand2))),
+                        .background(Brush.verticalGradient(listOf(ZappColors.AccentFrom, ZappColors.Accent))),
                 )
             }
             Box(

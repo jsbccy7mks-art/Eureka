@@ -250,12 +250,12 @@ internal fun CategoryItemRow(
                         .width(3.dp)
                         .height(14.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(Brush.verticalGradient(listOf(ZappColors.Brand1, ZappColors.Brand2))),
+                        .background(Brush.verticalGradient(listOf(ZappColors.AccentFrom, ZappColors.Accent))),
                 )
                 Spacer(Modifier.width(9.dp))
             }
             if (moving) {
-                ActIcon(Act.UpDown, if (focused) ZappColors.OnFocus else ZappColors.Brand2, 18.dp)
+                ActIcon(Act.UpDown, if (focused) ZappColors.OnFocus else ZappColors.Accent, 18.dp)
                 Spacer(Modifier.width(8.dp))
             }
             if (item.id == FAVORITES) {
@@ -438,7 +438,7 @@ fun ReminderPopup(reminder: Reminder, onWatch: () -> Unit, onDismiss: () -> Unit
                 .padding(22.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BellGlyph(ZappColors.Brand2, 14.dp)
+                BellGlyph(ZappColors.Accent, 14.dp)
                 Spacer(Modifier.width(8.dp))
                 Text("STARTING NOW", color = ZappColors.Faint, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp)
             }

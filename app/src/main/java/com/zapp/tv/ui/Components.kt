@@ -575,7 +575,7 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGrain(corner: Float) {
 }
 
 /** How much the page glow shows, from the Glow setting. */
-val glowFactor: Float get() = when (FocusStyle.glowLevel) { 0 -> 0.55f; 2 -> 1.7f; else -> 1f }
+val glowFactor: Float get() = when (FocusStyle.glowLevel) { 0 -> 0.55f; 2 -> 1.7f; 3 -> 0f; 4 -> 2.8f; else -> 1f }
 
 private val liftPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 private var liftBlur: android.graphics.BlurMaskFilter? = null
@@ -626,7 +626,7 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFocusGlow(corner: Float
         // its corners are copied as they are and its edges stretched to fit any card, so no blur is
         // worked out while you move around; only its strength changes as it pulses.
         // Cinema's glow is its outline's colour (the one you picked).
-        val color = (if (LookState.look == Look.Cinema) LookState.Gold else androidx.compose.ui.graphics.lerp(ZappColors.Brand1, ZappColors.Brand2, 0.35f)).toArgb()
+        val color = (if (LookState.look == Look.Cinema) LookState.Gold else ZappColors.palette.ring ?: androidx.compose.ui.graphics.lerp(ZappColors.Brand1, ZappColors.Brand2, 0.35f)).toArgb()
         val pad = (r * 3f + g).toInt()
         val cut = pad + corner.toInt() + 2
         if (size.width + 2 * pad < 2 * cut + 2 || size.height + 2 * pad < 2 * cut + 2) {
@@ -671,7 +671,7 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFocusGlow(corner: Float
         for (i in 1..steps) {
             val grow = spread * i / steps
             drawRoundRect(
-                color = (if (LookState.look == Look.Cinema) LookState.Gold else ZappColors.Brand1).copy(alpha = a * 0.22f * (1f - i / (steps + 1f))),
+                color = (if (LookState.look == Look.Cinema) LookState.Gold else ZappColors.palette.ring ?: ZappColors.Brand1).copy(alpha = a * 0.22f * (1f - i / (steps + 1f))),
                 topLeft = Offset(-grow, -grow),
                 size = androidx.compose.ui.geometry.Size(size.width + grow * 2, size.height + grow * 2),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner + grow),
@@ -689,7 +689,7 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFocusRing(corner: Float
     // The Look's own outline colour (gold, white, the title's colour), unless something else asked for one.
     val t = tint ?: LookState.ringColor()
     drawRoundRect(
-        brush = Brush.linearGradient(if (t != null) listOf(t.compositeOverWhite(), t) else listOf(ZappColors.Focus, ZappColors.Brand2.copy(alpha = 0.9f).compositeOverWhite())),
+        brush = Brush.linearGradient(if (t != null) listOf(t.compositeOverWhite(), t) else ZappColors.palette.ring?.let { listOf(it, it) } ?: listOf(ZappColors.Focus, ZappColors.Brand2.copy(alpha = 0.9f).compositeOverWhite())),
         topLeft = Offset(stroke / 2, stroke / 2),
         size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
         cornerRadius = androidx.compose.ui.geometry.CornerRadius((corner - stroke / 2).coerceAtLeast(0f)),
@@ -883,7 +883,7 @@ fun LogoTile(
 
 /** Progress colours: the theme's gradient, or near-white for Monochrome so it stands out on video. */
 fun barColors(): List<Color> =
-    if (ZappColors.palette.id == "mono") listOf(Color(0xFFC8C8C8), Color.White) else listOf(ZappColors.Brand1, ZappColors.Brand2)
+    ZappColors.palette.bar ?: if (ZappColors.palette.id == "mono") listOf(Color(0xFFC8C8C8), Color.White) else listOf(ZappColors.Bar1, ZappColors.Bar2)
 
 @Composable
 fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, track: Color = ZappColors.Line, fill: Color = Color.Unspecified, thickness: androidx.compose.ui.unit.Dp = LookState.lineThickness) {
@@ -947,10 +947,12 @@ fun AmbientBackground() {
 /** Just the glow, to lay over artwork so every screen shares the same light. */
 @Composable
 fun AmbientGlow(strengthIn: Float = 1f, modifier: Modifier = Modifier, tint: Color? = null) {
-    if (FocusStyle.lite) return
+    if (FocusStyle.lite || (LookState.look == Look.Axon && glowFactor == 0f)) return
+    // Glow colours you've chosen yourself are kept to, whatever title you're on.
+    @Suppress("NAME_SHADOWING") val tint = if (ZappColors.palette.glow1 != null || ZappColors.palette.glow2 != null) null else tint
     val strength = strengthIn * glowFactor * LookState.brightness
-    val c1 by animateColorAsState(tint ?: ZappColors.Brand1, tween(900), label = "glow1")
-    val c2 by animateColorAsState(if (tint != null) androidx.compose.ui.graphics.lerp(tint, ZappColors.Brand2, 0.45f) else ZappColors.Brand2, tween(900), label = "glow2")
+    val c1 by animateColorAsState(tint ?: ZappColors.Glow1, tween(900), label = "glow1")
+    val c2 by animateColorAsState(if (tint != null) androidx.compose.ui.graphics.lerp(tint, ZappColors.Brand2, 0.45f) else ZappColors.Glow2, tween(900), label = "glow2")
     Canvas(modifier.fillMaxSize()) {
         // Each Look has its own light; Axon keeps the two corner glows below.
         if (LookState.look != Look.Axon) {
@@ -1110,7 +1112,7 @@ fun TvTextField(
                     .height(42.dp)
                     .clip(RoundedCornerShape(11.dp))
                     .background(ZappColors.PanelHigh)
-                    .border(1.5.dp, ZappColors.Brand2, RoundedCornerShape(11.dp))
+                    .border(1.5.dp, ZappColors.Accent, RoundedCornerShape(11.dp))
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -1119,7 +1121,7 @@ fun TvTextField(
                     onValueChange = onValueChange,
                     singleLine = true,
                     textStyle = TextStyle(fontFamily = Inter, fontSize = TextSize.Body, color = ZappColors.Text),
-                    cursorBrush = SolidColor(ZappColors.Brand2),
+                    cursorBrush = SolidColor(ZappColors.Accent),
                     visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = keyboardType,
@@ -1281,7 +1283,7 @@ fun BusyOverlay(message: String) {
                 .padding(horizontal = 26.dp, vertical = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CircularProgressIndicator(color = ZappColors.Brand2, strokeWidth = 3.dp, modifier = Modifier.size(24.dp))
+            CircularProgressIndicator(color = ZappColors.Accent, strokeWidth = 3.dp, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(14.dp))
             Text(message, color = ZappColors.Text, fontSize = TextSize.Heading)
         }

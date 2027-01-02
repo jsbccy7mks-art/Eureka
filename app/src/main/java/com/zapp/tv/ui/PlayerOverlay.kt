@@ -1655,7 +1655,7 @@ private fun MiniGuide(vm: AppViewModel, channel: Channel, now: Long, timeFormat:
             },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("NOW AND NEXT", color = ZappColors.Brand2, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp))
+        Text("NOW AND NEXT", color = ZappColors.Accent, fontSize = TextSize.Label, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp))
         val list = rows
         if (list == null) {
             ZappLoader(24.dp, Modifier.align(Alignment.CenterHorizontally).padding(20.dp))

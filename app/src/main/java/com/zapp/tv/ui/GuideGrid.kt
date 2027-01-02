@@ -311,21 +311,21 @@ internal fun GuideGrid(
                     .offset(x = x - 14.dp)
                     .width(28.dp)
                     .fillMaxHeight()
-                    .background(Brush.horizontalGradient(listOf(Color.Transparent, ZappColors.Brand1.copy(alpha = 0.22f), Color.Transparent))),
+                    .background(Brush.horizontalGradient(listOf(Color.Transparent, ZappColors.Bar1.copy(alpha = 0.22f), Color.Transparent))),
             )
             Box(
                 Modifier
                     .offset(x = x - 1.dp)
                     .width(2.dp)
                     .fillMaxHeight()
-                    .background(Brush.verticalGradient(listOf(ZappColors.Brand1, ZappColors.Brand2))),
+                    .background(Brush.verticalGradient(listOf(ZappColors.Bar1, ZappColors.Bar2))),
             )
             Box(
                 Modifier
                     .offset(x = x - 4.dp)
                     .size(8.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(ZappColors.Brand2),
+                    .background(ZappColors.Bar2),
             )
         }
 
@@ -477,7 +477,7 @@ private fun ProgrammeCell(
                 // Past, and watchable again on catch-up: tinted, so they stand out from the rest of the past.
                 replay -> ZappColors.Signal.copy(alpha = 0.16f)
                 sport -> if (airing) Color(0x3334D399) else Color(0x1A34D399)
-                airing -> androidx.compose.ui.graphics.lerp(Color(0x24FFFFFF), ZappColors.Brand1.copy(alpha = 0.28f), 0.5f)
+                airing -> androidx.compose.ui.graphics.lerp(Color(0x24FFFFFF), ZappColors.AccentFrom.copy(alpha = 0.28f), 0.5f)
                 else -> Color(0x10FFFFFF)
             },
             RoundedCornerShape(9.dp),
@@ -499,7 +499,7 @@ private fun ProgrammeCell(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (reminder) {
-                    BellGlyph(ZappColors.Brand2, 10.dp)
+                    BellGlyph(ZappColors.Accent, 10.dp)
                     Spacer(Modifier.width(4.dp))
                 }
                 Text(

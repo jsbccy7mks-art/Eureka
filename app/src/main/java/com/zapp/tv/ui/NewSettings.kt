@@ -18,6 +18,8 @@ object NewSettings {
     private data class Entry(val key: String, val section: String, val group: String? = null)
 
     private val entries = listOf<Entry>(
+        // 0.99.153
+        Entry("Edit your colours", "Appearance", "Style"),
         // 0.99.123
         Entry("Refresh playlists every day", "Live", "Guide and playlists"),
         // 0.99.120
@@ -78,5 +80,5 @@ object NewSettings {
 /** The little "new" dot. */
 @Composable
 fun NewDot(modifier: Modifier = Modifier) {
-    androidx.compose.foundation.layout.Box(modifier.size(7.dp).clip(CircleShape).background(ZappColors.Brand2))
+    androidx.compose.foundation.layout.Box(modifier.size(7.dp).clip(CircleShape).background(ZappColors.Accent))
 }
