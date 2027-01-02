@@ -254,6 +254,7 @@ private fun Chooser(s: Settings, part: ThemePart, first: FocusRequester, onLeave
 }
 
 /** Up and Down stay in this column (the other one runs on below it, out of sight). */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 private fun Modifier.keepUpDown(): Modifier = focusProperties {
     exit = { d -> if (d == FocusDirection.Up || d == FocusDirection.Down) FocusRequester.Cancel else FocusRequester.Default }
 }.focusGroup()
