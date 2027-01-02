@@ -896,6 +896,7 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
                     UpdateState.UpToDate -> "You have the latest version."
                     is UpdateState.Available -> "Build ${u.release.build} is ready to install."
                     is UpdateState.Downloading -> "Downloading build ${u.release.build}…"
+                    is UpdateState.Installing -> "Installing build ${u.release.build}…"
                     is UpdateState.Failed -> u.message
                 },
                 value = when (u) {
@@ -910,13 +911,18 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
             val release = when (u) {
                 is UpdateState.Available -> u.release
                 is UpdateState.Downloading -> u.release
+                is UpdateState.Installing -> u.release
                 is UpdateState.Failed -> u.release
                 else -> null
             }
             if (release != null) {
                 SettingRow(
-                    title = if (u is UpdateState.Downloading) "Downloading ${(u.progress * 100).toInt()}%" else "Install build ${release.build}",
-                    body = "Downloads the update and opens the installer. Your playlists and settings are kept.",
+                    title = when (u) {
+                        is UpdateState.Downloading -> "Downloading ${(u.progress * 100).toInt()}%"
+                        is UpdateState.Installing -> "Installing…"
+                        else -> "Install build ${release.build}"
+                    },
+                    body = "Downloads and installs the update. Axon closes when it's done, so open it again afterwards. Your playlists and settings are kept.",
                     value = SettingValue.Action,
                     onClick = { vm.installUpdate() },
                 )
@@ -939,6 +945,25 @@ private fun AboutPane(vm: AppViewModel, onPhoneSetup: () -> Unit, onPhone: () ->
         )
         SettingsGroup("Diagnostics", "Speed meter, frame rate and tests") {
             val s = vm.settings
+            val ready by androidx.compose.runtime.produceState<com.zapp.tv.data.SpeedReady?>(null) { value = com.zapp.tv.data.SpeedReady.check() }
+            SettingRow(
+                title = "Prepared for full speed",
+                body = when (ready) {
+                    null -> "Asking Android…"
+                    com.zapp.tv.data.SpeedReady.Yes -> "Android has prepared this version of Axon, so it runs at full speed."
+                    com.zapp.tv.data.SpeedReady.NotYet -> "Android hasn't prepared this version yet, so it can be less smooth. It does it by itself once the box has been left idle for a while."
+                    com.zapp.tv.data.SpeedReady.Unknown -> "This version of Android doesn't say."
+                },
+                value = SettingValue.Choice(
+                    when (ready) {
+                        null -> "…"
+                        com.zapp.tv.data.SpeedReady.Yes -> "Yes"
+                        com.zapp.tv.data.SpeedReady.NotYet -> "Not yet"
+                        com.zapp.tv.data.SpeedReady.Unknown -> "Unknown"
+                    },
+                ),
+                onClick = {},
+            )
             SettingRow(
                 title = "Speed meter",
                 body = "A small readout in the corner while you move around: frames drawn in the last second, how many were slow (a stutter you might see), and the slowest one. Handy for comparing settings.",

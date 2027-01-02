@@ -69,12 +69,15 @@ data class CountryOption(val code: String?, val label: String, val count: Int)
 /** A programme you asked to be told about when it starts. Channel id and name only, no links. */
 data class Reminder(val playlistId: Long, val channelId: Long, val channelName: String, val title: String, val start: Long, val stop: Long)
 
+private const val INSTALLING = "Installing the update. Axon closes when it's done, so open it again from your TV's home screen."
+
 sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
     data object UpToDate : UpdateState
     data class Available(val release: Updater.Release) : UpdateState
     data class Downloading(val release: Updater.Release, val progress: Float) : UpdateState
+    data class Installing(val release: Updater.Release) : UpdateState
     data class Failed(val message: String, val release: Updater.Release?) : UpdateState
 }
 
@@ -1282,7 +1285,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     var update by mutableStateOf<UpdateState>(UpdateState.Idle)
         private set
 
-    private var downloadedUpdate: Pair<Int, File>? = null
+    private var downloadedUpdate: Pair<Int, Updater.Download>? = null
 
     /** A new build was found by the background check and hasn't been mentioned yet. */
     var updateNotice by mutableStateOf(false)
@@ -1297,7 +1300,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
     }
 
     fun checkForUpdates(manual: Boolean) {
-        if (update is UpdateState.Checking || update is UpdateState.Downloading) return
+        if (update is UpdateState.Checking || update is UpdateState.Downloading || update is UpdateState.Installing) return
         update = UpdateState.Checking
         viewModelScope.launch {
             update = try {
@@ -1330,7 +1333,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
         viewModelScope.launch {
             try {
                 val cached = downloadedUpdate
-                val file = if (cached != null && cached.first == release.build && cached.second.exists()) {
+                val file = if (cached != null && cached.first == release.build && cached.second.apk.exists()) {
                     cached.second
                 } else {
                     update = UpdateState.Downloading(release, 0f)
@@ -1338,8 +1341,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app), SetupServer.Handle
                         viewModelScope.launch(Dispatchers.Main) { update = UpdateState.Downloading(release, p) }
                     }.also { downloadedUpdate = release.build to it }
                 }
-                update = when (zapp.updater.install(file)) {
-                    Updater.InstallResult.Started -> UpdateState.Available(release)
+                update = UpdateState.Installing(release)
+                // Said before it happens: closing by itself could look like a crash.
+                if (file.speed != null) showToast(INSTALLING, durationMs = 5 * 60_000)
+                val installed = try {
+                    zapp.updater.install(file)
+                } finally {
+                    if (toast?.text == INSTALLING) toast = null
+                }
+                update = when (installed) {
+                    Updater.InstallResult.Started, Updater.InstallResult.Cancelled -> UpdateState.Available(release)
                     Updater.InstallResult.NeedsPermission -> UpdateState.Failed(
                         "Axon needs permission to install updates. Allow it on the screen that opened, then press Install again. " +
                             "On Fire TV: Settings, My Fire TV, Developer options, Install unknown apps, Axon.",

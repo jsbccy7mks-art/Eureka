@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.99.151
+
+**Updates that are fast from the first minute.**
+
+- **Android now prepares Axon while it installs an update.** Until now a new version ran the slow way at first, and Android only prepared it once the box had been left idle for a while. With updates this often, that could be much of the time. Each release now comes with a small file that says what to prepare, and the updater hands it over.
+- **Installing is simpler.** On Android 12 and up it no longer asks a second time. Axon closes when it's done, so open it again from your TV's home screen. Installing takes a little longer than before, because of the preparing.
+- If the new way doesn't work on a box, the usual installer opens instead.
+- **New: Prepared for full speed** (Settings, System, Diagnostics) says whether Android has done it for the version you have.
+- This starts with the next update: this one is still installed by the old updater.
+
 ## 0.99.150
 
 **A new look for what to watch next,** at the end of a film or series, to match the details page in every theme.

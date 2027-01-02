@@ -1295,7 +1295,12 @@ fun ToastHost(message: ToastMessage?, modifier: Modifier = Modifier) {
     var shown by remember { mutableStateOf<ToastMessage?>(null) }
     var visibleId by remember { mutableLongStateOf(-1L) }
     LaunchedEffect(message?.id) {
-        val m = message ?: return@LaunchedEffect
+        val m = message
+        if (m == null) {
+            // Taken back before its time was up.
+            visibleId = -1L
+            return@LaunchedEffect
+        }
         shown = m
         visibleId = m.id
         delay(m.durationMs)

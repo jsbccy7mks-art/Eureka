@@ -73,7 +73,16 @@ jobs:
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" screens
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/release/app-release.apk zapp-tv.apk
+        run: |
+          OUT=app/build/outputs/apk/release
+          cp $OUT/app-release.apk zapp-tv.apk
+          # The speed files: what Android should compile while it installs an update, one for each range of Android
+          # versions. The in-app updater hands the right one over with the APK; without one the update still installs.
+          jq -r '.baselineProfiles[]? | "\(.minApi) \(.baselineProfiles[0])"' $OUT/output-metadata.json | while read -r api file; do
+            cp "$OUT/$file" "zapp-tv-api$api.dm"
+          done
+          ls -la zapp-tv*
+          ls zapp-tv-api*.dm > /dev/null 2>&1 || echo "::warning::This build has no speed files."
 
       - uses: actions/upload-artifact@v4
         with:
@@ -93,7 +102,7 @@ jobs:
           awk '/^## /{n++} n==1' CHANGELOG.md > notes.md
           echo "" >> notes.md
           echo "Built from ${GITHUB_SHA::7}. Install on your TV with the Downloader app." >> notes.md
-          gh release create "$TAG" zapp-tv.apk \
+          gh release create "$TAG" zapp-tv.apk $(ls zapp-tv-api*.dm 2>/dev/null) \
             --title "Axon build ${{ github.run_number }}" \
             --notes-file notes.md \
             --target "$GITHUB_SHA" \

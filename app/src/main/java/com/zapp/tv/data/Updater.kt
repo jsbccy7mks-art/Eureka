@@ -1,14 +1,25 @@
 package com.zapp.tv.data
 
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -20,9 +31,15 @@ import java.io.File
  */
 class Updater(private val context: Context, private val http: OkHttpClient) {
 
-    data class Release(val build: Int, val apkUrl: String, val notes: String, val sizeBytes: Long)
+    data class Release(val build: Int, val apkUrl: String, val notes: String, val sizeBytes: Long, /** This Android's speed file, if the release has one. */ val speedUrl: String? = null)
 
-    enum class InstallResult { Started, NeedsPermission, NoInstaller }
+    /**
+     * What came down: the app, and its speed file (Android's "dex metadata"), the list of what to compile while installing.
+     * Without one, a new version runs uncompiled, and so slower, until the box has been idle for long enough.
+     */
+    data class Download(val apk: File, val speed: File? = null)
+
+    enum class InstallResult { Started, NeedsPermission, NoInstaller, Cancelled }
 
     /** Returns the latest release, or throws with a readable message. */
     suspend fun latest(): Release = withContext(Dispatchers.IO) {
@@ -42,9 +59,11 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
         val assets = json.optJSONArray("assets")
         var url: String? = null
         var size = 0L
+        val links = HashMap<String, String>()
         if (assets != null) {
             for (i in 0 until assets.length()) {
                 val a = assets.getJSONObject(i)
+                links[a.optString("name")] = a.optString("browser_download_url")
                 if (a.optString("name") == APK_NAME) {
                     url = a.optString("browser_download_url")
                     size = a.optLong("size")
@@ -56,11 +75,12 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             apkUrl = url ?: error("The latest release has no APK attached."),
             notes = json.optString("body"),
             sizeBytes = size,
+            speedUrl = speedFile(links.keys, Build.VERSION.SDK_INT)?.let { links[it] },
         )
     }
 
     /** Downloads the APK into the app's cache, reporting progress from 0 to 1. */
-    suspend fun download(release: Release, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
+    suspend fun download(release: Release, onProgress: (Float) -> Unit): Download = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val target = File(dir, "zapp-tv-${release.build}.apk")
@@ -83,11 +103,30 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
                 }
             }
         }
-        target
+        // The speed file is a help, not a need: without it the update installs all the same.
+        val speed = release.speedUrl?.let { link ->
+            try {
+                http.newCall(Request.Builder().url(link).header("User-Agent", USER_AGENT).build()).execute().use { r ->
+                    val bytes = if (r.isSuccessful) r.body?.bytes() else null
+                    // (It's a zip file.)
+                    bytes?.takeIf { it.size > 4 && it[0] == 'P'.code.toByte() && it[1] == 'K'.code.toByte() }
+                        ?.let { b -> File(dir, "zapp-tv-${release.build}.dm").apply { writeBytes(b) } }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        }
+        Download(target, speed)
     }
 
-    /** Hands the APK to the system installer, which asks the user to confirm. */
-    fun install(file: File): InstallResult {
+    /**
+     * Installs an update. With its speed file it goes through an install session, the only way to hand one over: Android
+     * compiles Axon while installing it, without asking first on Android 12 and up, and closes the app when it's done.
+     * If that isn't possible or doesn't work, the system's own installer screen opens instead.
+     */
+    suspend fun install(download: Download): InstallResult {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
             try {
                 context.startActivity(
@@ -99,6 +138,90 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             }
             return InstallResult.NeedsPermission
         }
+        val speed = download.speed?.takeIf { it.exists() }
+        if (speed != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            when (inSession(download.apk, speed)) {
+                Ended.Installed -> return InstallResult.Started
+                Ended.Cancelled -> return InstallResult.Cancelled
+                Ended.Failed -> Unit
+            }
+        }
+        return onScreen(download.apk)
+    }
+
+    internal enum class Ended { Installed, Cancelled, Failed }
+
+    private suspend fun inSession(apk: File, speed: File): Ended {
+        val answers = Channel<Intent>(Channel.UNLIMITED)
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                answers.trySend(intent)
+            }
+        }
+        val installer = context.packageManager.packageInstaller
+        var session = -1
+        var ended = Ended.Failed
+        try {
+            ContextCompat.registerReceiver(context, receiver, IntentFilter(ANSWER), ContextCompat.RECEIVER_NOT_EXPORTED)
+            withContext(Dispatchers.IO) {
+                // Anything left behind by one that was broken off.
+                installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                    setAppPackageName(context.packageName)
+                    setSize(apk.length() + speed.length())
+                    // Stays where the app is, if it was moved to other storage.
+                    setInstallLocation(PackageInfo.INSTALL_LOCATION_AUTO)
+                    // You've already pressed Install in Axon.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                }
+                session = installer.createSession(params)
+                installer.openSession(session).use { s ->
+                    // The two go together by name.
+                    for ((name, file) in listOf("base.apk" to apk, "base.dm" to speed)) {
+                        s.openWrite(name, 0, file.length()).use { out ->
+                            file.inputStream().use { it.copyTo(out) }
+                            s.fsync(out)
+                        }
+                    }
+                    val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+                    s.commit(PendingIntent.getBroadcast(context, session, Intent(ANSWER).setPackage(context.packageName), flags).intentSender)
+                }
+            }
+            ended = follow(answers)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ended = Ended.Failed
+        } finally {
+            runCatching { context.unregisterReceiver(receiver) }
+            if (ended != Ended.Installed && session >= 0) runCatching { installer.abandonSession(session) }
+        }
+        return ended
+    }
+
+    /** What Android says about the session, until it's over. */
+    internal suspend fun follow(answers: ReceiveChannel<Intent>): Ended {
+        var asked = false
+        while (true) {
+            // (Compiling takes a while on a small box. While it's you being asked, there's no hurry.)
+            val answer = (if (asked) answers.receive() else withTimeoutOrNull(INSTALL_WAIT_MS) { answers.receive() }) ?: return Ended.Failed
+            val status = answer.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                val question = IntentCompat.getParcelableExtra(answer, Intent.EXTRA_INTENT, Intent::class.java) ?: return Ended.Failed
+                asked = true
+                context.startActivity(question.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                continue
+            }
+            return when {
+                status == PackageInstaller.STATUS_SUCCESS -> Ended.Installed
+                status == PackageInstaller.STATUS_FAILURE_ABORTED && asked -> Ended.Cancelled
+                else -> Ended.Failed
+            }
+        }
+    }
+
+    /** Hands the APK to the system installer, which asks first and can open the new version afterwards. */
+    private fun onScreen(file: File): InstallResult {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")
@@ -114,5 +237,14 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
     companion object {
         const val REPO = "jsbccy7mks-art/Eureka"
         const val APK_NAME = "zapp-tv.apk"
+        internal const val ANSWER = "com.zapp.tv.UPDATE_ANSWER"
+        private const val INSTALL_WAIT_MS = 4 * 60_000L
+        private val SPEED_NAME = Regex("^zapp-tv-api(\\d+)\\.dm$")
+
+        /** Of a release's files, the speed file made for this [sdk]: each is for its own Android version and up, until the next. */
+        internal fun speedFile(names: Collection<String>, sdk: Int): String? = names
+            .mapNotNull { n -> SPEED_NAME.find(n)?.groupValues?.get(1)?.toIntOrNull()?.let { it to n } }
+            .filter { it.first <= sdk }
+            .maxByOrNull { it.first }?.second
     }
 }
